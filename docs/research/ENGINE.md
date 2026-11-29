@@ -1,0 +1,92 @@
+# The research engine: what runs, what it refuses, and what it is not
+
+This document describes the engine as it exists in code, not as it is hoped to
+be. Every claim below is backed by a test in `tests/test_research_engine.py` or
+`tests/test_research_benchmarks.py`.
+
+## The pipeline
+
+```
+question -> literature -> hypothesis -> model -> experiment
+         -> measurement -> verification -> report
+```
+
+`genesis_protocol/research/cycle.py` owns the gates: a stage cannot be skipped, a
+stage cannot advance without its evidence, and `report` cannot be reached without
+a **passing, independent** verification. `genesis_protocol/research/engine.py`
+owns the content that flows through those gates.
+
+| Module | What it does | What it refuses |
+|---|---|---|
+| `sources.py` | collects sources with origin, citation and content hash | a source with no citation; counting two copies of one upstream as two sources |
+| `claims.py` | keeps facts, assumptions, hypotheses and unknowns apart | a "fact" with no known source; a hypothesis with no falsifiable test; an assumption that does not say what would break it |
+| `models.py` | a formalism plus its assumptions plus a prediction | a model with no stated assumptions |
+| `fitting.py` | closed-form fits (log-log least squares, two-point ratio, log-linear decay) with r-squared and residuals | fits the data cannot support |
+| `simulation.py` | RK4 integration and zero-crossing timing for the nonlinear pendulum | an amplitude of zero, a non-positive step |
+| `verification.py` | independent check of a produced value | a producer verifying its own output; two "methods" that are the same method |
+| `engine.py` | runs a `Study` through the cycle, writes the report | a report without a passing check; deleting a refuted hypothesis |
+| `benchmarks.py` | five published-result reproductions and one negative control | claiming a physical experiment |
+
+## What actually runs
+
+`python3 -m genesis_protocol.research.benchmarks` executes six studies offline:
+
+| Study | Kind | Expected | Observed (this machine) | Verdict |
+|---|---|---|---|---|
+| `kepler_third_law` | published table (NASA) | exponent 1.5 +/- 0.03 | 1.4982 (r2 = 0.9999995) | supported |
+| `pendulum_small_angle` | numerical experiment | 2.00641 s +/- 1 ms | 2.00646 s | supported |
+| `pendulum_amplitude_independence` | numerical experiment, **negative control** | ratio 1.000 +/- 0.005 | 1.0159 | **refuted** |
+| `radioactive_decay` | published constant (I-131) | 8.0252 d +/- 0.1 | 8.0252 d | supported |
+| `free_fall_g` | published constant (NIST g) | 9.80665 m/s^2 +/- 1e-3 | 9.80665 m/s^2 | supported |
+| `ideal_gas_constant` | published constant (R) | 8.31446 +/- 0.01 | 8.31446 | supported |
+
+The negative control is the point. `T = 2*pi*sqrt(L/g)` is a *small-angle*
+approximation; at 0.5 rad the true period is about 1.6 % longer, and the engine
+refutes the independence claim, records the refutation permanently in the
+hypothesis book and the ledger, and writes **no report**. A pipeline that cannot
+do that cannot support a true hypothesis either.
+
+## Provenance and reproducibility
+
+Every report carries:
+
+- each source's citation, origin and content SHA-256;
+- the model's `spec_hash` over formalism, assumptions and parameters;
+- the measurement method and every observation;
+- the verification detail (`|actual - expected|` against the tolerance);
+- the exact reproduction command and the Python/platform fingerprint;
+- the whole report's own SHA-256 (`ResearchResult.report_hash`).
+
+The ledger is append-only and hash-chained (`ledger.verify()` returns the first
+broken index). Two runs of the same study produce the same `report_hash`.
+
+## What this is not
+
+- **Not a literature search.** Sources come from a small offline library of
+  published constants and tables. A live collector plugs into `SourceSet`, but
+  nothing here fetches a paper and pretends to have read it.
+- **Not a discovery engine.** It reproduces published results and tests stated
+  hypotheses. It does not invent new physics, and it does not claim to.
+- **Not a laboratory.** The pendulum studies integrate an equation of motion;
+  the others reproduce published numbers. No physical experiment is performed or
+  implied.
+- **Not self-verifying.** The verifier is a separate actor by construction, and
+  the engine refuses `checker == produced_by`.
+
+## Long-term research directions
+
+Questions about time, space, matter, molecules and "reality" are recorded as
+directions that need measurable tests, not as findings. The engine's role there
+is to make a claim falsifiable before anything is claimed - see
+`docs/RESEARCH_MISSION.md` for the mission and the non-claims.
+
+## Running it
+
+```bash
+python3 -m genesis_protocol.research.benchmarks                 # all six studies
+python3 -m genesis_protocol.research.benchmarks --study kepler_third_law
+python3 -m pytest tests/test_research_engine.py tests/test_research_benchmarks.py -q
+```
+
+State is written under `data/research/` (gitignored): `ledger.jsonl` and
+`reports/*.md`.
