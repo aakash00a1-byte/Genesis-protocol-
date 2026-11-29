@@ -24,8 +24,8 @@ import time
 from dataclasses import dataclass, field
 from enum import Enum
 
-from genesis_protocol.ai.providers.base_provider import AIRequest
 from genesis_protocol.ai.independence import assess, describe
+from genesis_protocol.ai.providers.base_provider import AIRequest
 from genesis_protocol.ai.quality_judge import QualityJudge
 from genesis_protocol.utils.logger import get_logger
 

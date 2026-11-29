@@ -5,28 +5,29 @@ Flask-based web server with authentication and AI chat API.
 Channel isolation: Web users ONLY receive web responses.
 """
 
-import os
-import sys
-import json
-import hmac
 import hashlib
+import hmac
+import json
 import logging
+import os
 import re
 import secrets
+import sys
 import tempfile
-import time
 import threading
+import time
 from datetime import datetime, timedelta
 from functools import wraps
-from typing import Optional, Dict, Any
+from typing import Any, Dict, Optional
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from flask import Flask, request, jsonify, session, render_template, redirect, url_for
-from werkzeug.security import generate_password_hash, check_password_hash
-from werkzeug.middleware.proxy_fix import ProxyFix
 import sqlite3
+
+from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import check_password_hash, generate_password_hash
 
 # Import channel isolation
 from genesis_protocol.core.channel import Channel, get_channel_isolation
@@ -1001,6 +1002,7 @@ def api_chat():
     try:
         # Import and use GLUTEN Agent
         import asyncio
+
         from genesis_protocol.ai.agent import get_genesis_agent
         
         async def get_response():
@@ -2462,6 +2464,7 @@ def _handle_council(chat_id, arg):
 
     try:
         import asyncio
+
         from genesis_protocol.ai.council import CouncilStrategy, get_council
 
         strategy = CouncilStrategy(strategy_name)
@@ -2736,8 +2739,9 @@ def telegram_webhook():
         if not question:
             return jsonify({'ok': True})
         try:
-            from genesis_protocol.ai.provider_chain import get_provider_chain
             import asyncio
+
+            from genesis_protocol.ai.provider_chain import get_provider_chain
             ai = get_provider_chain()
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
@@ -2866,8 +2870,9 @@ BRIEFING_PROMPT = (
 def _ai_generate(system: str, user: str, timeout: int = 45) -> Optional[str]:
     """Run one prompt through the provider chain. Returns text or None."""
     try:
-        from genesis_protocol.ai.provider_chain import get_provider_chain
         import asyncio
+
+        from genesis_protocol.ai.provider_chain import get_provider_chain
 
         ai = get_provider_chain()
         loop = asyncio.new_event_loop()
@@ -3481,7 +3486,7 @@ def api_knowledge_search():
 def api_memory_importance():
     """Get or manage memory importance."""
     try:
-        from genesis_protocol.legacy import get_memory_importance, MemoryRank
+        from genesis_protocol.legacy import MemoryRank, get_memory_importance
         mi = get_memory_importance()
         
         if request.method == 'POST':
@@ -3726,8 +3731,11 @@ def api_infinity_status():
     """Get Genesis Protocol Infinity status."""
     try:
         from genesis_protocol.infinity import (
-            SelfEvolution, NeuralPatternEngine, 
-            EmotionalEngine, AutoUpdateScheduler, FutureRoadmap
+            AutoUpdateScheduler,
+            EmotionalEngine,
+            FutureRoadmap,
+            NeuralPatternEngine,
+            SelfEvolution,
         )
         
         se = SelfEvolution()
@@ -3822,7 +3830,7 @@ def api_infinity_emotion():
 def api_infinity_roadmap():
     """Get evolution roadmap."""
     try:
-        from genesis_protocol.infinity import FutureRoadmap, AutoUpdateScheduler
+        from genesis_protocol.infinity import AutoUpdateScheduler, FutureRoadmap
         
         fr = FutureRoadmap()
         aus = AutoUpdateScheduler()
@@ -4328,7 +4336,7 @@ def api_constitution():
 @app.route('/api/research/status', methods=['GET'])
 def api_research_status():
     """Stage 4 readiness: what the research cycle can and cannot do."""
-    from genesis_protocol.research import STAGES, PROBLEMS, LeanChecker, run_benchmark
+    from genesis_protocol.research import PROBLEMS, STAGES, LeanChecker, run_benchmark
     lean = LeanChecker()
     return jsonify({
         "stages": list(STAGES),
