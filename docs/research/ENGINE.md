@@ -58,7 +58,31 @@ Every report carries:
 - the whole report's own SHA-256 (`ResearchResult.report_hash`).
 
 The ledger is append-only and hash-chained (`ledger.verify()` returns the first
-broken index). Two runs of the same study produce the same `report_hash`.
+broken index). Two runs of the same study produce the same `report_hash` **on the
+same machine** — the report carries the Python/platform fingerprint, so a
+different environment legitimately produces a different hash. Same environment,
+same hash; that is what the test asserts.
+
+## What may and may not be claimed
+
+`ResearchResult.claim_allowed` is not "the agent found something". It is computed
+from two things:
+
+1. the cycle completed and its verification passed with a checker that is not the
+   producer (`cycle.can_claim_discovery()`);
+2. the study's data was **not** generated from the value being checked
+   (`Study.data_derived_from_expected`).
+
+A study that generates its series from the published constant passes the first
+and fails the second: it exercises the fitting path and says nothing about the
+world. `radioactive_decay`, `free_fall_g` and `ideal_gas_constant` are marked
+that way, so their `claim_allowed` is `False` even though their `status` is
+`supported`. `kepler_third_law` (a published table, not a generated series) and
+`pendulum_small_angle` (an independent integrator) may be claimed.
+
+`ResearchResult.publication_requires_owner` is always `True`: publishing a
+discovery is `publish_discovery`, which `genesis_protocol/constitution.py`
+reserves to the owner and `agentic/policy.py` denies to the agent outright.
 
 ## What this is not
 

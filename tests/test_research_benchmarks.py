@@ -19,6 +19,11 @@ SUPPORTED_STUDIES = [
 ]
 NEGATIVE_CONTROL = "pendulum_amplitude_independence"
 
+#: Studies whose data is generated from the value being checked. Passing them
+#: exercises the method; it cannot support a claim about the world.
+CIRCULAR_STUDIES = ["radioactive_decay", "free_fall_g", "ideal_gas_constant"]
+INDEPENDENT_STUDIES = ["kepler_third_law", "pendulum_small_angle"]
+
 
 @pytest.fixture(scope="module")
 def suite(tmp_path_factory):
@@ -36,9 +41,26 @@ def test_the_published_results_are_reproduced(suite):
     for study_id in SUPPORTED_STUDIES:
         result = suite[study_id]
         assert result.status == "supported", f"{study_id}: {result.detail}"
-        assert result.claim_allowed is True
         assert result.verification["passed"] is True
         assert result.verification["independent"] is True
+
+
+def test_a_circular_study_may_not_be_claimed(suite):
+    """The data came from the value being checked, so the pass is a method check."""
+    for study_id in CIRCULAR_STUDIES:
+        result = suite[study_id]
+        assert result.status == "supported"
+        assert result.claim_allowed is False, study_id
+        assert "reproduces the method" in result.detail
+
+
+def test_an_independently_measured_study_may_be_claimed(suite):
+    for study_id in INDEPENDENT_STUDIES:
+        assert suite[study_id].claim_allowed is True, study_id
+
+
+def test_no_result_may_be_published_without_the_owner(suite):
+    assert all(r.publication_requires_owner is True for r in suite.values())
 
 
 def test_the_false_hypothesis_is_refuted_and_only_that_one(suite):
@@ -119,3 +141,15 @@ def test_a_study_can_be_run_alone(tmp_path):
                        report_dir=str(tmp_path / "r"))
     assert result.status == "supported"
     assert result.verification["checker"] != result.verification["produced_by"]
+
+
+def test_publishing_a_discovery_is_owner_only():
+    """The engine's own claim gate is backed by the constitution and the policy."""
+    from genesis_protocol import constitution
+    from genesis_protocol.agentic.policy import AgentPolicy
+
+    assert constitution.check("publish_discovery").reserved is True
+    decision = AgentPolicy().authorize_operation(None, "publish_discovery",
+                                                owner_approved=True)
+    assert decision.allowed is False
+    assert decision.requires_owner_approval is True

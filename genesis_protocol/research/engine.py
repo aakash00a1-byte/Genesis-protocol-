@@ -66,6 +66,10 @@ class Study:
     procedure: str
     unknown: str = ""
     verification_note: str = ""
+    #: True when the measurement's data was generated from ``expected``. The
+    #: verification then exercises the method, not the world, and the result may
+    #: not be published as a claim about nature.
+    data_derived_from_expected: bool = False
 
     def __post_init__(self) -> None:
         for name in ("id", "question", "why_it_matters", "source_id",
@@ -89,6 +93,10 @@ class ResearchResult:
     claims: dict = field(default_factory=dict)
     sources: dict = field(default_factory=dict)
     claim_allowed: bool = False
+    #: Always True: publishing a discovery is ``publish_discovery``, which the
+    #: constitution (article 3/6) reserves to the owner. ``claim_allowed`` means
+    #: "the evidence supports a claim", never "the agent may publish it".
+    publication_requires_owner: bool = True
     detail: str = ""
 
     def to_dict(self) -> dict:
@@ -98,6 +106,7 @@ class ResearchResult:
             "verification": dict(self.verification), "report_path": self.report_path,
             "report_hash": self.report_hash, "claims": dict(self.claims),
             "sources": dict(self.sources), "claim_allowed": self.claim_allowed,
+            "publication_requires_owner": self.publication_requires_owner,
             "detail": self.detail,
         }
 
@@ -149,6 +158,8 @@ class ResearchEngine:
             f"- verification: {'PASS' if verification.passed else 'FAIL'} by "
             f"`{verification.checker}` ({verification.method})",
             f"- verifier detail: {verification.detail}",
+            "- publication: requires owner approval (`publish_discovery` is "
+            "reserved to the owner)",
             "",
             "## Sources",
         ]
@@ -277,11 +288,21 @@ class ResearchEngine:
                                f"{study.units}; verification passed"))
 
         claim = cycle.can_claim_discovery()
+        circular = bool(study.data_derived_from_expected)
+        claim_allowed = bool(claim["claim_allowed"]) and not circular
+        detail = claim["reason"]
+        if claim["claim_allowed"] and circular:
+            detail = ("the verification passed, but the series was generated from the "
+                      "value being checked, so this reproduces the method and cannot "
+                      "support a claim about the world")
+        self.ledger.append(cycle.id, "claim_decision",
+                           {"study": study.id, "claim_allowed": claim_allowed,
+                            "data_derived_from_expected": circular, "detail": detail})
         return ResearchResult(
             study_id=study.id, cycle_id=cycle.id, status="supported",
             value=float(measurement["value"]), expected=study.expected,
             verification=verification.to_dict(), report_path=path,
             report_hash=digest, claims=claims.to_dict(),
-            sources=sources.to_dict(), claim_allowed=claim["claim_allowed"],
-            detail=claim["reason"],
+            sources=sources.to_dict(), claim_allowed=claim_allowed,
+            publication_requires_owner=True, detail=detail,
         )
