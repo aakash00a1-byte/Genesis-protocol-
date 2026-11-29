@@ -39,6 +39,7 @@ jobs:
   sign:
     runs-on: ubuntu-latest
     environment: signing
+    timeout-minutes: 20
     env:
       REPO: ${{ github.repository }}
       BRANCH: ${{ inputs.branch }}
@@ -96,6 +97,25 @@ jobs:
           echo "signing key fingerprint:"
           ssh-keygen -lf "${key}.pub"
           echo "SIGNING_KEY_PATH=${key}" >> "${GITHUB_ENV}"
+          echo "SIGNING_KEY_FP=$(ssh-keygen -lf "${key}.pub" | awk '{print $2}')" >> "${GITHUB_ENV}"
+
+      # A fingerprint is public, so this is safe to compare and print. Checking
+      # it *before* the push means a wrong key cannot rewrite the branch and then
+      # fail verification afterwards.
+      - name: Refuse a key that is not the owner's registered signing key
+        env:
+          EXPECTED_FP: ${{ secrets.SSH_SIGNING_KEY_FINGERPRINT }}
+        run: |
+          set -eu
+          if [ -z "${EXPECTED_FP}" ]; then
+            echo "::warning::SSH_SIGNING_KEY_FINGERPRINT is not set; the key will only be verified after the push"
+            exit 0
+          fi
+          if [ "${SIGNING_KEY_FP}" != "${EXPECTED_FP}" ]; then
+            echo "::error::the key fingerprint ${SIGNING_KEY_FP} does not match SSH_SIGNING_KEY_FINGERPRINT"
+            exit 1
+          fi
+          echo "key fingerprint matches the configured value"
 
       - name: Sign the branch
         run: |

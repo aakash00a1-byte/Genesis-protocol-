@@ -181,3 +181,26 @@ def test_inspect_is_read_only():
     inspect("o/r", 7, http)
     assert all(url.startswith("https://api.github.com/") for url in http.calls)
     assert not any(m in url for url in http.calls for m in ("/merge", "/reviews/", "PATCH"))
+
+
+# --- fail-closed cases found by the V7 audit ------------------------------
+
+def test_an_empty_ruleset_is_unreadable_not_go():
+    """A gate that cannot see the ruleset must not clear the PR."""
+    result = evaluate(state(head=SIGNED, commit_verification={SIGNED: True},
+                            rules={"effective": []}))
+    assert result.decision == BLOCKED
+    assert verdict(result, "ruleset") == "unreadable"
+
+
+def test_a_truncated_commit_list_is_unreadable():
+    result = evaluate(state(commits_truncated=True))
+    assert result.decision == BLOCKED
+    assert verdict(result, "required_signatures") == "unreadable"
+    assert "truncated" in " ".join(result.blockers)
+
+
+def test_inspect_refuses_an_unreadable_ruleset():
+    result = inspect("o/r", 7, fake_api(effective=[]))
+    assert result.decision == BLOCKED
+    assert verdict(result, "ruleset") == "unreadable"

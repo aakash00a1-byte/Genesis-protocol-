@@ -81,6 +81,7 @@ class MergeState:
     rules: dict[str, dict] = field(default_factory=dict)
     allowed_methods: list[str] = field(default_factory=list)
     behind: bool | None = None
+    commits_truncated: bool = False
     results: list[RuleResult] = field(default_factory=list)
 
     @property
@@ -115,10 +116,18 @@ def _rules_by_type(effective_rules: list[dict]) -> dict[str, dict]:
     return {r.get("type", ""): (r.get("parameters") or {}) for r in effective_rules}
 
 
-def evaluate(state: MergeState, http=None) -> MergeState:
+def evaluate(state: MergeState) -> MergeState:
     """Fill ``state.results`` for every rule the base branch enforces."""
-    rules = _rules_by_type(state.rules.get("effective", []))
+    effective = state.rules.get("effective") or []
+    rules = _rules_by_type(effective)
     results = state.results = []
+
+    # 0. a gate that cannot see the ruleset must not report GO
+    if not effective:
+        results.append(RuleResult(
+            "ruleset", "unreadable",
+            "no effective rules were returned for the base branch; a merge gate "
+            "that cannot read the rules cannot clear them"))
 
     # 1. mergeable (conflicts)
     if state.mergeable is False:
@@ -157,7 +166,12 @@ def evaluate(state: MergeState, http=None) -> MergeState:
                                           "the head contains the base tip"))
 
     # 3. signatures
-    if "required_signatures" in rules:
+    if "required_signatures" in rules and state.commits_truncated:
+        results.append(RuleResult(
+            "required_signatures", "unreadable",
+            "the pull request has 100+ commits; the API page was truncated, so "
+            "not every commit could be checked"))
+    elif "required_signatures" in rules:
         unsigned = [sha for sha, ok in state.commit_verification.items() if not ok]
         if not state.commit_verification:
             results.append(RuleResult("required_signatures", "unreadable",
@@ -219,6 +233,7 @@ def inspect(repo: str, number: int, http=None) -> MergeState:
 
     shas = [c["sha"] for c in http(
         "GET", f"{API_ROOT}/repos/{repo}/pulls/{number}/commits?per_page=100")]
+    truncated = len(shas) >= 100
     verification = {}
     for sha in shas:
         payload = http("GET", f"{API_ROOT}/repos/{repo}/commits/{sha}")
@@ -243,9 +258,9 @@ def inspect(repo: str, number: int, http=None) -> MergeState:
         number=number, head=head, base=base_ref, base_sha=base_sha,
         mergeable=pr.get("mergeable"), checks=checks, commit_verification=verification,
         approvals=approvals, rules={"effective": effective}, allowed_methods=methods,
-        behind=behind,
+        behind=behind, commits_truncated=truncated,
     )
-    return evaluate(state, http)
+    return evaluate(state)
 
 
 def merge_order(states: list[MergeState]) -> list[dict]:
