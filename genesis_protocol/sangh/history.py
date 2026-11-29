@@ -1,0 +1,35 @@
+"""Sangh history: what was asked, who answered, what was decided - append-only.
+
+The history is the same hash-chained ledger the research engine uses, so a
+deliberation and the research it fed share one provenance chain. An edited or
+deleted entry is detectable (`verify()` returns the first broken index).
+
+It records failures too: a member that errored, a task that went unresolved, an
+owner rejection. A history that only keeps successes is a brochure.
+"""
+
+from __future__ import annotations
+
+from genesis_protocol.research.ledger import ResearchLedger
+
+
+class SanghHistory:
+    """Append-only record of tasks, analyses and decisions."""
+
+    def __init__(self, path: str = "data/sangh/history.jsonl") -> None:
+        self.ledger = ResearchLedger(path)
+
+    def record(self, task_id: str, kind: str, payload: dict) -> dict:
+        return self.ledger.append(task_id, kind, payload)
+
+    def task(self, task_id: str) -> list[dict]:
+        return self.ledger.entries(task_id)
+
+    def verify(self) -> dict:
+        return self.ledger.verify()
+
+    def tasks(self) -> list[str]:
+        return sorted({entry["cycle_id"] for entry in self.ledger.entries()})
+
+    def to_dict(self) -> dict:
+        return {"tasks": self.tasks(), "ledger": self.verify()}

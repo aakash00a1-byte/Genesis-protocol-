@@ -1,0 +1,325 @@
+"""The Sangh must route on evidence, resolve on evidence, and defer to the owner.
+
+The adversarial cases are the ones that matter:
+
+* three members agreeing is not proof, and is not even a resolution;
+* one verified analysis beats a three-member majority;
+* three models behind one upstream are one witness, not three;
+* disagreement is recorded, not averaged into a confident answer;
+* an unresolved task cannot be approved as if it were answered;
+* with no owner configured, nobody can decide anything;
+* the package has no method that merges, deploys or approves its own work.
+"""
+
+import json
+
+import pytest
+
+from genesis_protocol.sangh import (
+    APPROVED,
+    CONSENSUS_UNVERIFIED,
+    REJECTED,
+    RESOLVED_BY_EVIDENCE,
+    UNRESOLVED,
+    Analysis,
+    AuthorityError,
+    Deliberation,
+    MemberError,
+    MemberRegistry,
+    OwnerAuthority,
+    RoutingError,
+    Sangh,
+    SanghHistory,
+    SanghMember,
+    route,
+)
+
+GOOD = {"passed": True, "independent": True, "checker": "independent-verifier",
+        "method": "recomputation"}
+
+
+@pytest.fixture
+def roster():
+    registry = MemberRegistry()
+    registry.add(SanghMember("gemini", "gemini", "gemini-2.5-flash",
+                             ["reasoning", "long-context"], cost_tier=1,
+                             successes=9, failures=1))
+    registry.add(SanghMember("groq", "groq", "openai/gpt-oss-120b",
+                             ["reasoning", "fast"], cost_tier=1,
+                             successes=5, failures=5))
+    registry.add(SanghMember("mistral", "mistral", "ministral-8b-latest",
+                             ["summarise"], cost_tier=2))
+    return registry
+
+
+@pytest.fixture
+def sangh(tmp_path, roster):
+    return Sangh(registry=roster,
+                 history=SanghHistory(str(tmp_path / "history.jsonl")),
+                 authority=OwnerAuthority(["owner-1"]))
+
+
+# --- identity -------------------------------------------------------------
+
+def test_a_member_needs_a_real_identity():
+    with pytest.raises(MemberError):
+        SanghMember("x", "", "model", ["reasoning"])
+    with pytest.raises(MemberError):
+        SanghMember("x", "groq", "model", [])
+
+
+def test_ids_are_unique(roster):
+    with pytest.raises(MemberError):
+        roster.add(SanghMember("gemini", "gemini", "gemini-2.5-pro", ["reasoning"]))
+
+
+def test_families_collapse_models_from_one_upstream(roster):
+    roster.add(SanghMember("cerebras", "cerebras", "gpt-oss-120b", ["reasoning"]))
+    assert roster.get("groq").family == roster.get("cerebras").family == "open-weights"
+    assert roster.get("gemini").family == "google"
+
+
+# --- routing --------------------------------------------------------------
+
+def test_routing_prefers_the_more_reliable_member(roster):
+    decision = route("t1", "reasoning", roster)
+    assert decision.member.id == "gemini"          # 9/10 beats 5/10
+    assert any("reliability" in r for r in decision.reasons)
+
+
+def test_routing_prefers_the_cheaper_tier_on_a_tie(roster):
+    roster.get("groq").successes = roster.get("gemini").successes
+    roster.get("groq").failures = roster.get("gemini").failures
+    assert route("t2", "reasoning", roster).member.cost_tier == 1
+
+
+def test_routing_can_ask_for_a_different_family(roster):
+    decision = route("t3", "reasoning", roster, prefer_family_not_in={"google"})
+    assert decision.member.id == "groq"
+    assert any("witness" in r for r in decision.reasons)
+
+
+def test_routing_fails_closed_when_nobody_can_do_it(roster):
+    with pytest.raises(RoutingError) as exc:
+        route("t4", "vision", roster)
+    assert "no member can do 'vision'" in str(exc.value)
+
+
+def test_routing_on_an_empty_roster_says_so():
+    with pytest.raises(RoutingError) as exc:
+        route("t5", "reasoning", MemberRegistry())
+    assert "roster is empty" in str(exc.value)
+
+
+def test_routing_records_the_decision(sangh):
+    sangh.route("task-1", "reasoning")
+    kinds = [e["kind"] for e in sangh.history.task("task-1")]
+    assert "routed" in kinds
+
+
+# --- deliberation: agreement is not proof ---------------------------------
+
+def _a(member_id, provider, model, content, **kw):
+    return Analysis(member_id, provider, model, content, **kw)
+
+
+def test_three_agreeing_members_are_still_not_proof():
+    deliberation = Deliberation("t")
+    for i in range(3):
+        deliberation.add(_a(f"m{i}", "gemini", "gemini-2.5-flash", "the answer is 42"))
+    resolution = deliberation.resolve()
+    assert resolution.status == CONSENSUS_UNVERIFIED
+    assert resolution.is_proof is False
+    assert resolution.owner_required is True
+    assert resolution.independence["is_evidence"] is False
+    assert any("agreement is not evidence" in r for r in resolution.reasons)
+
+
+def test_one_verified_analysis_beats_a_three_member_majority():
+    deliberation = Deliberation("t")
+    for i in range(3):
+        deliberation.add(_a(f"m{i}", "gemini", "gemini-2.5-flash", "the answer is 42"))
+    deliberation.add(_a("skeptic", "mistral", "ministral-8b-latest",
+                        "the answer is 43, recomputed from the data",
+                        verification=GOOD, confidence=0.9))
+    resolution = deliberation.resolve()
+    assert resolution.status == RESOLVED_BY_EVIDENCE
+    assert resolution.winner == "skeptic"
+    assert resolution.is_proof is False
+    assert any("not the count" in r for r in resolution.reasons)
+
+
+def test_correlated_families_count_once():
+    deliberation = Deliberation("t")
+    deliberation.add(_a("groq", "groq", "openai/gpt-oss-120b", "same weights"))
+    deliberation.add(_a("cerebras", "cerebras", "gpt-oss-120b", "same weights"))
+    deliberation.add(_a("nvidia", "nvidia", "meta/llama-3.2-90b", "same weights"))
+    resolution = deliberation.resolve()
+    assert resolution.independence["distinct_families"] == 1
+    assert resolution.independence["correlated_risk"] in {"high", "medium"}
+    assert resolution.status == CONSENSUS_UNVERIFIED
+
+
+def test_disagreement_is_recorded_not_averaged():
+    deliberation = Deliberation("t")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "the rate is 94.25"))
+    deliberation.add(_a("b", "mistral", "ministral-8b-latest", "the rate is 84.10"))
+    resolution = deliberation.resolve()
+    assert resolution.status == UNRESOLVED
+    assert resolution.disagreement
+    assert resolution.disagreement[0]["left_excerpt"]
+    assert resolution.answer == ""
+
+
+def test_two_verified_analyses_that_contradict_escalate():
+    deliberation = Deliberation("t")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "value 1.0", verification=GOOD))
+    deliberation.add(_a("b", "mistral", "ministral-8b-latest", "value 2.0", verification=GOOD))
+    resolution = deliberation.resolve()
+    assert resolution.status == UNRESOLVED
+    assert any("escalate" in r for r in resolution.reasons)
+
+
+def test_a_failed_member_is_not_a_witness():
+    deliberation = Deliberation("t")
+    deliberation.add(_a("broken", "gemini", "gemini-2.5-flash", "", error="timeout"))
+    deliberation.add(_a("ok", "mistral", "ministral-8b-latest", "answer", verification=GOOD))
+    resolution = deliberation.resolve()
+    assert resolution.status == RESOLVED_BY_EVIDENCE
+    assert resolution.winner == "ok"
+
+
+def test_no_usable_member_is_unresolved():
+    deliberation = Deliberation("t")
+    deliberation.add(_a("broken", "gemini", "gemini-2.5-flash", "", error="timeout"))
+    assert deliberation.resolve().status == UNRESOLVED
+
+
+def test_a_member_cannot_answer_the_same_task_twice():
+    deliberation = Deliberation("t")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x"))
+    with pytest.raises(ValueError):
+        deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "y"))
+
+
+def test_a_verification_must_be_passed_and_independent():
+    not_independent = {"passed": True, "independent": False}
+    not_passed = {"passed": False, "independent": True}
+    for bad in (not_independent, not_passed):
+        deliberation = Deliberation("t")
+        deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=bad))
+        assert deliberation.resolve().status == UNRESOLVED
+
+
+# --- authority ------------------------------------------------------------
+
+def test_only_a_configured_owner_may_decide():
+    authority = OwnerAuthority(["owner-1"])
+    deliberation = Deliberation("t")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x"))
+    resolution = deliberation.resolve()
+    with pytest.raises(AuthorityError):
+        authority.decide(resolution, owner_id="someone-else", decision=APPROVED)
+
+
+def test_no_owner_configured_means_nothing_can_be_approved():
+    authority = OwnerAuthority([])
+    resolution = Deliberation("t").resolve()
+    with pytest.raises(AuthorityError):
+        authority.decide(resolution, owner_id="owner-1", decision=APPROVED)
+
+
+def test_an_unresolved_task_cannot_be_approved_as_answered():
+    authority = OwnerAuthority(["owner-1"])
+    deliberation = Deliberation("t")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "94.25"))
+    deliberation.add(_a("b", "mistral", "ministral-8b-latest", "84.10"))
+    with pytest.raises(AuthorityError):
+        authority.decide(deliberation.resolve(), owner_id="owner-1", decision=APPROVED)
+
+
+def test_the_agent_cannot_self_approve():
+    with pytest.raises(AuthorityError):
+        OwnerAuthority(["owner-1"]).self_approve("t")
+
+
+def test_an_owner_can_reject_a_consensus(sangh):
+    deliberation = Deliberation("task-2")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x"))
+    deliberation.add(_a("b", "mistral", "ministral-8b-latest", "x"))
+    resolution = deliberation.resolve()
+    decision = sangh.accept(resolution, owner_id="owner-1", decision=REJECTED,
+                            note="needs a source")
+    assert decision.decision == REJECTED
+    kinds = [e["kind"] for e in sangh.history.task("task-2")]
+    assert "owner_decision" in kinds
+
+
+def test_an_evidence_resolution_is_recorded_without_an_owner_call(sangh):
+    deliberation = Deliberation("task-3")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=GOOD))
+    decision = sangh.accept(deliberation.resolve(), owner_id="nobody", decision=APPROVED)
+    assert decision.decision == APPROVED
+    kinds = [e["kind"] for e in sangh.history.task("task-3")]
+    assert "accepted_by_evidence" in kinds
+
+
+# --- the record and the boundaries ---------------------------------------
+
+def test_the_history_is_append_only_and_detects_tampering(sangh, tmp_path):
+    sangh.deliberate("task-4", [_a("a", "gemini", "gemini-2.5-flash", "x", verification=GOOD)])
+    assert sangh.history.verify()["ok"] is True
+
+    path = tmp_path / "history.jsonl"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    entry = json.loads(lines[0])
+    entry["payload"] = {"rewritten": True}
+    lines[0] = json.dumps(entry, sort_keys=True, default=str)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert SanghHistory(str(path)).verify()["ok"] is False
+
+
+def test_status_reports_the_real_limits(sangh):
+    status = sangh.status()
+    assert status["members"] == 3
+    assert status["can_merge"] is False
+    assert status["can_deploy"] is False
+    assert status["can_approve_own_work"] is False
+    assert status["owner_configured"] is True
+
+
+def test_the_package_exposes_no_privileged_action():
+    for name in ("merge", "deploy", "push", "force_push", "approve_own_work",
+                 "grant_permission", "escalate"):
+        assert not hasattr(Sangh, name), f"Sangh must not expose {name}()"
+
+
+def test_a_member_outcome_updates_its_reliability(sangh):
+    before = sangh.registry.get("groq").reliability
+    sangh.record_outcome("groq", True)
+    assert sangh.registry.get("groq").reliability > before
+    assert sangh.history.verify()["ok"] is True
+
+
+# --- the bridge to the existing council -----------------------------------
+
+def test_council_members_become_sangh_analyses():
+    from genesis_protocol.ai.council import CouncilMember, CouncilResult, CouncilStrategy
+    from genesis_protocol.sangh import analyses_from_council, resolve_council
+
+    result = CouncilResult(
+        success=True, strategy=CouncilStrategy.VOTE,
+        members=[CouncilMember("gemini", "gemini-2.5-flash", "the answer is 42", score=0.9),
+                 CouncilMember("mistral", "ministral-8b-latest", "the answer is 42", score=0.4),
+                 CouncilMember("groq", "openai/gpt-oss-120b", "", error="timeout")])
+
+    analyses = analyses_from_council(result)
+    assert [a.member_id for a in analyses] == [
+        "gemini/gemini-2.5-flash", "mistral/ministral-8b-latest", "groq/openai/gpt-oss-120b"]
+    assert analyses[2].usable is False
+
+    resolution = resolve_council("task-5", result)
+    # the council would call this a winning vote; the Sangh refuses to call it evidence
+    assert resolution.status == CONSENSUS_UNVERIFIED
+    assert resolution.is_proof is False
+    assert resolution.independence["is_evidence"] is False
