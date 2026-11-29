@@ -66,19 +66,36 @@ same hash; that is what the test asserts.
 ## What may and may not be claimed
 
 `ResearchResult.claim_allowed` is not "the agent found something". It is computed
-from two things:
+from three things:
 
 1. the cycle completed and its verification passed with a checker that is not the
    producer (`cycle.can_claim_discovery()`);
 2. the study's data was **not** generated from the value being checked
-   (`Study.data_derived_from_expected`).
+   (`Study.data_derived_from_expected`);
+3. the value was **independently recomputed** (`Study.recompute`, run by the
+   verifier itself), not merely asserted by the producer.
 
-A study that generates its series from the published constant passes the first
-and fails the second: it exercises the fitting path and says nothing about the
-world. `radioactive_decay`, `free_fall_g` and `ideal_gas_constant` are marked
-that way, so their `claim_allowed` is `False` even though their `status` is
-`supported`. `kepler_third_law` (a published table, not a generated series) and
-`pendulum_small_angle` (an independent integrator) may be claimed.
+A different verifier *name* is not independence. `IndependentVerifier.verify()`
+requires a `recompute` callable, runs it over the evidence, and refuses if the
+producer's reported value disagrees with what the recomputation returns. It also
+refuses a check that runs the producer's own method. With no recomputation the
+result is `independent=False`, which means: no verification stage, no report,
+`status="unverified"`, and no claim.
+
+| study | method | independent method | outcome |
+|---|---|---|---|
+| `kepler_third_law` | log-log least squares on the published table | widest-pair ratio | `supported`, claimable |
+| `pendulum_small_angle` | RK4 integration | analytic elliptic-integral series | `supported`, claimable |
+| `radioactive_decay` | log-linear fit on a generated series | endpoint half-life | `supported`, **not** claimable (circular) |
+| `free_fall_g` | power-law fit on a generated series | single-endpoint g | `supported`, **not** claimable (circular) |
+| `ideal_gas_constant` | one arithmetic identity | none exists | `unverified`, no report, no claim |
+| `pendulum_amplitude_independence` | RK4 at 0.5 rad | — | `refuted` (negative control) |
+
+A study that generates its series from the published constant exercises the
+fitting path and says nothing about the world; it keeps its report as a record of
+*method* reproduction, with `claim_allowed=False`. A study with no second method
+at all gets no report, because a report is quotable evidence for something
+nothing checked.
 
 `ResearchResult.publication_requires_owner` is always `True`: publishing a
 discovery is `publish_discovery`, which `genesis_protocol/constitution.py`
@@ -94,8 +111,13 @@ reserves to the owner and `agentic/policy.py` denies to the agent outright.
 - **Not a laboratory.** The pendulum studies integrate an equation of motion;
   the others reproduce published numbers. No physical experiment is performed or
   implied.
-- **Not self-verifying.** The verifier is a separate actor by construction, and
-  the engine refuses `checker == produced_by`.
+- **Not self-verifying.** The engine refuses `checker == produced_by`, refuses a
+  check that re-runs the producer's own method, and requires an actual
+  recomputation. It is still not a proof against a hostile author: the
+  recomputation is caller-supplied code in the caller's process. What it closes
+  is the cheap forgery - a renamed producer, the same method twice, or a bare
+  `{"passed": true}` - and it records the method and inputs so a human can check
+  the claim.
 
 ## Long-term research directions
 

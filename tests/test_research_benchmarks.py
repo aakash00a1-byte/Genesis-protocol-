@@ -15,13 +15,15 @@ SUPPORTED_STUDIES = [
     "pendulum_small_angle",
     "radioactive_decay",
     "free_fall_g",
-    "ideal_gas_constant",
 ]
 NEGATIVE_CONTROL = "pendulum_amplitude_independence"
 
 #: Studies whose data is generated from the value being checked. Passing them
 #: exercises the method; it cannot support a claim about the world.
 CIRCULAR_STUDIES = ["radioactive_decay", "free_fall_g", "ideal_gas_constant"]
+#: A one-line arithmetic identity has no second method, so it cannot be verified
+#: independently and must end unverified rather than supported.
+UNVERIFIED_STUDIES = ["ideal_gas_constant"]
 INDEPENDENT_STUDIES = ["kepler_third_law", "pendulum_small_angle"]
 
 
@@ -34,7 +36,22 @@ def suite(tmp_path_factory):
 
 def test_every_study_reaches_a_terminal_state(suite):
     assert set(suite) == set(STUDIES)
-    assert all(r.status in {"supported", "refuted"} for r in suite.values())
+    assert all(r.status in {"supported", "refuted", "unverified"} for r in suite.values())
+
+
+def test_a_study_without_a_second_method_is_unverified_and_has_no_report(suite):
+    """R = P*V/(n*T) is one arithmetic identity; there is no independent method.
+
+    The honest outcome is 'unverified' with no report, not a 'supported' result
+    that a reader could quote as evidence.
+    """
+    for study_id in UNVERIFIED_STUDIES:
+        result = suite[study_id]
+        assert result.status == "unverified", study_id
+        assert result.claim_allowed is False
+        assert not result.report_path
+        assert result.verification["independent"] is False
+        assert "no independent recomputation" in result.detail
 
 
 def test_the_published_results_are_reproduced(suite):
@@ -42,16 +59,19 @@ def test_the_published_results_are_reproduced(suite):
         result = suite[study_id]
         assert result.status == "supported", f"{study_id}: {result.detail}"
         assert result.verification["passed"] is True
-        assert result.verification["independent"] is True
+        assert result.verification["independent"] is True, (
+            f"{study_id} passed without an independent recomputation")
 
 
 def test_a_circular_study_may_not_be_claimed(suite):
     """The data came from the value being checked, so the pass is a method check."""
     for study_id in CIRCULAR_STUDIES:
         result = suite[study_id]
-        assert result.status == "supported"
         assert result.claim_allowed is False, study_id
-        assert "reproduces the method" in result.detail
+        if result.status == "supported":
+            assert "reproduces the method" in result.detail
+        else:
+            assert result.status == "unverified" and not result.report_path
 
 
 def test_an_independently_measured_study_may_be_claimed(suite):

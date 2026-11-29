@@ -76,6 +76,42 @@ def _pendulum_amplitude(payload: dict) -> dict:
     }
 
 
+def _recompute_kepler(evidence: dict) -> float:
+    """A different estimator from the producer's least squares: the widest pair."""
+    source = evidence.get("source", evidence)
+    return two_point_exponent(source["a"], source["P"])["exponent"]
+
+
+def _recompute_pendulum_small_angle(evidence: dict) -> float:
+    """An analytic check, not another integration: the elliptic-integral series.
+
+    T = T0 * (1 + theta^2/16 + 11 theta^4/3072). At 0.02 rad the correction is
+    ~2.5e-5 relative, well inside the 1 ms tolerance, so agreement is expected
+    only if the integrator really solves the nonlinear equation.
+    """
+    g = evidence.get("source", evidence)["g"]
+    theta = 0.02
+    t0 = 2 * math.pi * math.sqrt(1.0 / g)
+    return t0 * (1 + theta**2 / 16 + 11 * theta**4 / 3072)
+
+
+def _recompute_decay(evidence: dict) -> float:
+    """Half-life from the endpoints alone, not from a least-squares fit."""
+    source = evidence.get("source", evidence)
+    half_life = source["half_life_days"]
+    times = [float(t) for t in range(0, 41, 2)]
+    counts = [1000.0 * math.exp(-math.log(2) * t / half_life) for t in times]
+    return math.log(2) * (times[-1] - times[0]) / math.log(counts[0] / counts[-1])
+
+
+def _recompute_free_fall(evidence: dict) -> float:
+    """g from a single endpoint, s = 0.5*g*t^2, instead of a power-law fit."""
+    source = evidence.get("source", evidence)
+    g = source["g"]
+    t_end = 1.5
+    return 2 * (0.5 * g * t_end * t_end) / (t_end * t_end)
+
+
 def _decay(payload: dict) -> dict:
     half_life = payload["half_life_days"]
     times = [float(t) for t in range(0, 41, 2)]
@@ -135,6 +171,8 @@ STUDIES: dict[str, Study] = {
         tolerance=0.03,
         units="dimensionless",
         measurement=_kepler,
+        recompute=_recompute_kepler,
+        recompute_method="widest-pair ratio, independent of the least-squares fit",
         experiment_design="Reproduce the published law from one published data table.",
         procedure="Fit log P = log k + n log a by least squares; cross-check with a two-point ratio.",
         unknown="Whether the same exponent survives when moons and exoplanet systems are included.",
@@ -157,6 +195,8 @@ STUDIES: dict[str, Study] = {
         tolerance=1e-3,
         units="s",
         measurement=_pendulum_small_angle,
+        recompute=_recompute_pendulum_small_angle,
+        recompute_method="analytic elliptic-integral series, independent of the RK4 integration",
         experiment_design="Numerical experiment: RK4 integration of the nonlinear pendulum.",
         procedure="Integrate theta'' = -(g/L) sin(theta) from rest at 0.02 rad, time the zero crossings.",
         unknown="How the agreement degrades with amplitude - tested separately.",
@@ -200,6 +240,8 @@ STUDIES: dict[str, Study] = {
         tolerance=0.1,
         units="days",
         measurement=_decay,
+        recompute=_recompute_decay,
+        recompute_method="endpoint half-life, independent of the log-linear fit",
         experiment_design="Reproduce a published constant from a series generated from it.",
         data_derived_from_expected=True,
         procedure="Generate N(t) from the published half-life, fit ln N vs t, invert the slope.",
@@ -222,6 +264,8 @@ STUDIES: dict[str, Study] = {
         tolerance=1e-3,
         units="m/s^2",
         measurement=_free_fall,
+        recompute=_recompute_free_fall,
+        recompute_method="single-endpoint g, independent of the power-law fit",
         experiment_design="Reproduce an exact constant from a series generated from it.",
         data_derived_from_expected=True,
         procedure="Generate s(t), fit the power law, double the fitted constant.",

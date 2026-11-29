@@ -72,6 +72,8 @@ def _study(**overrides) -> Study:
         units="dimensionless",
         measurement=lambda payload: {"value": 1.0, "method": "toy",
                                      "produced_by": "toy-producer"},
+        recompute=lambda evidence: 1.0,
+        recompute_method="toy recomputation",
         experiment_design="Arithmetic.",
         procedure="Return 1.",
     )
@@ -97,12 +99,37 @@ def test_a_failed_verification_refutes_and_writes_no_report(tmp_path):
     engine = ResearchEngine(ledger=ResearchLedger(str(tmp_path / "l.jsonl")),
                             report_dir=str(tmp_path / "reports"))
     study = _study(measurement=lambda p: {"value": 1.5, "method": "toy",
-                                          "produced_by": "toy-producer"})
+                                          "produced_by": "toy-producer"},
+                   recompute=lambda evidence: 1.5)
     result = engine.run(study, offline_library())
     assert result.status == "refuted"
     assert result.report_path == ""
     assert not (tmp_path / "reports" / "toy.md").exists()
     assert engine.book.refuted()[0].id == "toy:h1"
+
+
+def test_a_measurement_that_its_own_recomputation_contradicts_is_refused(tmp_path):
+    """The caller cannot report one number and recompute another to get a pass."""
+    engine = ResearchEngine(ledger=ResearchLedger(str(tmp_path / "l.jsonl")),
+                            report_dir=str(tmp_path / "reports"))
+    study = _study(measurement=lambda p: {"value": 1.0, "method": "toy",
+                                          "produced_by": "toy-producer"},
+                   recompute=lambda evidence: 2.0)
+    with pytest.raises(SelfVerificationError, match="disagrees with the independent recomputation"):
+        engine.run(study, offline_library())
+
+
+def test_a_study_without_a_recomputation_is_unverified(tmp_path):
+    engine = ResearchEngine(ledger=ResearchLedger(str(tmp_path / "l.jsonl")),
+                            report_dir=str(tmp_path / "reports"))
+    study = _study(recompute=None, recompute_method="")
+    result = engine.run(study, offline_library())
+    assert result.status == "unverified"
+    assert result.claim_allowed is False
+    assert result.report_path == ""
+    assert not (tmp_path / "reports" / "toy.md").exists()
+    assert engine.book.get("toy:h1").status == "inconclusive"
+    assert engine.book.supported() == [], "the book must not call it supported"
 
 
 def test_a_refuted_hypothesis_stays_refuted(env):
@@ -151,10 +178,34 @@ def test_a_producer_cannot_verify_itself():
 
 def test_verification_reports_the_numbers_when_it_fails():
     result = IndependentVerifier("independent").verify(
-        expected=1.0, actual=1.5, tolerance=0.01, produced_by="producer", method="m")
+        expected=1.0, actual=1.5, tolerance=0.01, produced_by="producer", method="m",
+        recompute=lambda evidence: 1.5)
     assert result.passed is False
     assert result.independent is True
     assert ">" in result.detail
+
+
+def test_a_name_change_alone_is_not_independence():
+    """The finding: different verifier names used to be enough. They are not."""
+    result = IndependentVerifier("independent").verify(
+        expected=1.0, actual=1.0, tolerance=0.01, produced_by="producer", method="m")
+    assert result.passed is True
+    assert result.independent is False, "a number the caller asserts is not verification"
+    assert "comparison, not a verification" in result.detail
+
+
+def test_the_same_method_under_another_name_is_refused():
+    with pytest.raises(SelfVerificationError, match="own method"):
+        IndependentVerifier("independent").verify(
+            expected=1.0, actual=1.0, tolerance=0.01, produced_by="producer",
+            method="least squares", producer_method="least squares")
+
+
+def test_a_value_that_does_not_survive_recomputation_is_refused():
+    with pytest.raises(SelfVerificationError, match="disagrees with the independent recomputation"):
+        IndependentVerifier("independent").verify(
+            expected=1.0, actual=1.0, tolerance=0.01, produced_by="producer", method="m",
+            recompute=lambda evidence: 2.0)
 
 
 def test_cross_method_refuses_the_same_method_twice():

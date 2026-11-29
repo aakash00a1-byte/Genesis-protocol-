@@ -70,6 +70,11 @@ class Study:
     #: verification then exercises the method, not the world, and the result may
     #: not be published as a claim about nature.
     data_derived_from_expected: bool = False
+    #: A second, different way to compute the same quantity from the source. The
+    #: verifier runs it itself; without it the result cannot support a claim,
+    #: because a number the producer asserts is not an independent verification.
+    recompute: Callable[[dict], float] | None = None
+    recompute_method: str = ""
 
     def __post_init__(self) -> None:
         for name in ("id", "question", "why_it_matters", "source_id",
@@ -253,8 +258,11 @@ class ResearchEngine:
             expected=study.expected, actual=float(measurement["value"]),
             tolerance=study.tolerance,
             produced_by=measurement.get("produced_by", study.id),
-            method=measurement.get("method", "unspecified"),
-            evidence={"study": study.id, "model_spec_hash": study.model.spec_hash},
+            method=study.recompute_method or "independent recomputation",
+            producer_method=measurement.get("method"),
+            recompute=study.recompute,
+            evidence={"study": study.id, "model_spec_hash": study.model.spec_hash,
+                      "source": sources.all()[0].payload},
         )
 
         if not verification.passed:
@@ -274,6 +282,29 @@ class ResearchEngine:
                 detail="verification failed; the hypothesis is refuted and recorded",
             )
 
+        if not verification.independent:
+            # The measurement matched, but the number is still the producer's own.
+            # There is nothing independent to verify, so the cycle stops before
+            # its verification stage and no report is written: a report would be
+            # quotable evidence for a claim nothing checked.
+            self.book.mark_inconclusive(
+                hypothesis_id,
+                "the measurement matched but no independent recomputation was "
+                "supplied, so the value cannot support the hypothesis")
+            self.ledger.append(cycle.id, "verification_unavailable",
+                               {"hypothesis": hypothesis_id,
+                                "verification": verification.to_dict()})
+            return ResearchResult(
+                study_id=study.id, cycle_id=cycle.id, status="unverified",
+                value=float(measurement["value"]), expected=study.expected,
+                verification=verification.to_dict(),
+                claims=claims.to_dict(), sources=sources.to_dict(),
+                claim_allowed=False, publication_requires_owner=True,
+                detail=("the measurement matched, but no independent recomputation "
+                        "was supplied, so the value is the producer's own number: "
+                        "no report and no claim"),
+            )
+
         cycle.advance("verification", checker=verification.checker,
                       passed=True, independent=True,
                       produced_by=verification.produced_by,
@@ -289,15 +320,22 @@ class ResearchEngine:
 
         claim = cycle.can_claim_discovery()
         circular = bool(study.data_derived_from_expected)
-        claim_allowed = bool(claim["claim_allowed"]) and not circular
+        unverified = not verification.independent
+        claim_allowed = bool(claim["claim_allowed"]) and not circular and not unverified
         detail = claim["reason"]
         if claim["claim_allowed"] and circular:
             detail = ("the verification passed, but the series was generated from the "
                       "value being checked, so this reproduces the method and cannot "
                       "support a claim about the world")
+        elif claim["claim_allowed"] and unverified:
+            detail = ("the measurement matched, but no independent recomputation was "
+                      "supplied, so the value is the producer's own number and cannot "
+                      "support a claim")
         self.ledger.append(cycle.id, "claim_decision",
                            {"study": study.id, "claim_allowed": claim_allowed,
-                            "data_derived_from_expected": circular, "detail": detail})
+                            "data_derived_from_expected": circular,
+                            "independently_recomputed": verification.independent,
+                            "detail": detail})
         return ResearchResult(
             study_id=study.id, cycle_id=cycle.id, status="supported",
             value=float(measurement["value"]), expected=study.expected,
