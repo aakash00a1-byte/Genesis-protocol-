@@ -216,3 +216,88 @@ def test_a_trailing_blank_line_is_not_corruption(ledger, tmp_path):
     path = tmp_path / "ledger.jsonl"
     path.write_text(path.read_text() + "\n\n")
     assert ledger.verify()["ok"] is True
+
+
+# --- concurrency, splicing and interruption -------------------------------
+
+def test_concurrent_appends_keep_one_chain(tmp_path):
+    """Two writers that read the same tail used to claim the same prev."""
+    import threading
+
+    path = str(tmp_path / "ledger.jsonl")
+    errors = []
+
+    def writer(n):
+        try:
+            ledger = ResearchLedger(path)
+            for i in range(10):
+                ledger.append(f"c{n}", "model", {"i": i})
+        except Exception as exc:  # noqa: BLE001 - the assertion is below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=writer, args=(n,)) for n in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert errors == []
+    ledger = ResearchLedger(path)
+    verdict = ledger.verify()
+    assert verdict["ok"] is True, verdict
+    assert verdict["entries"] == 40
+
+
+def test_a_duplicated_record_is_detected(tmp_path):
+    """A replay that copies an old line breaks the sequence and the chain."""
+    path = tmp_path / "ledger.jsonl"
+    ledger = ResearchLedger(str(path))
+    ledger.append("c1", "question", {"q": "a"})
+    ledger.append("c1", "model", {"m": "b"})
+    lines = path.read_text().splitlines()
+    path.write_text("\n".join(lines + [lines[-1]]) + "\n")
+
+    verdict = ledger.verify()
+    assert verdict["ok"] is False
+
+
+def test_a_rechained_but_renumbered_record_is_detected(tmp_path):
+    """Even a writer who recomputes the chain must keep the sequence honest.
+
+    The chain alone cannot catch a full rewrite (the module says so). ``seq`` is
+    the cheap redundancy that still catches one that forgot to renumber.
+    """
+    import json as _json
+
+    from genesis_protocol.research.ledger import GENESIS, _digest
+
+    path = tmp_path / "ledger.jsonl"
+    ledger = ResearchLedger(str(path))
+    for kind in ("a", "b", "c"):
+        ledger.append("c1", kind, {"k": kind})
+
+    entries = [_json.loads(line) for line in path.read_text().splitlines()]
+    entries[1]["seq"] = 7
+    prev = GENESIS
+    for entry in entries:
+        entry["prev"] = prev
+        entry["hash"] = _digest(prev, entry)
+        prev = entry["hash"]
+    path.write_text("\n".join(_json.dumps(e, sort_keys=True) for e in entries) + "\n")
+
+    verdict = ledger.verify()
+    assert verdict["ok"] is False
+    assert "sequence number" in verdict["reason"]
+
+
+def test_an_interrupted_write_is_not_accepted(tmp_path):
+    """A crash mid-line leaves a partial record; it must not be readable as valid."""
+    path = tmp_path / "ledger.jsonl"
+    ledger = ResearchLedger(str(path))
+    ledger.append("c1", "question", {"q": "a"})
+    text = path.read_text()
+    path.write_text(text[:-12])  # cut the last line mid-object
+
+    assert ledger.verify()["ok"] is False
+    with pytest.raises(ValueError, match="does not verify"):
+        ledger.append("c1", "model", {"m": "b"})
