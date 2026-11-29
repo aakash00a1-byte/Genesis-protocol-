@@ -100,3 +100,45 @@ def test_a_wrong_key_is_refused_before_the_push():
     guard = next(i for i, n in enumerate(names) if "not the owner's registered signing key" in n)
     push = next(i for i, n in enumerate(names) if n == "Sign the branch")
     assert guard < push, "the fingerprint check must run before anything is signed or pushed"
+
+
+# --- why the two write permissions exist, and what they cannot reach -------
+
+def test_actions_write_is_used_for_the_ci_dispatch_and_nothing_else():
+    """A permission nobody uses is a permission to remove; this one is used."""
+    scripts = "\n".join(run_scripts(load("sign-branch.yml")))
+    assert "/actions/workflows/ci.yml/dispatches" in scripts, (
+        "actions:write is granted for the post-push CI dispatch; if that call "
+        "goes away, the permission must go with it")
+    assert "ci.yml" in scripts
+
+
+def test_contents_write_is_used_for_the_branch_push_only():
+    scripts = "\n".join(run_scripts(load("sign-branch.yml")))
+    pushes = [line.strip() for line in scripts.splitlines() if line.strip().startswith("git push")]
+    assert pushes, "contents:write exists for the push"
+    assert all(":main" not in p and " main" not in p for p in pushes)
+
+
+def test_no_workflow_uses_pull_request_target_or_workflow_run():
+    """Both run with a write token on untrusted content; neither is used here."""
+    offenders = []
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        triggers = doc.get(True) if True in doc else doc.get("on")
+        if isinstance(triggers, dict) and {"pull_request_target", "workflow_run"} & set(triggers):
+            offenders.append(path.name)
+    assert offenders == [], f"dangerous triggers in {offenders}"
+
+
+def test_every_workflow_declares_its_permissions():
+    """A missing block inherits the repository default, which may be write."""
+    missing = [p.name for p in sorted(WORKFLOWS.glob("*.yml"))
+               if "permissions" not in yaml.safe_load(p.read_text(encoding="utf-8"))]
+    assert missing == [], f"no permissions block in {missing}"
+
+
+def test_the_signing_job_cannot_run_on_a_fork_or_a_pr():
+    doc = load("sign-branch.yml")
+    triggers = doc.get(True) if True in doc else doc.get("on")
+    assert set(triggers) == {"workflow_dispatch"}
