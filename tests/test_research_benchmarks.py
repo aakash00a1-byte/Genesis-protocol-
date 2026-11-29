@@ -69,7 +69,8 @@ def test_a_circular_study_may_not_be_claimed(suite):
         result = suite[study_id]
         assert result.claim_allowed is False, study_id
         if result.status == "supported":
-            assert "reproduces the method" in result.detail
+            assert ("reproduces the method" in result.detail
+                    or "lineage is 'simulated'" in result.detail), result.detail
         else:
             assert result.status == "unverified" and not result.report_path
 

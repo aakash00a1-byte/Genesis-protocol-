@@ -25,7 +25,15 @@ import argparse
 import json
 import math
 
-from .engine import ResearchEngine, ResearchResult, Study
+from .engine import (
+    MEASURED,
+    PUBLISHED,
+    SIMULATED,
+    Provenance,
+    ResearchEngine,
+    ResearchResult,
+    Study,
+)
 from .fitting import exponential_decay_constant, fit_power_law, two_point_exponent
 from .ledger import ResearchLedger
 from .models import exponential_decay, free_fall, ideal_gas, kepler_third_law, small_angle_pendulum
@@ -171,6 +179,8 @@ STUDIES: dict[str, Study] = {
         tolerance=0.03,
         units="dimensionless",
         measurement=_kepler,
+        provenance=Provenance(kind=PUBLISHED, source_id="nasa_planetary_fact_sheet",
+                              generator="", derived_from=()),
         recompute=_recompute_kepler,
         recompute_method="widest-pair ratio, independent of the least-squares fit",
         experiment_design="Reproduce the published law from one published data table.",
@@ -195,6 +205,8 @@ STUDIES: dict[str, Study] = {
         tolerance=1e-3,
         units="s",
         measurement=_pendulum_small_angle,
+        provenance=Provenance(kind=MEASURED, generator="rk4_integration",
+                              derived_from=("g", "length")),
         recompute=_recompute_pendulum_small_angle,
         recompute_method="analytic elliptic-integral series, independent of the RK4 integration",
         experiment_design="Numerical experiment: RK4 integration of the nonlinear pendulum.",
@@ -219,6 +231,8 @@ STUDIES: dict[str, Study] = {
         tolerance=0.005,
         units="dimensionless",
         measurement=_pendulum_amplitude,
+        provenance=Provenance(kind=MEASURED, generator="rk4_integration",
+                              derived_from=("g", "length")),
         experiment_design="Numerical experiment: the same integrator at a large amplitude.",
         procedure="Integrate from rest at 0.5 rad and compare the measured period to the formula.",
         unknown="",
@@ -240,6 +254,8 @@ STUDIES: dict[str, Study] = {
         tolerance=0.1,
         units="days",
         measurement=_decay,
+        provenance=Provenance(kind=SIMULATED, generator="exponential_series",
+                              derived_from=("half-life",)),
         recompute=_recompute_decay,
         recompute_method="endpoint half-life, independent of the log-linear fit",
         experiment_design="Reproduce a published constant from a series generated from it.",
@@ -264,6 +280,8 @@ STUDIES: dict[str, Study] = {
         tolerance=1e-3,
         units="m/s^2",
         measurement=_free_fall,
+        provenance=Provenance(kind=SIMULATED, generator="quadratic_series",
+                              derived_from=("g",)),
         recompute=_recompute_free_fall,
         recompute_method="single-endpoint g, independent of the power-law fit",
         experiment_design="Reproduce an exact constant from a series generated from it.",
@@ -286,6 +304,8 @@ STUDIES: dict[str, Study] = {
         tolerance=0.01,
         units="J/(mol K)",
         measurement=_ideal_gas,
+        provenance=Provenance(kind=SIMULATED, generator="arithmetic_identity",
+                              derived_from=("R",)),
         experiment_design="Arithmetic check against the published molar volume at STP.",
         data_derived_from_expected=True,
         procedure="R = P*V/(n*T) with P = 101325 Pa, V = 22.41397 L/mol, T = 273.15 K.",

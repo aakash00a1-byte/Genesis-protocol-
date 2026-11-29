@@ -57,7 +57,17 @@ from .cycle import (
     StageOrderError,
     VerificationRequiredError,
 )
-from .engine import ResearchEngine, ResearchResult, Study, StudyError
+from .engine import (
+    MEASURED,
+    PUBLISHED,
+    SIMULATED,
+    UNDECLARED,
+    Provenance,
+    ResearchEngine,
+    ResearchResult,
+    Study,
+    StudyError,
+)
 from .fitting import (
     exponential_decay_constant,
     fit_power_law,
@@ -79,6 +89,7 @@ from .verification import (
     CrossMethodVerifier,
     IndependentVerifier,
     SelfVerificationError,
+    VerificationNotExecutedError,
     VerificationResult,
 )
 
@@ -86,6 +97,7 @@ __all__ = [
     "CONTRADICTION", "CONTINGENT", "PROBLEMS", "TAUTOLOGY",
     "LeanChecker", "Problem", "TruthTableChecker", "classify", "run_benchmark",
     "STAGES", "MissingEvidenceError", "ResearchCycle", "ResearchError",
+    "VerificationNotExecutedError", "VerificationResult",
     "StageOrderError", "VerificationRequiredError",
     "REFUTED", "SUPPORTED", "Hypothesis", "HypothesisBook", "HypothesisError",
     "ResearchLedger",
@@ -93,6 +105,7 @@ __all__ = [
     "ASSUMPTION", "FACT", "HYPOTHESIS", "UNKNOWN",
     "Claim", "ClaimError", "ClaimSet",
     "ResearchEngine", "ResearchResult", "Study", "StudyError",
+    "Provenance", "PUBLISHED", "MEASURED", "SIMULATED", "UNDECLARED",
     "Model", "ModelError",
     "Source", "SourceError", "SourceSet", "offline_library",
     "IndependentVerifier", "CrossMethodVerifier", "VerificationResult",

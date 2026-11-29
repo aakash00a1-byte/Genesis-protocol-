@@ -28,6 +28,7 @@ the same quantity is evidence, one method run twice is not.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 
@@ -35,25 +36,78 @@ class SelfVerificationError(ValueError):
     """A producer tried to verify its own output."""
 
 
+class VerificationNotExecutedError(ValueError):
+    """A verification result carries no recomputation that can be re-run."""
+
+
 @dataclass
 class VerificationResult:
+    """A verification, with its verdicts *derived* rather than stored.
+
+    ``passed`` and ``independent`` are properties computed from the fields below,
+    so there is no ``independent=True`` to set: a result is independent only when
+    a different actor, using a different method, actually recomputed the value.
+    That is what a consumer has to check, and it cannot be satisfied by a dict of
+    booleans or by a hand-set flag.
+    """
+
     checker: str
     produced_by: str
     method: str
-    passed: bool
-    independent: bool
     expected: float
     actual: float
     tolerance: float
+    producer_method: str = ""
+    #: The value the verifier computed itself. ``None`` means nothing was
+    #: recomputed, and no amount of naming makes that independent.
+    recomputed: float | None = None
+    #: The recomputation, kept so a consumer can execute it again (``rerun``)
+    #: instead of trusting that it ran.
+    recomputation: Callable[[dict], float] | None = field(
+        default=None, repr=False, compare=False)
     detail: str = ""
     evidence: dict = field(default_factory=dict)
+
+    @property
+    def passed(self) -> bool:
+        return abs(float(self.actual) - float(self.expected)) <= float(self.tolerance)
+
+    @property
+    def independent(self) -> bool:
+        if not str(self.checker).strip() or not str(self.produced_by).strip():
+            return False
+        if str(self.checker).strip().lower() == str(self.produced_by).strip().lower():
+            return False
+        if self.producer_method and self.method and \
+                str(self.producer_method).strip().lower() == str(self.method).strip().lower():
+            return False
+        return self.recomputed is not None
+
+    def rerun(self) -> float:
+        """Execute the recomputation again and return its value.
+
+        This is the only way a consumer can know a recomputation happened: the
+        callable is run here, over the recorded evidence, and the result is
+        compared with ``recomputed``. A result with no callable raises.
+        """
+        if self.recomputation is None:
+            raise VerificationNotExecutedError(
+                "this verification carries no recomputation to execute; "
+                "independence cannot be confirmed")
+        value = float(self.recomputation(dict(self.evidence)))
+        if self.recomputed is None or abs(value - float(self.recomputed)) > max(self.tolerance, 1e-9):
+            raise VerificationNotExecutedError(
+                f"re-running the recomputation gave {value:.12g}, not the recorded "
+                f"{self.recomputed!r}; the result does not reproduce")
+        return value
 
     def to_dict(self) -> dict:
         return {
             "checker": self.checker, "produced_by": self.produced_by,
-            "method": self.method, "passed": self.passed,
-            "independent": self.independent, "expected": self.expected,
-            "actual": self.actual, "tolerance": self.tolerance,
+            "method": self.method, "producer_method": self.producer_method,
+            "passed": self.passed, "independent": self.independent,
+            "expected": self.expected, "actual": self.actual,
+            "recomputed": self.recomputed, "tolerance": self.tolerance,
             "detail": self.detail, "evidence": dict(self.evidence),
         }
 
@@ -84,7 +138,7 @@ class IndependentVerifier:
                 f"the check runs the producer's own method ('{method}'); a "
                 "different verifier name does not make it independent")
 
-        independent = False
+        recomputed = None
         note = ("; no independent recomputation was supplied, so this is a "
                 "comparison, not a verification")
         if recompute is not None:
@@ -94,17 +148,15 @@ class IndependentVerifier:
                     f"the reported value {float(actual):.12g} disagrees with the "
                     f"independent recomputation {recomputed:.12g}")
             actual = recomputed
-            independent = True
             note = "; value recomputed independently from the evidence"
 
         gap = abs(actual - expected)
-        passed = gap <= tolerance
         return VerificationResult(
             checker=self.checker, produced_by=produced_by.strip(), method=method,
-            passed=passed, independent=independent, expected=expected, actual=actual,
-            tolerance=tolerance,
+            producer_method=(producer_method or ""), expected=expected, actual=actual,
+            tolerance=tolerance, recomputed=recomputed, recomputation=recompute,
             detail=(f"|{actual:.6g} - {expected:.6g}| = {gap:.3g} "
-                    f"{'<=' if passed else '>'} {tolerance:.3g}{note}"),
+                    f"{'<=' if gap <= tolerance else '>'} {tolerance:.3g}{note}"),
             evidence=dict(evidence or {}),
         )
 
@@ -118,22 +170,28 @@ class CrossMethodVerifier:
             raise SelfVerificationError("a verifier needs a name")
 
     def agree(self, *, primary: dict, secondary: dict, tolerance: float,
-              produced_by: str) -> VerificationResult:
+              produced_by: str, secondary_recompute=None) -> VerificationResult:
         for label, result in (("primary", primary), ("secondary", secondary)):
             if "exponent" not in result and "value" not in result:
                 raise ValueError(f"the {label} result carries no 'exponent' or 'value'")
+        if not str(produced_by).strip():
+            raise SelfVerificationError("the producing actor must be named")
+        if str(produced_by).strip().lower() == self.checker.lower():
+            raise SelfVerificationError(
+                f"'{self.checker}' cannot verify its own output")
         if primary.get("method") and primary.get("method") == secondary.get("method"):
             raise SelfVerificationError(
                 "the two methods are the same method; that is not a cross-check")
         a = primary.get("exponent", primary.get("value"))
         b = secondary.get("exponent", secondary.get("value"))
         gap = abs(a - b)
-        passed = gap <= tolerance
         return VerificationResult(
-            checker=self.checker, produced_by=produced_by,
+            checker=self.checker, produced_by=str(produced_by).strip(),
             method=f"{primary.get('method')} vs {secondary.get('method')}",
-            passed=passed, independent=True, expected=a, actual=b, tolerance=tolerance,
+            producer_method=str(primary.get("method") or ""),
+            expected=a, actual=b, tolerance=tolerance, recomputed=b,
+            recomputation=secondary_recompute,
             detail=(f"method gap |{a:.6g} - {b:.6g}| = {gap:.3g} "
-                    f"{'<=' if passed else '>'} {tolerance:.3g}"),
+                    f"{'<=' if gap <= tolerance else '>'} {tolerance:.3g}"),
             evidence={"primary": primary, "secondary": secondary},
         )

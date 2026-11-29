@@ -44,6 +44,45 @@ class StudyError(ValueError):
     """The study cannot be run as specified."""
 
 
+#: How a study's data came to exist. A claim about the world needs ``published``
+#: or ``measured`` data; anything generated from the value under test can only
+#: exercise the method.
+PUBLISHED, MEASURED, SIMULATED, UNDECLARED = "published", "measured", "simulated", "undeclared"
+_DATA_KINDS = (PUBLISHED, MEASURED, SIMULATED, UNDECLARED)
+
+
+@dataclass(frozen=True)
+class Provenance:
+    """Traceable data lineage: where the numbers came from, and from what.
+
+    ``derived_from`` names the constants the generator consumed. If the value
+    under test is in that list, the series was generated from the answer and the
+    study is circular by construction - no caller boolean decides that.
+    """
+
+    kind: str = UNDECLARED
+    source_id: str = ""
+    generator: str = ""
+    derived_from: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.kind not in _DATA_KINDS:
+            raise StudyError(f"unknown data provenance '{self.kind}'")
+
+    def is_circular(self, constant: str) -> bool:
+        return str(constant).strip().lower() in {d.strip().lower() for d in self.derived_from}
+
+    def supports_world_claim(self) -> bool:
+        """Only published or measured data can support a claim about the world."""
+        if self.kind == PUBLISHED:
+            return bool(self.source_id.strip())
+        return self.kind == MEASURED
+
+    def to_dict(self) -> dict:
+        return {"kind": self.kind, "source_id": self.source_id,
+                "generator": self.generator, "derived_from": list(self.derived_from)}
+
+
 @dataclass
 class Study:
     """One reproducible question, with everything needed to answer it."""
@@ -66,10 +105,13 @@ class Study:
     procedure: str
     unknown: str = ""
     verification_note: str = ""
-    #: True when the measurement's data was generated from ``expected``. The
-    #: verification then exercises the method, not the world, and the result may
-    #: not be published as a claim about nature.
+    #: Deprecated caller boolean. Kept so an old study still runs, but it no
+    #: longer decides anything: ``provenance`` is what the engine reads, and an
+    #: undeclared lineage cannot support a claim.
     data_derived_from_expected: bool = False
+    #: Traceable data lineage. ``None`` is treated as undeclared, which fails
+    #: closed: no claim, whatever the legacy boolean says.
+    provenance: Provenance | None = None
     #: A second, different way to compute the same quantity from the source. The
     #: verifier runs it itself; without it the result cannot support a claim,
     #: because a number the producer asserts is not an independent verification.
@@ -83,6 +125,15 @@ class Study:
                 raise StudyError(f"a study needs '{name}'")
         if self.tolerance <= 0:
             raise StudyError("a study needs a positive tolerance")
+
+    def lineage(self) -> Provenance:
+        """The declared lineage, or an undeclared one derived from the old flag."""
+        if self.provenance is not None:
+            return self.provenance
+        if self.data_derived_from_expected:
+            return Provenance(kind=SIMULATED, generator=self.id,
+                              derived_from=(self.quantity_name,))
+        return Provenance(kind=UNDECLARED)
 
 
 @dataclass
@@ -305,11 +356,8 @@ class ResearchEngine:
                         "no report and no claim"),
             )
 
-        cycle.advance("verification", checker=verification.checker,
-                      passed=True, independent=True,
-                      produced_by=verification.produced_by,
-                      detail=verification.detail)
-        self.book.support(hypothesis_id, verification.to_dict())
+        cycle.advance("verification", verification=verification)
+        self.book.support(hypothesis_id, verification)
         path, digest = self._write_report(
             study, cycle, sources=sources, claims=claims,
             measurement=measurement, verification=verification,
@@ -319,9 +367,12 @@ class ResearchEngine:
                                f"{study.units}; verification passed"))
 
         claim = cycle.can_claim_discovery()
-        circular = bool(study.data_derived_from_expected)
+        lineage = study.lineage()
+        circular = lineage.is_circular(study.quantity_name)
+        traced = lineage.supports_world_claim()
         unverified = not verification.independent
-        claim_allowed = bool(claim["claim_allowed"]) and not circular and not unverified
+        claim_allowed = (bool(claim["claim_allowed"]) and not circular
+                         and not unverified and traced)
         detail = claim["reason"]
         if claim["claim_allowed"] and circular:
             detail = ("the verification passed, but the series was generated from the "
@@ -331,9 +382,14 @@ class ResearchEngine:
             detail = ("the measurement matched, but no independent recomputation was "
                       "supplied, so the value is the producer's own number and cannot "
                       "support a claim")
+        elif claim["claim_allowed"] and not traced:
+            detail = (f"the verification passed, but the data lineage is "
+                      f"'{lineage.kind}', so the result cannot support a claim about "
+                      "the world: only published or measured data can")
         self.ledger.append(cycle.id, "claim_decision",
                            {"study": study.id, "claim_allowed": claim_allowed,
-                            "data_derived_from_expected": circular,
+                            "provenance": lineage.to_dict(),
+                            "circular": circular,
                             "independently_recomputed": verification.independent,
                             "detail": detail})
         return ResearchResult(

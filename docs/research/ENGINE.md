@@ -66,13 +66,15 @@ same hash; that is what the test asserts.
 ## What may and may not be claimed
 
 `ResearchResult.claim_allowed` is not "the agent found something". It is computed
-from three things:
+from four things:
 
 1. the cycle completed and its verification passed with a checker that is not the
    producer (`cycle.can_claim_discovery()`);
-2. the study's data was **not** generated from the value being checked
-   (`Study.data_derived_from_expected`);
-3. the value was **independently recomputed** (`Study.recompute`, run by the
+2. the data lineage is **published or measured**, and a published lineage names
+   its source (`Study.provenance`, `Provenance.supports_world_claim()`);
+3. the lineage is **not circular**: the value under test is not in the generator's
+   declared inputs (`Provenance.is_circular()`);
+4. the value was **independently recomputed** (`Study.recompute`, run by the
    verifier itself), not merely asserted by the producer.
 
 A different verifier *name* is not independence. `IndependentVerifier.verify()`
@@ -82,12 +84,32 @@ refuses a check that runs the producer's own method. With no recomputation the
 result is `independent=False`, which means: no verification stage, no report,
 `status="unverified"`, and no claim.
 
+### Independence and provenance are derived, not asserted
+
+Two things a caller used to be able to declare are now computed:
+
+* `VerificationResult.passed` and `.independent` are **properties**, not fields.
+  Independence is true only when the checker differs from the producer, the check
+  method differs from the producer's method, and `recomputed` is set. There is no
+  `independent=True` to pass, so a hand-built result with the flag set cannot
+  exist.
+* `ResearchCycle` accepts the verification stage only as a `VerificationResult`,
+  and it **re-executes** the recomputation itself (`result.rerun()`). A dict of
+  booleans is refused, and so is a result whose recomputation does not reproduce.
+  The typed result is kept privately; a claim reads that, not the editable
+  `records` dict.
+* `Study.provenance` is a `Provenance(kind, source_id, generator, derived_from)`.
+  Circularity is `study.quantity_name in provenance.derived_from` - the legacy
+  `data_derived_from_expected` boolean is still accepted for old studies but it no
+  longer decides anything, and a study with no declared lineage is `undeclared`,
+  which cannot support a claim.
+
 | study | method | independent method | outcome |
 |---|---|---|---|
 | `kepler_third_law` | log-log least squares on the published table | widest-pair ratio | `supported`, claimable |
 | `pendulum_small_angle` | RK4 integration | analytic elliptic-integral series | `supported`, claimable |
-| `radioactive_decay` | log-linear fit on a generated series | endpoint half-life | `supported`, **not** claimable (circular) |
-| `free_fall_g` | power-law fit on a generated series | single-endpoint g | `supported`, **not** claimable (circular) |
+| `radioactive_decay` | log-linear fit on a generated series | endpoint half-life | `supported`, **not** claimable (lineage `simulated`, derived from `half-life`) |
+| `free_fall_g` | power-law fit on a generated series | single-endpoint g | `supported`, **not** claimable (lineage `simulated`, derived from `g`) |
 | `ideal_gas_constant` | one arithmetic identity | none exists | `unverified`, no report, no claim |
 | `pendulum_amplitude_independence` | RK4 at 0.5 rad | — | `refuted` (negative control) |
 

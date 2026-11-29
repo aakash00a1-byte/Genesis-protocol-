@@ -46,6 +46,7 @@ from genesis_protocol.research.verification import (
     CrossMethodVerifier,
     IndependentVerifier,
     SelfVerificationError,
+    VerificationResult,
 )
 
 
@@ -225,8 +226,7 @@ def test_cross_method_accepts_two_real_methods():
     assert "log-log ols vs ratio" == result.method
 
 
-def test_the_cycle_refuses_verification_without_independence(tmp_path):
-    cycle = ResearchCycle("c1", ResearchLedger(str(tmp_path / "c1.jsonl")))
+def _cycle_to_measurement(cycle):
     for stage, evidence in [
         ("question", {"question": "q", "why_it_matters": "w"}),
         ("literature", {"sources": ["s"], "summary": "x"}),
@@ -236,11 +236,158 @@ def test_the_cycle_refuses_verification_without_independence(tmp_path):
         ("measurement", {"observations": {"v": 1}, "units": "u"}),
     ]:
         cycle.advance(stage, **evidence)
+    return cycle
+
+
+def test_the_cycle_refuses_verification_without_independence(tmp_path):
+    cycle = _cycle_to_measurement(
+        ResearchCycle("c1", ResearchLedger(str(tmp_path / "c1.jsonl"))))
     with pytest.raises(VerificationRequiredError):
         cycle.advance("verification", checker="same", passed=True, independent=False)
     with pytest.raises(VerificationRequiredError):
         cycle.advance("verification", checker="x", passed=True, independent=True,
                       produced_by="x")
+
+
+def test_the_cycle_refuses_a_dict_of_booleans(tmp_path):
+    """The old forgery: a dict that says it passed and was independent."""
+    cycle = _cycle_to_measurement(
+        ResearchCycle("c2", ResearchLedger(str(tmp_path / "c2.jsonl"))))
+    forged = {"checker": "checker", "produced_by": "producer", "method": "m",
+              "passed": True, "independent": True, "expected": 1.0,
+              "actual": 1.0, "tolerance": 0.1}
+    with pytest.raises(VerificationRequiredError):
+        cycle.advance("verification", verification=forged)
+    with pytest.raises(VerificationRequiredError):
+        cycle.advance("verification", **forged)
+    assert cycle.stage == "verification"
+    assert cycle.can_claim_discovery()["claim_allowed"] is False
+
+
+def test_the_cycle_refuses_a_hand_built_result_with_no_recomputation(tmp_path):
+    """A result object is not enough: something must have been recomputed."""
+    cycle = _cycle_to_measurement(
+        ResearchCycle("c3", ResearchLedger(str(tmp_path / "c3.jsonl"))))
+    hand_built = VerificationResult(
+        checker="checker", produced_by="producer", method="m",
+        expected=1.0, actual=1.0, tolerance=0.1)
+    with pytest.raises(VerificationRequiredError):
+        cycle.advance("verification", verification=hand_built)
+    assert cycle.can_claim_discovery()["claim_allowed"] is False
+
+
+def test_a_result_whose_recomputation_does_not_reproduce_is_refused(tmp_path):
+    cycle = _cycle_to_measurement(
+        ResearchCycle("c4", ResearchLedger(str(tmp_path / "c4.jsonl"))))
+    liar = VerificationResult(
+        checker="checker", produced_by="producer", method="m",
+        expected=1.0, actual=1.0, tolerance=0.1, recomputed=1.0,
+        recomputation=lambda evidence: 42.0)
+    with pytest.raises(VerificationRequiredError):
+        cycle.advance("verification", verification=liar)
+
+
+def test_a_real_verification_result_completes_the_stage(tmp_path):
+    cycle = _cycle_to_measurement(
+        ResearchCycle("c5", ResearchLedger(str(tmp_path / "c5.jsonl"))))
+    real = IndependentVerifier("checker").verify(
+        expected=1.0, actual=1.0, tolerance=0.1, produced_by="producer",
+        method="m", evidence={"x": 1}, recompute=lambda evidence: 1.0)
+    cycle.advance("verification", verification=real)
+    assert cycle.stage == "report"
+
+
+def test_editing_the_record_dict_does_not_grant_a_claim(tmp_path):
+    """The ledger record is a plain dict; a claim must not read it."""
+    cycle = _cycle_to_measurement(
+        ResearchCycle("c6", ResearchLedger(str(tmp_path / "c6.jsonl"))))
+    cycle.records["verification"] = {"stage": "verification", "evidence": {
+        "passed": True, "independent": True, "checker": "a", "produced_by": "b"}}
+    cycle.records["report"] = {"stage": "report", "evidence": {"path": "p", "summary": "s"}}
+    assert cycle._has_verified_result() is False
+    assert cycle.can_claim_discovery()["claim_allowed"] is False
+
+
+# --- provenance: lineage, not a caller boolean ---------------------------
+
+def _study_with(lineage, *, expected=1.0, measurement_value=1.0, recompute=None):
+    from genesis_protocol.research.engine import Study
+    return Study(
+        id="prov", question="q", why_it_matters="w", source_id="nasa_planetary_fact_sheet",
+        model=kepler_third_law(), hypothesis_statement="h", falsifiable_test="t",
+        assumption="a", would_change_if="x", quantity_name="g", expected=expected,
+        tolerance=0.01, units="m/s^2",
+        measurement=lambda payload: {"value": measurement_value, "method": "fit",
+                                     "produced_by": "producer"},
+        experiment_design="d", procedure="p",
+        recompute=recompute or (lambda evidence: measurement_value),
+        recompute_method="second method",
+        provenance=lineage,
+    )
+
+
+def test_a_lineage_that_consumed_the_answer_is_circular_even_if_the_boolean_is_false(tmp_path):
+    """The old flag is not consulted: the declared inputs decide."""
+    from genesis_protocol.research.engine import Provenance
+
+    engine = ResearchEngine(ledger=ResearchLedger(str(tmp_path / "l.jsonl")),
+                            report_dir=str(tmp_path / "reports"))
+    study = _study_with(Provenance(kind="simulated", generator="gen", derived_from=("g",)))
+    assert study.data_derived_from_expected is False
+    result = engine.run(study, offline_library())
+    assert result.claim_allowed is False
+    assert "generated from the value being checked" in result.detail
+
+
+def test_an_undeclared_lineage_cannot_claim(tmp_path):
+    engine = ResearchEngine(ledger=ResearchLedger(str(tmp_path / "l.jsonl")),
+                            report_dir=str(tmp_path / "reports"))
+    result = engine.run(_study_with(None), offline_library())
+    assert result.status == "supported"
+    assert result.claim_allowed is False
+    assert "lineage is 'undeclared'" in result.detail
+
+
+def test_a_published_lineage_needs_a_source_id_to_claim(tmp_path):
+    from genesis_protocol.research.engine import Provenance
+
+    engine = ResearchEngine(ledger=ResearchLedger(str(tmp_path / "l.jsonl")),
+                            report_dir=str(tmp_path / "reports"))
+    unnamed = engine.run(_study_with(Provenance(kind="published")), offline_library())
+    assert unnamed.claim_allowed is False, "a published lineage must name its source"
+
+    fresh = ResearchEngine(ledger=ResearchLedger(str(tmp_path / "l2.jsonl")),
+                           report_dir=str(tmp_path / "reports2"))
+    named = fresh.run(
+        _study_with(Provenance(kind="published", source_id="nasa_planetary_fact_sheet")),
+        offline_library())
+    assert named.claim_allowed is True
+
+
+def test_a_simulated_lineage_never_claims_even_when_the_value_matches(tmp_path):
+    from genesis_protocol.research.engine import Provenance
+
+    engine = ResearchEngine(ledger=ResearchLedger(str(tmp_path / "l.jsonl")),
+                            report_dir=str(tmp_path / "reports"))
+    result = engine.run(
+        _study_with(Provenance(kind="simulated", generator="gen", derived_from=("other",))),
+        offline_library())
+    assert result.claim_allowed is False
+    assert "lineage is 'simulated'" in result.detail
+
+
+def test_the_claim_decision_records_the_lineage(tmp_path):
+    from genesis_protocol.research.engine import Provenance
+
+    ledger_path = str(tmp_path / "l.jsonl")
+    engine = ResearchEngine(ledger=ResearchLedger(ledger_path),
+                            report_dir=str(tmp_path / "reports"))
+    engine.run(_study_with(Provenance(kind="simulated", generator="gen",
+                                      derived_from=("g",))), offline_library())
+    decisions = [e for e in ResearchLedger(ledger_path).entries()
+                 if e.get("kind") == "claim_decision"]
+    assert decisions and decisions[-1]["payload"]["provenance"]["derived_from"] == ["g"]
+    assert decisions[-1]["payload"]["circular"] is True
 
 
 def test_a_stage_cannot_be_skipped(tmp_path):
