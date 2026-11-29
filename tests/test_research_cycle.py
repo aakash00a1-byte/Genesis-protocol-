@@ -171,3 +171,48 @@ def test_a_new_hypothesis_can_supersede_a_refuted_one_without_hiding_it():
     assert book.get("h1").superseded_by == "h2"
     assert book.get("h1").status == "refuted"
     assert len(book.refuted()) == 1
+
+
+# --- integrity: an unreadable line is corruption, not a gap to skip -------
+
+def test_a_truncated_tail_does_not_verify(ledger, tmp_path):
+    """Found by the V7 audit: a garbage last line used to verify as intact."""
+    cycle = ResearchCycle("c1", ledger)
+    cycle.advance("question", **STAGE_EVIDENCE["question"])
+
+    path = tmp_path / "ledger.jsonl"
+    lines = path.read_text().splitlines()
+    lines[-1] = "not a ledger entry"
+    path.write_text("\n".join(lines) + "\n")
+
+    verdict = ledger.verify()
+    assert verdict["ok"] is False
+    assert verdict["reason"] == "line is not a ledger entry"
+
+
+def test_a_non_object_line_does_not_verify(ledger, tmp_path):
+    cycle = ResearchCycle("c1", ledger)
+    cycle.advance("question", **STAGE_EVIDENCE["question"])
+    path = tmp_path / "ledger.jsonl"
+    path.write_text(path.read_text() + "[1, 2, 3]\n")
+    assert ledger.verify()["ok"] is False
+
+
+def test_append_refuses_a_corrupt_ledger(ledger, tmp_path):
+    cycle = ResearchCycle("c1", ledger)
+    cycle.advance("question", **STAGE_EVIDENCE["question"])
+    path = tmp_path / "ledger.jsonl"
+    path.write_text(path.read_text() + "garbage\n")
+
+    with pytest.raises(ValueError, match="does not verify"):
+        ledger.append("c2", "model", {"formalism": "x"})
+    # and it did not half-write
+    assert "c2" not in [e["cycle"] for e in ledger.entries()]
+
+
+def test_a_trailing_blank_line_is_not_corruption(ledger, tmp_path):
+    cycle = ResearchCycle("c1", ledger)
+    cycle.advance("question", **STAGE_EVIDENCE["question"])
+    path = tmp_path / "ledger.jsonl"
+    path.write_text(path.read_text() + "\n\n")
+    assert ledger.verify()["ok"] is True

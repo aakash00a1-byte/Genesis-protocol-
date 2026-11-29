@@ -38,7 +38,17 @@ class ResearchLedger:
 
     # -- writes -------------------------------------------------------------
     def append(self, cycle_id: str, kind: str, payload: dict | None = None) -> dict:
-        """Append one entry and return it (with its hash)."""
+        """Append one entry and return it (with its hash).
+
+        Refuses to append to a ledger that already fails verification: writing a
+        new entry on top of a corrupt chain would hide the gap behind a valid
+        hash, which is worse than stopping.
+        """
+        verdict = self.verify()
+        if not verdict["ok"]:
+            raise ValueError(
+                f"refusing to append to a ledger that does not verify "
+                f"({verdict.get('reason')} at line {verdict.get('broken_at')})")
         entries = self.entries()
         prev = entries[-1]["hash"] if entries else GENESIS
         entry = {
@@ -59,31 +69,52 @@ class ResearchLedger:
         raise PermissionError("the research ledger is append-only; entries cannot be removed")
 
     # -- reads --------------------------------------------------------------
-    def entries(self, cycle_id: str | None = None,
-                kind: str | None = None) -> list[dict]:
+    def _read(self) -> tuple[list[dict], list[int]]:
+        """Parse the file, returning the entries and the lines that would not parse.
+
+        A line that is not JSON is reported, never skipped: dropping it silently
+        makes a truncated or replaced tail verify as intact, which is the one
+        failure an append-only ledger must not hide. Blank lines are allowed -
+        a trailing newline is not corruption.
+        """
         if not os.path.exists(self.path):
-            return []
-        out: list[dict] = []
+            return [], []
+        entries: list[dict] = []
+        unparseable: list[int] = []
         with open(self.path) as f:
-            for line in f:
-                line = line.strip()
-                if not line:
+            for number, line in enumerate(f):
+                stripped = line.strip()
+                if not stripped:
                     continue
                 try:
-                    entry = json.loads(line)
+                    entry = json.loads(stripped)
                 except ValueError:
+                    unparseable.append(number)
                     continue
-                if cycle_id is not None and entry.get("cycle") != cycle_id:
+                if not isinstance(entry, dict):
+                    unparseable.append(number)
                     continue
-                if kind is not None and entry.get("kind") != kind:
-                    continue
-                out.append(entry)
+                entries.append(entry)
+        return entries, unparseable
+
+    def entries(self, cycle_id: str | None = None,
+                kind: str | None = None) -> list[dict]:
+        out: list[dict] = []
+        for entry in self._read()[0]:
+            if cycle_id is not None and entry.get("cycle") != cycle_id:
+                continue
+            if kind is not None and entry.get("kind") != kind:
+                continue
+            out.append(entry)
         return out
 
     def verify(self) -> dict:
         """Check the chain. Returns ``{"ok": bool, "broken_at": int|None}``."""
         prev = GENESIS
-        entries = self.entries()
+        entries, unparseable = self._read()
+        if unparseable:
+            return {"ok": False, "broken_at": unparseable[0],
+                    "reason": "line is not a ledger entry"}
         for index, entry in enumerate(entries):
             if entry.get("prev") != prev:
                 return {"ok": False, "broken_at": index, "reason": "previous hash mismatch"}
