@@ -641,6 +641,73 @@ stays on old code, which is how the "hello" fix appeared not to work.
   minutes are unlimited. Keep the repo private only if you also raise the
   Actions spending limit.
 
+## Verification must be executed, never asserted (V7 audit, 2026-11-24)
+
+A caller could complete the research cycle's verification stage by handing it a
+dict - `{"passed": True, "independent": True}` - and `can_claim_discovery()` then
+reported a claim. The engine built a real result, but the *gate* trusted whatever
+it was given, and `VerificationResult.independent` was a stored field, so even the
+typed path was an assertion. `Study.data_derived_from_expected` was the same
+defect in a second place: a boolean the caller set decided whether the data was
+circular.
+
+The rule now, in `genesis_protocol/research/` and `genesis_protocol/sangh/`:
+
+- `VerificationResult.passed` and `.independent` are **derived properties**.
+  Independence needs a different checker, a different method *and* a `recomputed`
+  value. There is no flag left to set.
+- `VerificationResult.rerun()` re-executes the recorded recomputation and raises
+  `VerificationNotExecutedError` when there is none or it does not reproduce.
+- `ResearchCycle` accepts the verification stage only as a `VerificationResult`
+  and calls `rerun()` itself. The typed result is kept privately, so editing
+  `cycle.records` cannot manufacture a claim.
+- `Provenance(kind, source_id, generator, derived_from)` replaces the boolean;
+  circularity is `quantity_name in derived_from`, and only `published` (with a
+  named source) or `measured` lineage can support a world claim.
+- The Sangh takes the *same* object: `Analysis.verification` is a
+  `VerificationResult`, never a dict, and `is_evidence()` (module level, takes
+  `object`) type-checks, reads `verification` directly and re-runs it - so a
+  duck-typed impostor or a subclass that overrides `verified` counts for nothing.
+  `Deliberation.add()` accepts only `Analysis` objects.
+- `Sangh.accept()` decides a task once: a replayed acceptance raises, and a
+  resolution whose `task_id` differs from its deliberation's is refused.
+
+Why this shape: a status field is a claim *about* a check; only re-executing the
+computation is evidence of one. Do not reintroduce a `passed=True` parameter, a
+`dict` verification, or an `independent` flag anywhere in these paths. Regression:
+`tests/test_research_engine.py`, `tests/test_research_cycle.py`,
+`tests/test_sangh.py`.
+
+Branch note (merge-readiness audit, 2026-11-24). #94 (`feat/ai-sangh`)
+imports `research.verification`, which #93 adds, so #94 cannot land before #93.
+Measured: applying #94 without #93 raises `ModuleNotFoundError: No module named
+'genesis_protocol.research.verification'`.
+
+The four open PRs (#91-#94) are a stack, and a stack cannot be squash-merged in
+sequence. Each branch already contains the commits below it, so the first squash
+lands a commit whose tree equals that branch's tree; the next PR then has no
+common ancestor for the files it edits, and git reports add/add conflicts.
+Measured on these branches: squash #91 then #92 -> conflict on `AGENTS.md`;
+squash #91 then #93 -> conflict on `research/__init__.py`, `research/cycle.py`,
+`research/hypothesis.py`, `tests/test_research_cycle.py`.
+
+"Rebase and merge" clears those conflicts but is **not usable in this
+repository**: the `Gen` ruleset requires signatures, and GitHub's documentation
+states that a rebase merge adds the commits "without commit signature
+verification", because GitHub rewrites them and cannot sign them
+(`about-commit-signature-verification`). A squash merge is created and signed by
+GitHub - which is why every commit on `main` after the two unsigned 2026-11-24
+commits is `committer=GitHub`, `verified`.
+
+So the only working path is **squash merge one PR at a time, rebasing the next
+branch onto the new `main` between merges**. The ruleset also sets
+`strict_required_status_checks_policy`, so a stale head cannot merge, and
+`allow_update_branch` is false, so the owner cannot use "Update branch". Order:
+#91, then #92, then #93, then #94 - rebase the remaining branches onto `main`
+after each merge. Do not append a new section at the end of this file on a
+branch that will land while another branch does the same: two appends at the same
+anchor conflict. Anchor new sections to a stable heading instead.
+
 ## Provider wiring: secrets alone are not enough
 
 - **A key in the Space secrets does nothing until the provider is in the chain.**
