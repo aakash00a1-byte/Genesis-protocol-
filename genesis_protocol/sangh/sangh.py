@@ -66,7 +66,9 @@ class Sangh:
         deliberation = Deliberation(task_id)
         for analysis in analyses:
             deliberation.add(analysis)
-            self.history.record(task_id, "analysis", analysis.to_dict())
+            payload = analysis.to_dict()
+            payload["registered_member"] = self.registry.has(analysis.member_id)
+            self.history.record(task_id, "analysis", payload)
         resolution = deliberation.resolve()
         self.history.record(task_id, "resolution", resolution.to_dict())
         return resolution
@@ -75,10 +77,13 @@ class Sangh:
     def accept(self, resolution: Resolution, *, owner_id: str, decision: str,
                note: str = "") -> OwnerDecision:
         if not self.authority.requires_owner(resolution):
+            accepted = OwnerDecision(
+                resolution.task_id, owner_id="", decision=APPROVED,
+                note="decided by independent evidence; no owner action required",
+                decided_by="evidence")
             self.history.record(resolution.task_id, "accepted_by_evidence",
-                                resolution.to_dict())
-            return OwnerDecision(resolution.task_id, "system", APPROVED,
-                                 "decided by independent evidence")
+                                {**resolution.to_dict(), **accepted.to_dict()})
+            return accepted
         owner_decision = self.authority.decide(
             resolution, owner_id=owner_id, decision=decision, note=note)
         self.history.record(resolution.task_id, "owner_decision",

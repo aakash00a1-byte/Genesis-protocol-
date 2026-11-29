@@ -30,13 +30,18 @@ repository already has instead of adding a second copy of it:
    `is_proof` is `False` in every outcome.
 4. **Owner authority** (`authority.py`): only a configured owner (`GLUTEN_OWNER_IDS`)
    may accept a resolution that evidence did not decide. An `unresolved` task
-   cannot be approved as if it were answered, and the agent has no self-approval
-   path (`self_approve` raises). With no owner configured, every decision is
-   refused — fail closed.
+   cannot be approved as if it were answered, approving an unverified result
+   requires a written `note`, and the agent has no self-approval path
+   (`self_approve` raises). With no owner configured, every decision is refused —
+   fail closed. Every acceptance records `decided_by`: `"owner"` for a human
+   decision, `"evidence"` when an independent verification decided it and no
+   owner identity was involved. An evidence decision never names an owner.
 5. **History** (`history.py`): every registration, routing decision, analysis,
    resolution and owner decision lands in the same hash-chained ledger as the
-   research engine. Failures are recorded too; `verify()` reports the first
-   tampered entry.
+   research engine. Each analysis entry also records `registered_member`, so a
+   contribution from an identity outside the roster is visible rather than
+   implied. Failures are recorded too; `verify()` reports the first tampered
+   entry.
 
 ## Boundaries
 

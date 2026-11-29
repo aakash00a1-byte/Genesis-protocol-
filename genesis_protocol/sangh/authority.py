@@ -29,10 +29,14 @@ class OwnerDecision:
     owner_id: str
     decision: str
     note: str = ""
+    #: "owner" for a human decision, "evidence" when an independent verification
+    #: decided and no owner identity was involved. Never both.
+    decided_by: str = "owner"
 
     def to_dict(self) -> dict:
         return {"task_id": self.task_id, "owner_id": self.owner_id,
-                "decision": self.decision, "note": self.note}
+                "decision": self.decision, "note": self.note,
+                "decided_by": self.decided_by}
 
 
 class OwnerAuthority:
@@ -61,6 +65,11 @@ class OwnerAuthority:
         if decision == APPROVED and resolution.status == "unresolved":
             raise AuthorityError(
                 "an unresolved deliberation cannot be approved as if it were answered")
+        if decision == APPROVED and resolution.status != RESOLVED_BY_EVIDENCE \
+                and not note.strip():
+            raise AuthorityError(
+                "approving a result that evidence did not decide needs a written "
+                "reason in 'note'")
         return OwnerDecision(resolution.task_id, str(owner_id).strip(), decision, note)
 
     def self_approve(self, *args, **kwargs):

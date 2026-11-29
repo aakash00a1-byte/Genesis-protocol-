@@ -85,6 +85,9 @@ class MemberRegistry:
         except KeyError:
             raise MemberError(f"unknown member '{member_id}'") from None
 
+    def has(self, member_id: str) -> bool:
+        return member_id in self._members
+
     def remove(self, member_id: str) -> None:
         if member_id not in self._members:
             raise MemberError(f"unknown member '{member_id}'")

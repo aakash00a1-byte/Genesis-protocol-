@@ -323,3 +323,40 @@ def test_council_members_become_sangh_analyses():
     assert resolution.status == CONSENSUS_UNVERIFIED
     assert resolution.is_proof is False
     assert resolution.independence["is_evidence"] is False
+
+
+# --- audit fixes: no fabricated approval, no silent acceptance ------------
+
+def test_evidence_acceptance_is_not_an_owner_approval(sangh):
+    deliberation = Deliberation("task-6")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=GOOD))
+    decision = sangh.accept(deliberation.resolve(), owner_id="", decision=APPROVED)
+    assert decision.decided_by == "evidence"
+    assert decision.owner_id == "", "an evidence decision must not name an owner"
+    entry = [e for e in sangh.history.task("task-6")
+             if e["kind"] == "accepted_by_evidence"][0]
+    assert entry["payload"]["decided_by"] == "evidence"
+
+
+def test_approving_an_unverified_result_needs_a_written_reason(sangh):
+    deliberation = Deliberation("task-7")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x"))
+    deliberation.add(_a("b", "mistral", "ministral-8b-latest", "x"))
+    resolution = deliberation.resolve()
+    assert resolution.status == CONSENSUS_UNVERIFIED
+    with pytest.raises(AuthorityError):
+        sangh.accept(resolution, owner_id="owner-1", decision=APPROVED)
+    decision = sangh.accept(resolution, owner_id="owner-1", decision=APPROVED,
+                            note="checked the unit by hand")
+    assert decision.decided_by == "owner"
+    assert decision.note == "checked the unit by hand"
+
+
+def test_the_history_says_whether_the_member_was_registered(sangh):
+    sangh.deliberate("task-8", [
+        _a("gemini/gemini-2.5-flash", "gemini", "gemini-2.5-flash", "x"),
+        _a("stranger/model", "mistral", "ministral-8b-latest", "y"),
+    ])
+    flags = {e["payload"]["member_id"]: e["payload"]["registered_member"]
+             for e in sangh.history.task("task-8") if e["kind"] == "analysis"}
+    assert flags["stranger/model"] is False
