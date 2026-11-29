@@ -253,6 +253,14 @@ def inspect(repo: str, number: int, http=None) -> MergeState:
     for rule in effective:
         if rule.get("type") == "pull_request":
             methods = (rule.get("parameters") or {}).get("allowed_merge_methods", [])
+    if not methods:
+        # The parameter is optional. Without a fallback the gate would report a
+        # false blocker ("squash is not allowed") on a PR GitHub would merge.
+        settings = http("GET", f"{API_ROOT}/repos/{repo}")
+        methods = [name for name, key in (("merge", "allow_merge_commit"),
+                                          ("squash", "allow_squash_merge"),
+                                          ("rebase", "allow_rebase_merge"))
+                   if settings.get(key)]
 
     state = MergeState(
         number=number, head=head, base=base_ref, base_sha=base_sha,

@@ -125,7 +125,8 @@ def test_approvals_are_counted_against_the_rule():
 
 # --- inspect() wiring, against a fake API ----------------------------------
 
-def fake_api(pr_overrides=None, effective=None, check_runs=None, verified=True):
+def fake_api(pr_overrides=None, effective=None, check_runs=None, verified=True,
+             repo_settings=None):
     calls = []
 
     def http(method, url, body=None):
@@ -152,6 +153,10 @@ def fake_api(pr_overrides=None, effective=None, check_runs=None, verified=True):
             return {"object": {"sha": "c" * 40}}
         if "/compare/" in url:
             return {"status": "ahead"}
+        if url.endswith("/repos/o/r"):
+            return repo_settings if repo_settings is not None else {
+                "allow_squash_merge": True, "allow_merge_commit": False,
+                "allow_rebase_merge": False}
         raise AssertionError(f"unexpected url {url}")
 
     http.calls = calls
@@ -204,3 +209,28 @@ def test_inspect_refuses_an_unreadable_ruleset():
     result = inspect("o/r", 7, fake_api(effective=[]))
     assert result.decision == BLOCKED
     assert verdict(result, "ruleset") == "unreadable"
+
+
+
+#: The same ruleset without ``allowed_merge_methods``: the parameter is optional.
+EFFECTIVE_WITHOUT_METHODS = [
+    {k: v for k, v in rule.items() if k != "parameters"} | {"parameters": {}}
+    if rule["type"] == "pull_request" else rule
+    for rule in EFFECTIVE
+]
+
+
+def test_merge_methods_fall_back_to_the_repository_settings():
+    """Without the fallback the gate reported a false blocker on a mergeable PR."""
+    result = inspect("o/r", 7, fake_api(effective=EFFECTIVE_WITHOUT_METHODS,
+                                        verified=False))
+    assert verdict(result, "required_signatures") == "pass_via_squash"
+    assert result.decision == GO_VIA_SQUASH
+
+
+def test_no_merge_method_at_all_still_blocks():
+    api = fake_api(effective=EFFECTIVE_WITHOUT_METHODS, verified=False,
+                   repo_settings={"allow_merge_commit": False,
+                                  "allow_squash_merge": False,
+                                  "allow_rebase_merge": False})
+    assert inspect("o/r", 7, api).decision == BLOCKED
