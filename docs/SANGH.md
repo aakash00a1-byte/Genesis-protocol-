@@ -9,6 +9,7 @@ repository already has instead of adding a second copy of it:
 | `ai/council` (`LLMCouncil`, `CouncilResult`) | asking several members; `council_adapter.py` converts a result into Sangh analyses |
 | `ai/independence` (`provider_family`, `assess`) | how many *independent* witnesses an agreement has (`is_evidence` is always `False`) |
 | `research/ledger` | one append-only, hash-chained record for tasks, analyses and decisions |
+| `research/verification` (`VerificationResult`, `IndependentVerifier`) | the only verification the Sangh counts as evidence |
 
 ## What it adds
 
@@ -44,10 +45,23 @@ repository already has instead of adding a second copy of it:
    its own it proves nothing; a hand-built `Resolution` cannot claim that
    evidence decided it.
 
-   A verification dict counts as evidence only when it is complete and
-   self-consistent: `passed` and `independent` true, plus `checker`,
-   `produced_by` and `method`, with `checker != produced_by`. A bare
-   `{"passed": true, "independent": true}` is an assertion, not a check.
+   **Evidence must come from the research verifier.** `Analysis.verification`
+   takes a canonical `research.verification.VerificationResult`, never a dict.
+   A dict — even a complete-looking one naming a checker, a producer and a
+   method — is caller-populated strings and is refused: it says a check happened
+   without there being one. `passed` and `independent` are *derived* properties
+   on the canonical result, and `is_evidence()` re-executes its recomputation
+   (`rerun()`) before counting it. So a hand-built result with no recomputation,
+   a result whose recomputation does not reproduce, a producer verifying itself
+   and a check that runs the producer's own method are all not evidence.
+   `Deliberation.add()` accepts only `Analysis` objects, and the resolver calls
+   the module-level `is_evidence()` rather than the object's own `verified`
+   property, so a duck-typed impostor or a lying subclass counts for nothing.
+
+   **A task is decided once.** `accept()` refuses a task that already carries a
+   decision (replay), refuses a resolution whose `task_id` differs from the
+   deliberation's, and refuses a resolution that no longer matches its
+   deliberation (analyses added after the resolution was produced).
 5. **History** (`history.py`): every registration, routing decision, analysis,
    resolution and owner decision lands in the same hash-chained ledger as the
    research engine. Each analysis entry also records `registered_member`, so a

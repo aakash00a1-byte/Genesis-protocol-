@@ -74,8 +74,23 @@ class Sangh:
         return resolution
 
     # -- authority ---------------------------------------------------------
+    def _already_decided(self, task_id: str) -> dict | None:
+        """The decision already recorded for this task, if there is one."""
+        for entry in self.history.task(task_id):
+            if entry.get("kind") in ("accepted_by_evidence", "owner_decision"):
+                return entry
+        return None
+
     def accept(self, resolution: Resolution, *, owner_id: str, decision: str,
                note: str = "", deliberation=None) -> OwnerDecision:
+        # A task is decided once. Replaying an acceptance - the same resolution
+        # handed in again - must not produce a second approval, and must not
+        # overwrite the first one's record.
+        decided = self._already_decided(resolution.task_id)
+        if decided is not None:
+            raise AuthorityError(
+                f"task '{resolution.task_id}' was already decided "
+                f"({decided.get('kind')}); a decision is not replayable")
         if not self.authority.requires_owner(resolution):
             # ``owner_required`` is a field on a dataclass, so it is not proof on
             # its own: anyone can build a Resolution that claims evidence decided
@@ -85,6 +100,10 @@ class Sangh:
                 raise AuthorityError(
                     "an evidence decision needs the deliberation that produced it; "
                     "a status field is not proof of independent verification")
+            if str(getattr(deliberation, "task_id", "")) != resolution.task_id:
+                raise AuthorityError(
+                    f"the deliberation is for task '{getattr(deliberation, 'task_id', '')}' "
+                    f"but the resolution claims '{resolution.task_id}'")
             recomputed = deliberation.resolve()
             if recomputed.to_dict() != resolution.to_dict():
                 raise AuthorityError(

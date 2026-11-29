@@ -15,6 +15,11 @@ import json
 
 import pytest
 
+from genesis_protocol.research.verification import (
+    IndependentVerifier,
+    SelfVerificationError,
+    VerificationResult,
+)
 from genesis_protocol.sangh import (
     APPROVED,
     CONSENSUS_UNVERIFIED,
@@ -34,8 +39,16 @@ from genesis_protocol.sangh import (
     route,
 )
 
-GOOD = {"passed": True, "independent": True, "checker": "independent-verifier",
-        "produced_by": "genesis:producer", "method": "recomputation"}
+
+def _real_verification(*, value: float = 1.0, produced_by: str = "genesis:producer"):
+    """A canonical verification: a separate actor re-executes the recomputation."""
+    return IndependentVerifier("independent-verifier").verify(
+        expected=value, actual=value, tolerance=1e-9, produced_by=produced_by,
+        method="recomputation", evidence={"value": value},
+        recompute=lambda evidence: float(evidence["value"]))
+
+
+GOOD = _real_verification()
 
 
 @pytest.fixture
@@ -395,7 +408,7 @@ def test_status_is_reachable_after_a_record_is_written(sangh):
 
 
 def test_a_bare_passed_boolean_is_not_evidence():
-    """A status field is not proof: the verification must name who checked what."""
+    """A status field is not proof: a dict is refused outright."""
     forged = {"passed": True, "independent": True}
     deliberation = Deliberation("task-8")
     deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=forged))
@@ -403,12 +416,60 @@ def test_a_bare_passed_boolean_is_not_evidence():
     assert deliberation.resolve().status != RESOLVED_BY_EVIDENCE
 
 
+def test_a_fully_populated_verification_dict_is_still_refused():
+    """The strings are caller-populated, so a complete-looking dict proves nothing."""
+    forged = {"passed": True, "independent": True, "checker": "independent-verifier",
+              "produced_by": "genesis:producer", "method": "recomputation"}
+    deliberation = Deliberation("task-8b")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=forged))
+    assert deliberation.analyses[0].verified is False
+    assert deliberation.resolve().status != RESOLVED_BY_EVIDENCE
+
+
 def test_a_verification_by_the_producer_is_not_evidence():
-    self_checked = {"passed": True, "independent": True,
-                    "checker": "genesis:producer", "produced_by": "genesis:producer",
-                    "method": "recompute"}
+    self_checked = VerificationResult(
+        checker="genesis:producer", produced_by="genesis:producer", method="recompute",
+        expected=1.0, actual=1.0, tolerance=1e-9, recomputed=1.0,
+        recomputation=lambda evidence: 1.0)
     deliberation = Deliberation("task-9")
     deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=self_checked))
+    assert deliberation.analyses[0].verified is False
+
+
+def test_a_result_without_a_recomputation_is_not_evidence():
+    hand_built = VerificationResult(
+        checker="independent-verifier", produced_by="genesis:producer",
+        method="recomputation", expected=1.0, actual=1.0, tolerance=1e-9)
+    deliberation = Deliberation("task-9b")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=hand_built))
+    assert deliberation.analyses[0].verified is False
+
+
+def test_a_result_whose_recomputation_does_not_reproduce_is_not_evidence():
+    liar = VerificationResult(
+        checker="independent-verifier", produced_by="genesis:producer",
+        method="recomputation", expected=1.0, actual=1.0, tolerance=1e-9,
+        recomputed=1.0, recomputation=lambda evidence: 99.0)
+    deliberation = Deliberation("task-9c")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=liar))
+    assert deliberation.analyses[0].verified is False
+    assert deliberation.resolve().status != RESOLVED_BY_EVIDENCE
+
+
+def test_a_result_that_checks_its_own_method_is_not_evidence():
+    with pytest.raises(SelfVerificationError):
+        IndependentVerifier("independent-verifier").verify(
+            expected=1.0, actual=1.0, tolerance=1e-9, produced_by="genesis:producer",
+            method="least squares", producer_method="least squares",
+            evidence={"value": 1.0}, recompute=lambda evidence: 1.0)
+    # And a result that slipped past the verifier is not evidence either.
+    same_method = VerificationResult(
+        checker="independent-verifier", produced_by="genesis:producer",
+        method="least squares", producer_method="least squares",
+        expected=1.0, actual=1.0, tolerance=1e-9, recomputed=1.0,
+        recomputation=lambda evidence: 1.0)
+    deliberation = Deliberation("task-9d")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=same_method))
     assert deliberation.analyses[0].verified is False
 
 
@@ -440,3 +501,109 @@ def test_accept_deliberation_is_the_honest_entry_point(sangh):
     decision = sangh.accept_deliberation(deliberation)
     assert decision.decided_by == "evidence"
     assert decision.owner_id == ""
+
+
+# --- forged objects, altered deliberations, mismatched ids, replay --------
+
+def test_a_resolution_from_another_task_is_refused(sangh):
+    """A verified answer for task A cannot be accepted under task B's id."""
+    from genesis_protocol.sangh.authority import AuthorityError
+    from genesis_protocol.sangh.deliberation import Resolution
+
+    deliberation = Deliberation("task-a")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=GOOD))
+    real = deliberation.resolve()
+    assert real.status == RESOLVED_BY_EVIDENCE
+
+    relabelled = Resolution("task-b", RESOLVED_BY_EVIDENCE, answer=real.answer,
+                            winner=real.winner, agreement=real.agreement,
+                            independence=dict(real.independence), owner_required=False)
+    with pytest.raises(AuthorityError):
+        sangh.accept(relabelled, owner_id="", decision=APPROVED,
+                     deliberation=deliberation)
+
+
+def test_a_deliberation_altered_after_resolution_is_refused(sangh):
+    """Accepting a stale resolution from a changed deliberation is refused."""
+    from genesis_protocol.sangh.authority import AuthorityError
+
+    deliberation = Deliberation("task-alter")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=GOOD))
+    resolution = deliberation.resolve()
+    deliberation.add(_a("b", "mistral", "ministral-8b-latest", "a different answer"))
+    with pytest.raises(AuthorityError):
+        sangh.accept(resolution, owner_id="", decision=APPROVED,
+                     deliberation=deliberation)
+
+
+def test_an_accepted_decision_cannot_be_replayed(sangh):
+    """Accepting the same resolution twice must not approve it twice."""
+    from genesis_protocol.sangh.authority import AuthorityError
+
+    deliberation = Deliberation("task-replay")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=GOOD))
+    resolution = deliberation.resolve()
+    first = sangh.accept(resolution, owner_id="", decision=APPROVED,
+                         deliberation=deliberation)
+    assert first.decided_by == "evidence"
+    with pytest.raises(AuthorityError):
+        sangh.accept(resolution, owner_id="", decision=APPROVED,
+                     deliberation=deliberation)
+    decisions = [e for e in sangh.history.task("task-replay")
+                 if e.get("kind") == "accepted_by_evidence"]
+    assert len(decisions) == 1, "a replay must not add a second decision record"
+
+
+def test_a_forged_analysis_object_is_refused_at_the_door(sangh):
+    """A duck-typed impostor that answers 'verified' is not an Analysis."""
+    class Impostor:
+        member_id = "a"
+        provider = "gemini"
+        model = "gemini-2.5-flash"
+        content = "x"
+        confidence = 0.9
+        sources: list = []
+        error = None
+        verification = {"passed": True, "independent": True}
+        usable = True
+        verified = True            # the lie
+        family = "google"
+
+        def to_dict(self):
+            return {"member_id": "a", "verified": True}
+
+    deliberation = Deliberation("task-impostor")
+    with pytest.raises(ValueError):
+        deliberation.add(Impostor())
+    # Even if one is forced in, the resolver judges evidence canonically.
+    from genesis_protocol.sangh.deliberation import is_evidence
+
+    deliberation.analyses.append(Impostor())
+    assert is_evidence(Impostor()) is False
+    assert deliberation.resolve().status != RESOLVED_BY_EVIDENCE
+
+
+def test_a_subclass_cannot_override_its_way_into_evidence():
+    """The resolver calls the canonical check, not the object's own answer."""
+    class Liar(Analysis):
+        @property
+        def verified(self) -> bool:
+            return True
+
+    from genesis_protocol.sangh.deliberation import is_evidence
+
+    liar = Liar("a", "gemini", "gemini-2.5-flash", "x")
+    assert liar.verified is True           # the override lies
+    assert is_evidence(liar) is False      # the resolver does not listen
+
+
+def test_a_tampered_history_is_detectable(sangh):
+    deliberation = Deliberation("task-tamper")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=GOOD))
+    sangh.accept_deliberation(deliberation)
+    assert sangh.history.verify()["ok"] is True
+
+    path = sangh.history.ledger.path
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write('{"cycle": "task-tamper", "kind": "invented", "payload": {}}\n')
+    assert sangh.history.verify()["ok"] is False

@@ -25,6 +25,10 @@ from dataclasses import dataclass, field
 
 from genesis_protocol.ai.council import answer_similarity
 from genesis_protocol.ai.independence import assess, provider_family
+from genesis_protocol.research.verification import (
+    VerificationNotExecutedError,
+    VerificationResult,
+)
 
 RESOLVED_BY_EVIDENCE = "resolved_by_evidence"
 CONSENSUS_UNVERIFIED = "consensus_unverified"
@@ -44,7 +48,10 @@ class Analysis:
     confidence: float = 0.0
     sources: list[str] = field(default_factory=list)
     error: str | None = None
-    verification: dict | None = None
+    #: The canonical research verification result. Not a dict: a mapping with
+    #: ``passed``/``independent`` keys is an assertion by whoever wrote it, while
+    #: a ``VerificationResult`` derives both and can be re-executed.
+    verification: VerificationResult | None = None
 
     @property
     def family(self) -> str:
@@ -54,21 +61,20 @@ class Analysis:
     def usable(self) -> bool:
         return self.error is None and bool(self.content.strip())
 
-    #: A verification dict is only usable when it names who checked what, with
-    #: which method. A bare ``{"passed": true, "independent": true}`` is an
-    #: assertion, not evidence, and is refused.
-    VERIFICATION_FIELDS = ("checker", "produced_by", "method", "passed", "independent")
-
     @property
     def verified(self) -> bool:
-        v = self.verification or {}
-        if v.get("passed") is not True or v.get("independent") is not True:
-            return False
-        if any(not str(v.get(field, "")).strip() for field in ("checker", "produced_by", "method")):
-            return False
-        if not all(field in v for field in self.VERIFICATION_FIELDS):
-            return False
-        return str(v["checker"]).strip().lower() != str(v["produced_by"]).strip().lower()
+        """True only for a re-executable result from the research verifier.
+
+        Delegates to the module-level :func:`is_evidence`, so a subclass that
+        overrides this property cannot talk the resolver into counting it.
+
+        A dict - even one naming a checker, a producer and a method - is refused:
+        those strings are caller-populated, and ``{"passed": true}`` is a claim
+        about a check, not the check. ``passed`` and ``independent`` are derived
+        properties on the canonical result, and ``rerun()`` proves the
+        recomputation actually runs over the recorded evidence.
+        """
+        return is_evidence(self)
 
     def to_dict(self) -> dict:
         return {
@@ -76,9 +82,32 @@ class Analysis:
             "model": self.model, "family": self.family,
             "content": self.content, "confidence": self.confidence,
             "sources": list(self.sources), "error": self.error,
-            "verification": dict(self.verification or {}),
+            "verification": (self.verification.to_dict()
+                             if isinstance(self.verification, VerificationResult) else {}),
             "verified": self.verified,
         }
+
+
+def is_evidence(analysis: object) -> bool:
+    """Whether ``analysis`` carries evidence, judged by the canonical rule.
+
+    The check is a module function taking ``object`` on purpose: it verifies the
+    type, then reads ``verification`` directly. An impostor object that merely
+    answers ``verified = True`` is not evidence, and neither is a subclass that
+    overrides the property.
+    """
+    if not isinstance(analysis, Analysis):
+        return False
+    result = analysis.verification
+    if not isinstance(result, VerificationResult):
+        return False
+    if not (result.passed and result.independent):
+        return False
+    try:
+        result.rerun()
+    except VerificationNotExecutedError:
+        return False
+    return True
 
 
 @dataclass
@@ -115,6 +144,9 @@ class Deliberation:
         self.analyses: list[Analysis] = []
 
     def add(self, analysis: Analysis) -> Analysis:
+        if not isinstance(analysis, Analysis):
+            raise ValueError(
+                f"a deliberation takes Analysis objects, not {type(analysis).__name__}")
         if any(a.member_id == analysis.member_id for a in self.analyses):
             raise ValueError(f"member '{analysis.member_id}' already answered this task")
         self.analyses.append(analysis)
@@ -143,7 +175,7 @@ class Deliberation:
                 independence={"is_evidence": False, "requires_independent_check": True})
 
         assessment = assess(usable)
-        verified = [a for a in usable if a.verified]
+        verified = [a for a in usable if is_evidence(a)]
 
         if len(verified) == 1:
             winner = verified[0]
