@@ -433,3 +433,44 @@ class TestLegacyAPIs:
         with app.test_client() as c:
             r = c.get('/api/simulation/uptime')
             assert r.status_code == 200
+
+
+class TestSnapshotPaths:
+    """A snapshot type or a tampered list must not reach outside storage."""
+
+    def test_a_hostile_type_cannot_escape_the_storage_directory(self, tmp_path):
+        from genesis_protocol.legacy import SnapshotLayer
+
+        storage = tmp_path / "snapshots"
+        snap = SnapshotLayer(str(storage))
+        snap.create_snapshot({"a": 1}, "../../etc")
+        written = list(storage.rglob("*.json"))
+        assert written, "a snapshot should still be written inside storage"
+        for path in written:
+            assert storage.resolve() in path.resolve().parents
+
+    def test_the_filename_does_not_carry_the_callers_string(self, tmp_path):
+        from genesis_protocol.legacy import SnapshotLayer
+
+        snap = SnapshotLayer(str(tmp_path / "snapshots"))
+        snap_id = snap.create_snapshot({"a": 1}, "daily")
+        assert snap_id.startswith("daily_")
+        filename = snap.snapshots[0]["filepath"].rsplit("/", 1)[-1]
+        assert snap_id not in filename, "the id is metadata, not a path component"
+
+    def test_a_tampered_list_entry_is_confined_to_storage(self, tmp_path):
+        import json
+
+        from genesis_protocol.legacy import SnapshotLayer
+
+        storage = tmp_path / "snapshots"
+        snap = SnapshotLayer(str(storage))
+        snap_id = snap.create_snapshot({"a": 1}, "daily")
+        assert snap.load_snapshot(snap_id) == {"a": 1}
+
+        outside = tmp_path / "secret.json"
+        outside.write_text(json.dumps({"state": {"leaked": True}}))
+        snap.snapshots[0]["filepath"] = str(outside)
+        assert snap.load_snapshot(snap_id) is None, "a path outside storage must not load"
+        assert snap.delete_snapshot(snap_id) is True
+        assert outside.exists(), "a path outside storage must not be deleted"

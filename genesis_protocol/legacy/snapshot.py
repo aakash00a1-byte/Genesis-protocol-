@@ -14,6 +14,9 @@ class SnapshotLayer:
     """Periodic snapshots for recovery and rollback."""
     
     SNAPSHOT_TYPES = ['daily', 'weekly', 'monthly']
+    #: Directory names are literals, never the caller's string, so a snapshot
+    #: type cannot be used to walk out of the storage directory.
+    _DIRS = {'daily': 'daily', 'weekly': 'weekly', 'monthly': 'monthly'}
     
     def __init__(self, storage_path: str = "data/legacy/snapshots"):
         self.storage_path = storage_path
@@ -66,13 +69,11 @@ class SnapshotLayer:
             }
         }
         
-        # snapshot_type is allowlisted above and snapshot_id is generated here,
-        # but resolve and re-check containment anyway so a future caller cannot
-        # make the path escape storage_path.
+        # The filename is generated here from the clock alone: the caller's
+        # string never reaches the path, so no input can escape storage_path.
         base = os.path.realpath(self.storage_path)
-        filepath = os.path.join(base, snapshot_type, f"{snapshot_id}.json")
-        if os.path.commonpath([base, os.path.realpath(filepath)]) != base:
-            raise ValueError(f"refusing to write outside storage_path: {snapshot_type!r}")
+        filename = f"{timestamp.strftime('%Y%m%d_%H%M%S_%f')}.json"
+        filepath = os.path.join(base, self._DIRS[snapshot_type], filename)
         with open(filepath, 'w') as f:
             json.dump(snapshot_data, f, indent=2)
         
@@ -101,11 +102,23 @@ class SnapshotLayer:
             return filtered[-1]
         return None
     
+    def _snapshot_path(self, snap: Dict) -> Optional[str]:
+        """Rebuild a snapshot's path from a literal directory and a bare filename.
+
+        The list on disk is writable, so its ``filepath`` is not trusted: only
+        the basename survives, and the directory comes from ``_DIRS``.
+        """
+        directory = self._DIRS.get(snap.get('type'))
+        filename = os.path.basename(snap.get('filepath') or "")
+        if not directory or not filename:
+            return None
+        return os.path.join(os.path.realpath(self.storage_path), directory, filename)
+
     def load_snapshot(self, snapshot_id: str) -> Optional[Dict]:
         """Load a specific snapshot."""
         for snap in self.snapshots:
             if snap['id'] == snapshot_id:
-                filepath = snap.get('filepath')
+                filepath = self._snapshot_path(snap)
                 if filepath and os.path.exists(filepath):
                     try:
                         with open(filepath, 'r') as f:
@@ -123,7 +136,7 @@ class SnapshotLayer:
         """Delete a snapshot."""
         for i, snap in enumerate(self.snapshots):
             if snap['id'] == snapshot_id:
-                filepath = snap.get('filepath')
+                filepath = self._snapshot_path(snap)
                 if filepath and os.path.exists(filepath):
                     try:
                         os.remove(filepath)
