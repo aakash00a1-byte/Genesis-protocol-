@@ -136,15 +136,21 @@ class Deliberation:
 
         if len(verified) == 1:
             winner = verified[0]
+            dissent = self._disagreements(usable)
+            reasons = [
+                f"{winner.member_id} brought an independent verification that passed",
+                f"{len(usable)} member(s) answered, {len(usable) - len(verified)} without evidence",
+                "evidence decided this, not the count",
+            ]
+            if dissent:
+                reasons.append(
+                    f"{len(dissent)} pair(s) disagree with the verified answer; the "
+                    "disagreement is recorded, not discarded")
             return Resolution(
                 self.task_id, RESOLVED_BY_EVIDENCE, answer=winner.content,
                 winner=winner.member_id, agreement=assessment.agreement,
                 independence=assessment.to_dict(), owner_required=False,
-                reasons=[
-                    f"{winner.member_id} brought an independent verification that passed",
-                    f"{len(usable)} member(s) answered, {len(usable) - len(verified)} without evidence",
-                    "evidence decided this, not the count",
-                ])
+                disagreement=dissent, reasons=reasons)
 
         if len(verified) > 1:
             pairwise = [answer_similarity(a.content, b.content)

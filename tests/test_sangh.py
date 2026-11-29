@@ -360,3 +360,16 @@ def test_the_history_says_whether_the_member_was_registered(sangh):
     flags = {e["payload"]["member_id"]: e["payload"]["registered_member"]
              for e in sangh.history.task("task-8") if e["kind"] == "analysis"}
     assert flags["stranger/model"] is False
+
+
+def test_evidence_wins_but_the_dissent_is_recorded():
+    """Evidence decides; the members that disagreed must not vanish from the record."""
+    deliberation = Deliberation("task-9")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "42", verification=GOOD))
+    deliberation.add(_a("b", "mistral", "ministral-8b-latest", "43"))
+    deliberation.add(_a("c", "groq", "gpt-oss-120b", "44"))
+    resolution = deliberation.resolve()
+    assert resolution.status == RESOLVED_BY_EVIDENCE
+    assert resolution.winner == "a"
+    assert resolution.disagreement, "the dissent must be recorded"
+    assert any("disagree" in reason for reason in resolution.reasons)
