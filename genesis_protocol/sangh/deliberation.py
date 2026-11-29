@@ -54,10 +54,21 @@ class Analysis:
     def usable(self) -> bool:
         return self.error is None and bool(self.content.strip())
 
+    #: A verification dict is only usable when it names who checked what, with
+    #: which method. A bare ``{"passed": true, "independent": true}`` is an
+    #: assertion, not evidence, and is refused.
+    VERIFICATION_FIELDS = ("checker", "produced_by", "method", "passed", "independent")
+
     @property
     def verified(self) -> bool:
         v = self.verification or {}
-        return bool(v.get("passed") is True and v.get("independent") is True)
+        if v.get("passed") is not True or v.get("independent") is not True:
+            return False
+        if any(not str(v.get(field, "")).strip() for field in ("checker", "produced_by", "method")):
+            return False
+        if not all(field in v for field in self.VERIFICATION_FIELDS):
+            return False
+        return str(v["checker"]).strip().lower() != str(v["produced_by"]).strip().lower()
 
     def to_dict(self) -> dict:
         return {

@@ -29,7 +29,10 @@ class SanghHistory:
         return self.ledger.verify()
 
     def tasks(self) -> list[str]:
-        return sorted({entry["cycle_id"] for entry in self.ledger.entries()})
+        # The ledger schema calls this field ``cycle``; reading ``cycle_id`` here
+        # raised KeyError on every non-empty history, which ``status()`` hit.
+        return sorted({str(entry["cycle"]) for entry in self.ledger.entries()
+                       if entry.get("cycle")})
 
     def to_dict(self) -> dict:
         return {"tasks": self.tasks(), "ledger": self.verify()}

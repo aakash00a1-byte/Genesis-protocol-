@@ -35,7 +35,7 @@ from genesis_protocol.sangh import (
 )
 
 GOOD = {"passed": True, "independent": True, "checker": "independent-verifier",
-        "method": "recomputation"}
+        "produced_by": "genesis:producer", "method": "recomputation"}
 
 
 @pytest.fixture
@@ -258,7 +258,8 @@ def test_an_owner_can_reject_a_consensus(sangh):
 def test_an_evidence_resolution_is_recorded_without_an_owner_call(sangh):
     deliberation = Deliberation("task-3")
     deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=GOOD))
-    decision = sangh.accept(deliberation.resolve(), owner_id="nobody", decision=APPROVED)
+    decision = sangh.accept(deliberation.resolve(), owner_id="nobody",
+                            decision=APPROVED, deliberation=deliberation)
     assert decision.decision == APPROVED
     kinds = [e["kind"] for e in sangh.history.task("task-3")]
     assert "accepted_by_evidence" in kinds
@@ -330,7 +331,7 @@ def test_council_members_become_sangh_analyses():
 def test_evidence_acceptance_is_not_an_owner_approval(sangh):
     deliberation = Deliberation("task-6")
     deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=GOOD))
-    decision = sangh.accept(deliberation.resolve(), owner_id="", decision=APPROVED)
+    decision = sangh.accept(deliberation.resolve(), owner_id="", decision=APPROVED, deliberation=deliberation)
     assert decision.decided_by == "evidence"
     assert decision.owner_id == "", "an evidence decision must not name an owner"
     entry = [e for e in sangh.history.task("task-6")
@@ -373,3 +374,69 @@ def test_evidence_wins_but_the_dissent_is_recorded():
     assert resolution.winner == "a"
     assert resolution.disagreement, "the dissent must be recorded"
     assert any("disagree" in reason for reason in resolution.reasons)
+
+
+# --- the audit findings ---------------------------------------------------
+
+def test_tasks_reads_the_ledger_schema_and_does_not_raise(tmp_path):
+    """``tasks()`` read ``cycle_id``; the ledger stores ``cycle``. KeyError."""
+    from genesis_protocol.sangh.history import SanghHistory
+
+    history = SanghHistory(str(tmp_path / "h.jsonl"))
+    history.record("task-1", "analysis", {"x": 1})
+    assert history.tasks() == ["task-1"]
+    assert history.to_dict()["tasks"] == ["task-1"]
+
+
+def test_status_is_reachable_after_a_record_is_written(sangh):
+    """``status()`` calls ``tasks()``, so the KeyError made it unusable."""
+    sangh.deliberate("task-7", [_a("a", "gemini", "gemini-2.5-flash", "x", verification=GOOD)])
+    assert sangh.status()["tasks"] == ["task-7"]
+
+
+def test_a_bare_passed_boolean_is_not_evidence():
+    """A status field is not proof: the verification must name who checked what."""
+    forged = {"passed": True, "independent": True}
+    deliberation = Deliberation("task-8")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=forged))
+    assert deliberation.analyses[0].verified is False
+    assert deliberation.resolve().status != RESOLVED_BY_EVIDENCE
+
+
+def test_a_verification_by_the_producer_is_not_evidence():
+    self_checked = {"passed": True, "independent": True,
+                    "checker": "genesis:producer", "produced_by": "genesis:producer",
+                    "method": "recompute"}
+    deliberation = Deliberation("task-9")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=self_checked))
+    assert deliberation.analyses[0].verified is False
+
+
+def test_a_hand_built_resolution_cannot_claim_evidence_decided_it(sangh):
+    """The forgery this closes: a dataclass field asserted as proof."""
+    from genesis_protocol.sangh.authority import AuthorityError
+    from genesis_protocol.sangh.deliberation import Resolution
+
+    forged = Resolution("task-10", RESOLVED_BY_EVIDENCE, answer="anything",
+                        owner_required=False)
+    with pytest.raises(AuthorityError, match="needs the deliberation"):
+        sangh.accept(forged, owner_id="", decision=APPROVED)
+
+
+def test_a_resolution_that_does_not_match_its_deliberation_is_refused(sangh):
+    from genesis_protocol.sangh.authority import AuthorityError
+
+    deliberation = Deliberation("task-11")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=GOOD))
+    forged = deliberation.resolve()
+    forged.answer = "something the evidence never produced"
+    with pytest.raises(AuthorityError, match="does not match"):
+        sangh.accept(forged, owner_id="", decision=APPROVED, deliberation=deliberation)
+
+
+def test_accept_deliberation_is_the_honest_entry_point(sangh):
+    deliberation = Deliberation("task-12")
+    deliberation.add(_a("a", "gemini", "gemini-2.5-flash", "x", verification=GOOD))
+    decision = sangh.accept_deliberation(deliberation)
+    assert decision.decided_by == "evidence"
+    assert decision.owner_id == ""

@@ -36,6 +36,18 @@ repository already has instead of adding a second copy of it:
    fail closed. Every acceptance records `decided_by`: `"owner"` for a human
    decision, `"evidence"` when an independent verification decided it and no
    owner identity was involved. An evidence decision never names an owner.
+
+   An evidence decision needs the **deliberation that produced it**
+   (`accept(..., deliberation=d)` or `accept_deliberation(d)`). The Sangh
+   re-resolves the deliberation itself and refuses unless it produces exactly
+   the resolution handed in. `owner_required=False` is a dataclass field, so on
+   its own it proves nothing; a hand-built `Resolution` cannot claim that
+   evidence decided it.
+
+   A verification dict counts as evidence only when it is complete and
+   self-consistent: `passed` and `independent` true, plus `checker`,
+   `produced_by` and `method`, with `checker != produced_by`. A bare
+   `{"passed": true, "independent": true}` is an assertion, not a check.
 5. **History** (`history.py`): every registration, routing decision, analysis,
    resolution and owner decision lands in the same hash-chained ledger as the
    research engine. Each analysis entry also records `registered_member`, so a
@@ -72,6 +84,8 @@ resolution = sangh.deliberate("task-1", [
 
 if resolution.status != "resolved_by_evidence":
     sangh.accept(resolution, owner_id="<owner-id>", decision="approved", note="checked by hand")
+else:
+    sangh.accept_deliberation(deliberation)   # re-resolved and checked by the Sangh
 ```
 
 Or from an existing council result:

@@ -75,8 +75,23 @@ class Sangh:
 
     # -- authority ---------------------------------------------------------
     def accept(self, resolution: Resolution, *, owner_id: str, decision: str,
-               note: str = "") -> OwnerDecision:
+               note: str = "", deliberation=None) -> OwnerDecision:
         if not self.authority.requires_owner(resolution):
+            # ``owner_required`` is a field on a dataclass, so it is not proof on
+            # its own: anyone can build a Resolution that claims evidence decided
+            # it. The deliberation is re-resolved here and must produce exactly
+            # this resolution, from analyses that carry usable verification.
+            if deliberation is None:
+                raise AuthorityError(
+                    "an evidence decision needs the deliberation that produced it; "
+                    "a status field is not proof of independent verification")
+            recomputed = deliberation.resolve()
+            if recomputed.to_dict() != resolution.to_dict():
+                raise AuthorityError(
+                    "the resolution does not match what the deliberation produces")
+            if recomputed.status != RESOLVED_BY_EVIDENCE:
+                raise AuthorityError(
+                    f"the deliberation resolved '{recomputed.status}', not by evidence")
             accepted = OwnerDecision(
                 resolution.task_id, owner_id="", decision=APPROVED,
                 note="decided by independent evidence; no owner action required",
@@ -89,6 +104,12 @@ class Sangh:
         self.history.record(resolution.task_id, "owner_decision",
                             owner_decision.to_dict())
         return owner_decision
+
+    def accept_deliberation(self, deliberation, *, owner_id: str = "",
+                            decision: str = APPROVED, note: str = "") -> OwnerDecision:
+        """Accept a deliberation's own resolution, which is the only honest source."""
+        return self.accept(deliberation.resolve(), owner_id=owner_id,
+                           decision=decision, note=note, deliberation=deliberation)
 
     # -- reporting ---------------------------------------------------------
     def status(self) -> dict:
