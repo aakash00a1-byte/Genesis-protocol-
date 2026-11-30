@@ -2216,3 +2216,97 @@ Every step compared trees before and after, so no content moved silently.
 - **PR #88's only conflict was `AGENTS.md`.** Both sides had appended sections at
   the end of the file; keeping both (main's sections, then the new one) resolved
   it with a +39/-0 diff.
+
+## Real-data discovery and the AI Sangh's surfaces (V8, 2026-11-30)
+
+### The research hash was a real bug, not a slow test
+`tests/test_research_engine.py` asserted that the same study reproduces the same
+`report_hash`, and it failed on one CI run then passed on the rerun of the same
+commit. The hash covered the **environment fingerprint** (python version,
+platform) and recorded no generation time, so the same science hashed
+differently per host. `report_hash` now covers scientific content only; the
+environment and `generated_at` live in a `Provenance` section that is recorded
+but not hashed. `tests/test_research_determinism.py` forces a different platform
+and clock and asserts the hash does not move.
+
+### Pinned data, with the hashes checked on read
+`genesis_protocol/research/datasets.py` + `snapshots/` (NOAA Mauna Loa CO2,
+SILSO sunspots) carry `PROVENANCE.json` (url, sha256, retrieved_at, citation,
+licence). Every load re-hashes the bytes and refuses on a mismatch, so an
+upstream edit is a visible data change instead of silent drift. Three studies in
+`studies_real.py` (`mauna_loa_co2_growth`, `mauna_loa_seasonal_amplitude`,
+`sunspot_cycle_period`), each with competing hypotheses, a deterministic negative
+control, a second method recomputing the same number, and an `Estimate` carrying
+a 95% CI. `scripts/discovery_real_data.py` runs them offline.
+
+`GET /api/research/datasets` (public, read-only) reports the same integrity
+check on the live Space. A drifted snapshot is `ok: false`, never smoothed over.
+
+**Controls must be able to fail.** The first version of two controls was a
+no-op: reversing the row order leaves each half's slope unchanged, and shuffling
+months within a year leaves max and min unchanged. Both were replaced. When you
+add a control, assert that it lands *far* from the predicted effect.
+
+**Novelty is classified, not claimed.** `research/novelty.py` returns
+`reproduction`, `estimator_disagreement`, `conflicting_literature`,
+`candidate_observation` or an `unresolved_*` state, and `novel_claim` is
+hard-coded `False`: one study by one group is not replication. A design that
+cannot separate its hypotheses blocks the discovery gate.
+
+### The AI Sangh was merged but unreachable
+`genesis_protocol/sangh/` (roster, router, evidence-first deliberation,
+hash-chained history, owner authority) existed with 600 lines of tests, and
+nothing could reach it: no route, no command. It now has:
+
+- `GET /api/sangh/status` - roster read from `agentic.identity.describe_runtime()`,
+  history integrity, and the missing providers with the runtime's own reason.
+  Nothing is hardcoded; a provider with no credential contributes no member, and
+  one that cannot name its model contributes none either.
+- `GET /api/sangh/history` - the append-only record, chain verified on read.
+- `POST /api/sangh/deliberate` - asks the configured models via `ai/council`, then
+  resolves on evidence. A council answer carries no executed verification, so the
+  honest outcome is `consensus_unverified` or `unresolved`, never
+  `resolved_by_evidence` and never proof. With no provider configured it answers
+  503 and names the reason instead of inventing an answer.
+
+Two bugs were found while wiring it: `get_sangh()` built a **new Sangh per call**
+(so a roster track record could never accumulate) - it is now a real singleton
+with `reset_sangh()` and `sync_roster()`; and `SanghHistory` hardcoded
+`data/sangh/history.jsonl`, so a test run appended to a deployment's record - the
+path is now `GLUTEN_SANGH_HISTORY`-configurable.
+
+`scripts/sangh_demo.py` demonstrates the rules offline with no key: three
+agreeing models stay unverified, one verified analysis beats the majority,
+disagreement is recorded verbatim, and a decision is not replayable.
+
+**No route approves anything.** The owner decision stays on the Telegram
+`/approve` path. A `POST /api/sangh/accept` would be a second authority surface,
+which is exactly what the Sangh exists to prevent.
+
+### Production verification now reads the data
+`scripts/verify_production.py` gained `content.datasets` (every pinned hash
+matches, at least one study available) and gates the new paths
+(`/api/research/datasets` public; `/api/sangh/status`, `/api/sangh/history`
+login-gated). Before this, a Space whose snapshots had drifted passed every
+production check, because nothing read the data the science rests on.
+
+Verified live after the deploy: 36 checks, 35 pass, 0 fail, 1 unverified
+(`space.logs`, because the HF logs endpoint was unreachable from the sandbox -
+reported as unverified, never as a pass).
+
+### Gotchas from this release
+- **Do not run `ruff check --fix` on `web/app.py`.** It has ~225 pre-existing
+  violations on `main`, so `--fix` rewrote 490 lines of unrelated code. The repo
+  lint gate is CI's `ruff check`, which is satisfied; keep edits to that file
+  surgical and verify `git diff --stat` before committing.
+- **A squash-merged branch must be rebuilt on the new main, not rebased.** After
+  #100 squash-merged, `web/app.py`'s insertion anchors moved and the follow-up
+  branch conflicted on the merge commit. `git reset --hard origin/main` plus
+  re-applying the edit is faster and cleaner than resolving the conflict.
+- **CI does not always fire for a PR head.** PR #101 showed only CodeQL checks
+  while #99/#100 had lint+test. `gh workflow run ci.yml --ref <branch>` is the
+  documented escape hatch (`workflow_dispatch` always creates a run), and its
+  check-runs satisfy the required contexts.
+- **Branch protection blocks a self-authored PR.** `gh pr merge --admin
+  --squash` is the owner-approved override; it still refuses while a required
+  check is missing or the merge commit cannot be created.
