@@ -4360,6 +4360,21 @@ def api_research_benchmark():
     return jsonify(run_benchmark().to_dict())
 
 
+@app.route('/api/research/datasets', methods=['GET'])
+def api_research_datasets():
+    """The pinned scientific datasets, with their hashes verified on read.
+
+    Public and secret-free on purpose: it answers one question - is the data
+    this deployment would reason from the data it was pinned to? A mismatch is
+    reported as a failure, never smoothed over.
+    """
+    from genesis_protocol.research import integrity_report
+    from genesis_protocol.research.studies_real import STUDIES
+
+    report = integrity_report()
+    return jsonify({**report, 'studies': sorted(STUDIES)})
+
+
 # --- AI Sangh: several models, one evidence rule, no self-approval ----------
 @app.route('/api/sangh/status', methods=['GET'])
 @login_required
