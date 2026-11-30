@@ -23,6 +23,12 @@ DATASET = "dataset"
 PAPER = "paper"
 CONSTANT = "constant"
 
+#: Payload keys that record provenance, not content. They stay on the source
+#: (and in ``to_dict``) but are excluded from ``content_hash``: a
+#: ``retrieved_at`` that moves with the clock made the same source hash
+#: differently between runs, which broke report reproducibility.
+_VOLATILE_PAYLOAD_KEYS = frozenset({"retrieved_at"})
+
 
 @dataclass(frozen=True)
 class Source:
@@ -37,7 +43,9 @@ class Source:
 
     @property
     def content_hash(self) -> str:
-        blob = json.dumps({"id": self.id, "payload": self.payload},
+        content = {key: value for key, value in self.payload.items()
+                   if key not in _VOLATILE_PAYLOAD_KEYS}
+        blob = json.dumps({"id": self.id, "payload": content},
                           sort_keys=True, separators=(",", ":"), default=str)
         return hashlib.sha256(blob.encode()).hexdigest()
 

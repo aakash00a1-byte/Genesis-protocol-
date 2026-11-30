@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 import pytest
 
 from genesis_protocol.research import engine as engine_module
+from genesis_protocol.research import sources as sources_module
 from genesis_protocol.research.benchmarks import STUDIES
 from genesis_protocol.research.engine import ResearchEngine
 from genesis_protocol.research.ledger import ResearchLedger
@@ -106,3 +107,28 @@ def test_reproducible_across_two_simulated_environments(env, monkeypatch):
     assert first.report_hash == second.report_hash
     assert first.report_meta["environment"]["platform"] == "Host-A"
     assert second.report_meta["environment"]["platform"] == "Host-B"
+
+
+def test_source_content_hash_ignores_the_retrieval_time(monkeypatch):
+    """A clock that moves must not change a source's content hash.
+
+    ``retrieved_at`` lives in the payload for provenance, but hashing it made
+    the same source hash differently whenever two runs crossed a second
+    boundary - the cause of the intermittent report-hash failure.
+    """
+    first = sources_module.free_fall_g()
+    monkeypatch.setattr(sources_module, "_retrieved",
+                        lambda: "2099-01-01T00:00:00+00:00")
+    second = sources_module.free_fall_g()
+
+    assert first.payload["retrieved_at"] != second.payload["retrieved_at"]
+    assert first.content_hash == second.content_hash
+
+
+def test_source_content_hash_still_tracks_the_numbers():
+    base = sources_module.free_fall_g()
+    changed = sources_module.Source(
+        id=base.id, title=base.title, origin=base.origin, kind=base.kind,
+        citation=base.citation, payload={**base.payload, "g": 9.81})
+
+    assert base.content_hash != changed.content_hash
