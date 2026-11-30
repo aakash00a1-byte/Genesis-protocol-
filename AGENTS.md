@@ -2291,8 +2291,14 @@ login-gated). Before this, a Space whose snapshots had drifted passed every
 production check, because nothing read the data the science rests on.
 
 Verified live after the deploy: 36 checks, 35 pass, 0 fail, 1 unverified
-(`space.logs`, because the HF logs endpoint was unreachable from the sandbox -
-reported as unverified, never as a pass).
+(`space.logs`). That check was **never** reading the log body: the HF
+`/spaces/{id}/logs/run` endpoint is a live `text/event-stream` that does not
+send EOF while the Space runs, so `urllib ... .read()` blocked until the socket
+timeout and raised, and `fetch()` turned it into `HTTP 0`. It now uses
+`read_sse_stream()` - a bounded read (byte cap, wall-clock budget, per-read
+timeout) that stops on a terminal event, EOF, a cap or a transport error. A
+**truncated** read with no failure signals is `unverified`, never `pass`; a
+traceback or secret found in the prefix is `fail` regardless of truncation.
 
 ### Gotchas from this release
 - **Do not run `ruff check --fix` on `web/app.py`.** It has ~225 pre-existing
@@ -2307,6 +2313,13 @@ reported as unverified, never as a pass).
   while #99/#100 had lint+test. `gh workflow run ci.yml --ref <branch>` is the
   documented escape hatch (`workflow_dispatch` always creates a run), and its
   check-runs satisfy the required contexts.
-- **Branch protection blocks a self-authored PR.** `gh pr merge --admin
-  --squash` is the owner-approved override; it still refuses while a required
-  check is missing or the merge commit cannot be created.
+- **`--admin` is a client-side override, not a ruleset bypass.** Ruleset "Gen"
+  (26347102) has `bypass_actors: []` and `current_user_can_bypass: never`, and
+  classic branch protection is disabled (`/branches/main` ->
+  `protection.enabled: false`), so no actor can bypass it. `gh pr merge --admin`
+  only gets past `gh`'s own `mergeStateStatus: BLOCKED` refusal (unsigned *head*
+  commits make it BLOCKED; a squash merge is signed by GitHub, so the server
+  accepts it). PRs #99-#102 merged with 0 reviews, green `lint`/`test`, and
+  `web-flow`-signed squash commits - **no enforced rule was bypassed**. A
+  self-authored PR is only blocked when `required_approving_review_count >= 1`,
+  which this ruleset does not set.
