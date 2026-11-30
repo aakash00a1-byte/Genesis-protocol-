@@ -60,6 +60,15 @@ from .models import (
     PublishResult,
     validate_post,
 )
+from .preflight import (
+    Check,
+    PreflightReport,
+    account_ready,
+    content_checks,
+    media_checks,
+    preflight,
+)
+from .probe import ConnectionReport, RefreshedToken, probe_connection, refresh_long_lived_token
 from .publisher import HARD_DAILY_CAP, Publisher
 from .retry import retry_call
 from .scheduler import DueOutcome, run_due
@@ -75,6 +84,8 @@ __all__ = [
     "ApprovalGate",
     "ApprovalRequiredError",
     "CalendarEntry",
+    "Check",
+    "ConnectionReport",
     "ConfigurationError",
     "ContentCalendar",
     "DueOutcome",
@@ -92,6 +103,8 @@ __all__ = [
     "PublishFailedError",
     "PublishLedger",
     "PublishResult",
+    "PreflightReport",
+    "RefreshedToken",
     "PublishingLimitReachedError",
     "Publisher",
     "RateLimitedError",
@@ -102,11 +115,17 @@ __all__ = [
     "TransientError",
     "UnknownAccountError",
     "ValidationError",
+    "account_ready",
     "appsecret_proof",
     "assert_usable",
     "client_for_account",
+    "content_checks",
     "fingerprint",
     "inspect_token",
+    "media_checks",
+    "preflight",
+    "probe_connection",
+    "refresh_long_lived_token",
     "load_registry",
     "memory_audit",
     "mint_approval",
