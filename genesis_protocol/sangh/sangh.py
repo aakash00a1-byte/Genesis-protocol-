@@ -44,6 +44,27 @@ class Sangh:
         self.authority = authority or OwnerAuthority([])
 
     # -- roster ------------------------------------------------------------
+    def sync_roster(self, members: list[SanghMember] | None = None) -> list[SanghMember]:
+        """Register whatever is configured now, without duplicating or inventing.
+
+        Members already on the roster keep their track record. A provider that
+        has gone away keeps its entry too: its history happened, and deleting it
+        would make the record disagree with the ledger.
+        """
+        if members is None:
+            from .roster import roster_from_runtime
+
+            members = roster_from_runtime()
+        added: list[SanghMember] = []
+        for member in members:
+            if self.registry.has(member.id):
+                continue
+            added.append(self.register(member))
+        return added
+
+    def roster(self) -> dict:
+        return self.registry.to_dict()
+
     def register(self, member: SanghMember) -> SanghMember:
         registered = self.registry.add(member)
         self.history.record(f"member:{member.id}", "member_registered", member.to_dict())
@@ -145,17 +166,34 @@ class Sangh:
         }
 
 
-def get_sangh() -> Sangh:
-    """Process-wide instance, wired to the environment's owner ids."""
-    import os
+_SANGH: Sangh | None = None
 
-    owners = [o for o in os.environ.get("GLUTEN_OWNER_IDS", "").split(",") if o.strip()]
-    return Sangh(authority=OwnerAuthority(owners))
+
+def get_sangh() -> Sangh:
+    """Process-wide instance, wired to the environment's owner ids.
+
+    One instance per process on purpose: the roster's track record and the
+    in-flight task ids only mean something if every request sees the same Sangh.
+    """
+    global _SANGH
+    if _SANGH is None:
+        import os
+
+        owners = [o for o in os.environ.get("GLUTEN_OWNER_IDS", "").split(",") if o.strip()]
+        _SANGH = Sangh(authority=OwnerAuthority(owners))
+    _SANGH.sync_roster()
+    return _SANGH
+
+
+def reset_sangh() -> None:
+    """Drop the process-wide instance (tests and configuration reloads)."""
+    global _SANGH
+    _SANGH = None
 
 
 __all__ = [
     "APPROVED", "REJECTED", "CONSENSUS_UNVERIFIED", "RESOLVED_BY_EVIDENCE", "UNRESOLVED",
     "Analysis", "AuthorityError", "Deliberation", "MemberError", "MemberRegistry",
     "OwnerAuthority", "OwnerDecision", "Resolution", "RoutingDecision", "RoutingError",
-    "Sangh", "SanghHistory", "SanghMember", "get_sangh", "route",
+    "Sangh", "SanghHistory", "SanghMember", "get_sangh", "reset_sangh", "route",
 ]

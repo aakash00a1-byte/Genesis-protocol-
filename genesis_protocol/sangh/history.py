@@ -10,14 +10,21 @@ owner rejection. A history that only keeps successes is a brochure.
 
 from __future__ import annotations
 
+import os
+
 from genesis_protocol.research.ledger import ResearchLedger
+
+DEFAULT_HISTORY_PATH = "data/sangh/history.jsonl"
 
 
 class SanghHistory:
     """Append-only record of tasks, analyses and decisions."""
 
-    def __init__(self, path: str = "data/sangh/history.jsonl") -> None:
-        self.ledger = ResearchLedger(path)
+    def __init__(self, path: str | None = None) -> None:
+        # The path is configurable so a test run does not append to the record a
+        # deployment is using.
+        self.ledger = ResearchLedger(
+            path or os.environ.get("GLUTEN_SANGH_HISTORY", DEFAULT_HISTORY_PATH))
 
     def record(self, task_id: str, kind: str, payload: dict) -> dict:
         return self.ledger.append(task_id, kind, payload)

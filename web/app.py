@@ -4360,6 +4360,100 @@ def api_research_benchmark():
     return jsonify(run_benchmark().to_dict())
 
 
+# --- AI Sangh: several models, one evidence rule, no self-approval ----------
+@app.route('/api/sangh/status', methods=['GET'])
+@login_required
+def api_sangh_status():
+    """The roster read from configuration, plus the real history integrity.
+
+    Nothing here is hardcoded: a provider with no credential contributes no
+    member, and the response names the providers that are missing and why.
+    """
+    from genesis_protocol.sangh import get_sangh, missing_providers
+
+    sangh = get_sangh()
+    status = sangh.status()
+    status['roster'] = sangh.roster()
+    status['providers_configured'] = len(sangh.registry)
+    status['unavailable_providers'] = missing_providers()
+    status['note'] = ('agreement between models is recorded, never treated as proof; '
+                      'the Sangh cannot merge, deploy or approve its own work')
+    return jsonify(status)
+
+
+@app.route('/api/sangh/history', methods=['GET'])
+@login_required
+def api_sangh_history():
+    """The append-only record, with its chain verified before it is served."""
+    from genesis_protocol.sangh import get_sangh
+
+    sangh = get_sangh()
+    task_id = (request.args.get('task_id') or '').strip()
+    if task_id:
+        entries = sangh.history.task(task_id)
+    else:
+        entries = sangh.history.ledger.entries()[-200:]
+    return jsonify({'task_id': task_id or None, 'entries': entries,
+                    'ledger': sangh.history.verify()})
+
+
+@app.route('/api/sangh/deliberate', methods=['POST'])
+@login_required
+def api_sangh_deliberate():
+    """Ask the configured models, then resolve on evidence rather than on votes.
+
+    A council answer carries no executed verification, so the honest outcome here
+    is ``consensus_unverified`` (or ``unresolved`` when they disagree) - the
+    answer is returned as a candidate and the response says so.
+    """
+    import asyncio
+    import uuid
+
+    from genesis_protocol.sangh import analyses_from_council, get_sangh, missing_providers
+
+    data = request.get_json(silent=True) or {}
+    question = (data.get('question') or '').strip()
+    if not question:
+        return jsonify({'error': 'question required'}), 400
+    if len(question) > 2000:
+        return jsonify({'error': 'question too long (max 2000 characters)'}), 400
+
+    sangh = get_sangh()
+    if len(sangh.registry) == 0:
+        return jsonify({
+            'error': 'no AI provider is configured, so the Sangh has no members',
+            'unavailable_providers': missing_providers(),
+        }), 503
+
+    try:
+        from genesis_protocol.ai.council import get_council
+
+        result = asyncio.run(get_council().deliberate(messages=[], user_input=question))
+    except Exception as exc:  # noqa: BLE001 - the caller needs the failure, not a stack
+        logger.error(f'sangh deliberation failed: {type(exc).__name__}: {exc}')
+        return jsonify({'error': f'council failed: {type(exc).__name__}'}), 502
+
+    if not result.success:
+        return jsonify({'error': 'the council returned no answer',
+                        'detail': result.error or 'no member answered'}), 502
+
+    task_id = f"web:{uuid.uuid4().hex[:12]}"
+    resolution = sangh.deliberate(task_id, analyses_from_council(result))
+    payload = resolution.to_dict()
+    payload.update({
+        'evidence_backed': resolution.status == 'resolved_by_evidence',
+        'analyses': [analysis.to_dict() for analysis in
+                     analyses_from_council(result)],
+        'council': {'strategy': getattr(result.strategy, 'name', str(result.strategy)),
+                    'members': len(result.members),
+                    'consensus': round(float(result.consensus or 0.0), 3),
+                    'answered_by': result.answered_by},
+        'note': ('the models agree or disagree; neither is proof. No verification was '
+                 'executed for this answer, so it is a candidate, not a result'),
+    })
+    return jsonify(payload)
+
+
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     debug = os.environ.get('FLASK_DEBUG', 'false').lower() == 'true'

@@ -18,13 +18,15 @@ from .deliberation import (
 )
 from .history import SanghHistory
 from .members import MemberError, MemberRegistry, SanghMember
+from .roster import missing_providers, roster_from_runtime
 from .router import RoutingDecision, RoutingError, route
-from .sangh import Sangh, get_sangh
+from .sangh import Sangh, get_sangh, reset_sangh
 
 __all__ = [
     "APPROVED", "REJECTED", "CONSENSUS_UNVERIFIED", "RESOLVED_BY_EVIDENCE", "UNRESOLVED",
     "Analysis", "AuthorityError", "Deliberation", "MemberError", "MemberRegistry",
     "OwnerAuthority", "OwnerDecision", "Resolution", "RoutingDecision", "RoutingError",
-    "Sangh", "SanghHistory", "SanghMember", "get_sangh", "route",
+    "Sangh", "SanghHistory", "SanghMember", "get_sangh", "reset_sangh", "route",
+    "missing_providers", "roster_from_runtime",
     "analyses_from_council", "deliberation_from_council", "resolve_council",
 ]
