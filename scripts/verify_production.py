@@ -48,7 +48,10 @@ ENDPOINTS = (
     ("/api/constitution", "public"),
     ("/api/capabilities", "public"),
     ("/api/research/status", "public"),
+    ("/api/research/datasets", "public"),
     ("/api/skills", "login"),
+    ("/api/sangh/status", "login"),
+    ("/api/sangh/history", "login"),
     ("/api/memory", "login"),
     ("/api/diagnostics", "owner"),
     ("/api/diagnostics/subsystems", "owner"),
@@ -304,6 +307,29 @@ def check_payload_substance() -> list[Check]:
          if ok else "capabilities body does not state background_autonomy"),
         {"background_autonomy": caps.get("background_autonomy"),
          "providers_available": caps.get("providers_available")},
+    ))
+
+    # The science rests on pinned data: a hash mismatch means the deployed copy
+    # is not the copy the studies were run against, and every report from it is
+    # unverifiable. Checked on the live Space, not just in the repo.
+    status, body = fetch(SPACE_URL + "/api/research/datasets")
+    try:
+        datasets = json.loads(body)
+    except json.JSONDecodeError:
+        datasets = {}
+    entries = datasets.get("datasets") or {}
+    broken = [name for name, entry in entries.items() if not entry.get("ok")]
+    studies = datasets.get("studies") or []
+    ok = (status == 200 and datasets.get("ok") is True and bool(entries)
+          and not broken and bool(studies))
+    checks.append(Check(
+        "content.datasets", PASS if ok else FAIL,
+        (f"{len(entries)} pinned dataset(s) match their hashes; "
+         f"{len(studies)} real-data study/studies available" if ok else
+         f"dataset integrity not confirmed (HTTP {status}, "
+         f"ok={datasets.get('ok')}, broken={broken}, studies={len(studies)})"),
+        {"datasets": {name: entry.get("ok") for name, entry in entries.items()},
+         "studies": studies},
     ))
     return checks
 
