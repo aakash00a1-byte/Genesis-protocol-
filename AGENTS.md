@@ -2110,10 +2110,16 @@ and the self-awareness milestone is gone. Regression:
 
 ## Signed commits: the key lives in an environment secret, not a sandbox (2026-11-28)
 
-`required_signatures` on ruleset "Gen" blocks the default branch, `bypass_actors`
-is empty and `current_user_can_bypass` is `never`. The rule is right; the supply
-of signatures broke when the ephemeral `~/.ssh/genesis_signing` in an agent
-sandbox was recycled, and PR #91 could not merge.
+`required_signatures` on ruleset "Gen" guards the default branch, `bypass_actors`
+is empty and `current_user_can_bypass` is `never`. The rule is right, and the
+supply of signatures broke when the ephemeral `~/.ssh/genesis_signing` in an
+agent sandbox was recycled.
+
+**Correction (2026-11-30): it does not block a squash merge.** An earlier note
+here said "PR #91 could not merge" because of the unsigned commits; that was
+wrong, and #91 merged while unsigned. A squash merge is allowed because GitHub
+signs the squash commit itself, and that is the signature the rule asks for —
+the rule keeps `main`'s history signed, and it holds. See the merge record below.
 
 - `docs/security/SIGNED_COMMITS.md` is the design, the owner steps, the
   feasibility audit, the threat model and the bootstrap constraint.
@@ -2178,3 +2184,35 @@ account through Meta's official API (`graph.instagram.com` for Instagram Login,
 - Tests: `tests/test_instagram_{core,client,publisher,calendar}.py` (119 cases,
   fake HTTP only). Demo: `python3 -m genesis_protocol.instagram.demo`. CLI:
   `scripts/instagram.py`.
+
+## Merge record 2026-11-30: six PRs, and what actually blocked them
+
+Six PRs landed in one pass, all squash merges (linear, GitHub-signed), in this
+order: #91 -> #92 -> #93 -> #94, then #85 and #88. Final `main` is `7d3f8897`.
+Every step compared trees before and after, so no content moved silently.
+
+- **`mergeStateStatus: BLOCKED` is not a merge blocker.** #91-#94 all reported
+  BLOCKED with every check green, every thread resolved, no conflicts and no
+  code-scanning alert — and the merge API accepted #91 anyway. The field reports
+  a precondition (here: unsigned head commits) that a squash merge satisfies. Do
+  not read the badge as the cause; try the merge and read the error.
+- **What really refuses a merge is the strict required-status-check rule.**
+  After #85 landed, #88 got a hard `405 Repository rule violations found — 2 of
+  2 required status checks are expected`: the base had moved, so the checks had
+  to run against the new base. Rebase onto current `main`, re-run, then merge.
+- **Rebase the branch, not the base, between stacked merges.** A squash merge
+  rewrites the parent's commits, so a child branch no longer shares history with
+  `main` and a plain `git rebase origin/main` replays the parent's commits again
+  (measured: conflicts in `AGENTS.md` and `research/*`). `git rebase --onto
+  origin/main <old-base>` replays only the branch's own commits: it applied
+  cleanly for all three children and produced byte-identical diffs.
+- **Code scanning was never the blocker.** Every head reported "No new alerts in
+  code changed by this pull request". The alerts list itself needs a token with
+  `security_events`, which the agent token does not have, so per-PR CodeQL
+  verdicts are the evidence to use.
+- **`sign-branch.yml` is on `main`; its `signing` environment is not.** No
+  environment of that name exists yet, so the workflow cannot run until the owner
+  creates it with `SSH_SIGNING_KEY` and `SSH_SIGNING_KEY_FINGERPRINT`.
+- **PR #88's only conflict was `AGENTS.md`.** Both sides had appended sections at
+  the end of the file; keeping both (main's sections, then the new one) resolved
+  it with a +39/-0 diff.
