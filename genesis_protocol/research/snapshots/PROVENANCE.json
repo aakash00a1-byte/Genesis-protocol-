@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "note": "Pinned snapshots. A study reads the bundled bytes and checks them against sha256 before use, so a silent upstream edit or a corrupted copy is refused instead of analysed. Refreshing a snapshot means updating the hash and the retrieved_at here, which changes the study's numbers and must be reported as a data change.",
+  "datasets": {
+    "noaa_mauna_loa_co2_monthly": {
+      "file": "co2_mm_mlo.csv",
+      "sha256": "163cadae3baa6dec7d3ae066108b50d1018a78447b1b6fc2b6e3936465549d16",
+      "url": "https://gml.noaa.gov/webdata/ccgg/trends/co2/co2_mm_mlo.csv",
+      "retrieved_at": "2026-11-30T10:54:57Z",
+      "citation": "Lan, X., Tans, P. and Thoning, K., Trends in globally-averaged CO2 determined from NOAA Global Monitoring Laboratory measurements, NOAA GML, version 2026-11",
+      "licence": "US Government work, public domain (NOAA data policy)",
+      "columns": "year,month,decimal date,average,deseasonalized,ndays,sdev,unc"
+    },
+    "silso_sunspots_yearly": {
+      "file": "SN_y_tot_V2.0.csv",
+      "sha256": "0ccb2104b03f2f0c4ad151c97f8721139414cae288a039cdeb37ee36c9e35b6d",
+      "url": "https://www.sidc.be/SILSO/DATA/SN_y_tot_V2.0.csv",
+      "retrieved_at": "2026-11-30T10:54:57Z",
+      "citation": "Clette, F. et al., SILSO World Data Center, Royal Observatory of Belgium, yearly sunspot number V2.0",
+      "licence": "CC BY-NC 4.0; attribution to SILSO required (non-commercial use)",
+      "columns": "decimal year,sunspot number,standard deviation,observations,provisional"
+    }
+  }
+}

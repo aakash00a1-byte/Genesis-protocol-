@@ -28,10 +28,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from . import novelty as novelty_module
 from .design import ExperimentDesign
 from .engine import MEASURED, ResearchEngine, ResearchResult, Study
 from .literature import LiteratureError, LiteratureResult, search
 from .reproduce import ReproducibilityReport, check_reproducibility
+from .uncertainty import Estimate
 
 REPORT_DIR = "data/research/discovery"
 
@@ -65,6 +67,9 @@ class DiscoveryReport:
     design: dict
     verification: dict
     reproducibility: dict
+    uncertainty: dict = field(default_factory=dict)
+    discrimination: dict = field(default_factory=dict)
+    novelty: dict = field(default_factory=dict)
     limitations: list[str] = field(default_factory=list)
     report_path: str = ""
     report_hash: str = ""
@@ -83,6 +88,9 @@ class DiscoveryReport:
             "design": dict(self.design),
             "verification": dict(self.verification),
             "reproducibility": dict(self.reproducibility),
+            "uncertainty": dict(self.uncertainty),
+            "discrimination": dict(self.discrimination),
+            "novelty": dict(self.novelty),
             "limitations": list(self.limitations),
             "report_path": self.report_path,
             "report_hash": self.report_hash,
@@ -139,6 +147,7 @@ class DiscoveryPipeline:
         verifier_name: str = "independent-verifier",
         network: bool = False,
         negative_control: Callable[[], float] | None = None,
+        null_value: float | None = None,
     ) -> DiscoveryReport:
         """Run the loop. ``design`` is required: the pipeline will not invent one."""
         if study.source_id not in library:
@@ -152,6 +161,21 @@ class DiscoveryPipeline:
         result: ResearchResult = self.engine.run(study, library, verifier_name=verifier_name)
         reproducibility = self._reproduce(study, library, replicates)
         control = self._control(negative_control, study, result, design)
+        estimate = self._estimate(study, library)
+        discrimination = self._discriminate(design, estimate)
+        independent_origins = len(
+            {s.origin for s in (review_sources.all() if review_sources else [])})
+        novelty = novelty_module.assess(
+            measured=estimate,
+            expected=study.expected,
+            tolerance=study.tolerance,
+            null_value=null_value,
+            literature_records=len(review.papers),
+            independent_origins=independent_origins,
+            measurement_trusted=bool(
+                result.verification.get("independent")
+                and result.verification.get("recomputed") is not None),
+        )
 
         stages = {
             "question": {"ok": True, "question": study.question,
@@ -175,26 +199,33 @@ class DiscoveryPipeline:
                                 "spread": reproducibility.spread,
                                 "runs": reproducibility.runs},
             "control": control,
+            "uncertainty": {"ok": estimate is not None,
+                            **({} if estimate is None else estimate.to_dict())},
+            "discrimination": discrimination,
+            "novelty": {"ok": novelty.kind != novelty_module.UNRESOLVED_NO_CLAIM,
+                        "kind": novelty.kind, "reason": novelty.reason},
             "report": {"ok": bool(result.report_path), "path": result.report_path,
                        "hash": result.report_hash},
         }
 
-        independent_origins = len({s.origin for s in (review_sources.all() if review_sources else [])})
         verdict = self._verdict(result, reproducibility, control["ok"])
         discovery_allowed, discovery_reason = self._discovery_gate(
             result, reproducibility, design, independent_origins, study.lineage().kind,
-            control["ok"],
+            control["ok"], discrimination,
         )
 
         limitations = self._limitations(study, review, result, reproducibility, independent_origins)
-        body = self._render(
+        body, hashed = self._render(
             study, design, review, result, reproducibility, stages, control,
             verdict, discovery_allowed, discovery_reason, limitations, generated_at,
+            estimate, discrimination, novelty,
         )
+        digest = hashlib.sha256(hashed.encode()).hexdigest()
+        body += (f"- content sha256: `{digest}` (covers this report; excludes the "
+                 "generation time)\n")
         self.report_dir.mkdir(parents=True, exist_ok=True)
         path = self.report_dir / f"{study.id}.md"
         path.write_text(body, encoding="utf-8")
-        digest = hashlib.sha256(body.encode()).hexdigest()
 
         return DiscoveryReport(
             study_id=study.id,
@@ -209,11 +240,76 @@ class DiscoveryPipeline:
             design=design.to_dict(),
             verification=dict(result.verification),
             reproducibility=reproducibility.to_dict(),
+            uncertainty={} if estimate is None else estimate.to_dict(),
+            discrimination=dict(discrimination),
+            novelty=novelty.to_dict(),
             limitations=limitations,
             report_path=str(path),
             report_hash=digest,
             generated_at=generated_at,
         )
+
+    # -- uncertainty and discrimination ---------------------------------
+    @staticmethod
+    def _estimate(study: Study, library: dict) -> Estimate | None:
+        """The measurement's own uncertainty, or None when it declares none.
+
+        A study that reports a bare number is not penalised, but it cannot be
+        compared with a hypothesis on its own terms either, and the report says
+        so instead of pretending the number is exact.
+        """
+        try:
+            produced = study.measurement(library[study.source_id].payload)
+        except Exception:  # a study that cannot re-run its own measurement
+            return None
+        if "stderr" not in produced:
+            return None
+        try:
+            return Estimate(float(produced["value"]), float(produced["stderr"]),
+                            int(produced.get("n", 0)),
+                            str(produced.get("method", "unspecified")))
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _discriminate(design: ExperimentDesign, estimate: Estimate | None) -> dict:
+        """Which competing hypothesis does the measurement actually favour?
+
+        Distance is measured in design resolutions, not standard errors: the
+        question is whether the design can tell the hypotheses apart, which is a
+        property of the design. A winner inside one resolution with the runner-up
+        at least two resolutions away is a discriminated design; anything else is
+        reported as not separated, which blocks a discovery claim.
+        """
+        if estimate is None:
+            return {"ok": None,
+                    "detail": "the measurement reported no uncertainty, so the "
+                              "hypotheses were not compared"}
+        if design.resolution <= 0:
+            return {"ok": None, "detail": "the design has no positive resolution"}
+        ranked = sorted(
+            (abs(estimate.value - prediction.value) / design.resolution,
+             prediction.hypothesis, prediction.value)
+            for prediction in design.predictions
+        )
+        best_z, best_hypothesis, best_value = ranked[0]
+        runner_z = ranked[1][0] if len(ranked) > 1 else float("inf")
+        discriminated = best_z <= 1.0 and runner_z >= 2.0
+        detail = (
+            f"{estimate.value:.6g} is {best_z:.2f} resolution(s) from "
+            f"'{best_hypothesis}' ({best_value:g}) and {runner_z:.2f} from the next "
+            f"closest prediction"
+        )
+        return {
+            "ok": discriminated,
+            "winner": best_hypothesis,
+            "winner_prediction": best_value,
+            "distance_in_resolutions": round(best_z, 4),
+            "runner_up_distance": round(runner_z, 4),
+            "resolution": design.resolution,
+            "detail": detail if discriminated else
+                      detail + "; the design cannot separate them at this resolution",
+        }
 
     # -- judgement ------------------------------------------------------
     @staticmethod
@@ -277,6 +373,7 @@ class DiscoveryPipeline:
         independent_origins: int,
         result_lineage: str,
         control_ok: bool | None = None,
+        discrimination: dict | None = None,
     ) -> tuple[bool, str]:
         blockers: list[str] = []
         if control_ok is False:
@@ -302,6 +399,10 @@ class DiscoveryPipeline:
                 f"only {independent_origins} independent literature origin(s); a discovery "
                 "needs corroboration that does not share an upstream"
             )
+        if discrimination is not None and discrimination.get("ok") is False:
+            blockers.append(
+                "the design did not separate the competing hypotheses: "
+                f"{discrimination.get('detail', 'no winner')}")
         if blockers:
             return False, "not a discovery: " + "; ".join(blockers)
         return True, (
@@ -358,7 +459,10 @@ class DiscoveryPipeline:
         discovery_reason: str,
         limitations: list[str],
         generated_at: str,
-    ) -> str:
+        estimate: Estimate | None = None,
+        discrimination: dict | None = None,
+        novelty: object | None = None,
+    ) -> tuple[str, str]:
         lines = [
             f"# {study.question}",
             "",
@@ -424,6 +528,32 @@ class DiscoveryPipeline:
             "## Negative control",
             "",
             f"- {control['detail']}",
+        ]
+        if estimate is not None:
+            low, high = estimate.ci95()
+            lines += [
+                "",
+                "## Uncertainty",
+                "",
+                f"- value: {estimate.value:.6g} ± {estimate.stderr:.3g} "
+                f"(95% CI {low:.6g} to {high:.6g}, n={estimate.n})",
+                f"- method: {estimate.method}",
+            ]
+        else:
+            lines += ["", "## Uncertainty", "",
+                      "- the measurement reported no standard error; the number is "
+                      "reported as exact, and that is a limitation, not a result"]
+        if discrimination:
+            lines += ["", "## Hypothesis discrimination", "",
+                      f"- {discrimination.get('detail', 'not evaluated')}",
+                      f"- discriminated: {discrimination.get('ok')}"]
+        if novelty is not None:
+            lines += ["", "## Novelty assessment", "",
+                      f"- **{getattr(novelty, 'kind', 'unknown')}**: "
+                      f"{getattr(novelty, 'reason', '')}",
+                      f"- novel claim allowed: {getattr(novelty, 'novel_claim', False)} "
+                      "(one study by one group is never a discovery)"]
+        lines += [
             "",
             "## Limitations",
             "",
@@ -436,7 +566,12 @@ class DiscoveryPipeline:
             f"- engine report: `{result.report_path}` sha256 `{result.report_hash}`",
             f"- model spec: `{study.model.spec_hash}`",
         ]
-        return "\n".join(lines) + "\n"
+        body = "\n".join(lines) + "\n"
+        # Where and when it ran is context, not content: two runs of one study on
+        # two hosts must hash the same, or the hash certifies nothing.
+        volatile = ("- generated: ", "- environment: ")
+        hashed = "\n".join(line for line in lines if not line.startswith(volatile)) + "\n"
+        return body, hashed
 
 
 def run_discovery(
