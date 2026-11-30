@@ -57,6 +57,7 @@ from .cycle import (
     StageOrderError,
     VerificationRequiredError,
 )
+from .datasets import Dataset, DatasetError, integrity_report
 from .design import DesignError, ExperimentDesign, Prediction, competing_design
 from .discovery import (
     CANDIDATE_DISCOVERY,
@@ -100,6 +101,8 @@ from .literature import (
 )
 from .literature import search as search_literature
 from .models import Model, ModelError
+from .novelty import Assessment, NoveltyError
+from .novelty import assess as assess_novelty
 from .reproduce import (
     ReproducibilityError,
     ReproducibilityReport,
@@ -108,6 +111,7 @@ from .reproduce import (
 )
 from .simulation import pendulum_period, rk4
 from .sources import Source, SourceError, SourceSet, offline_library
+from .uncertainty import Estimate, UncertaintyError, autocorrelation, ols_slope, theil_sen_slope
 from .verification import (
     CrossMethodVerifier,
     IndependentVerifier,
@@ -143,4 +147,8 @@ __all__ = [
     "search_literature", "merge_sources",
     "ReproducibilityError", "ReproducibilityReport",
     "check_reproducibility", "environment_fingerprint",
+    # uncertainty, pinned data, novelty
+    "Estimate", "UncertaintyError", "ols_slope", "theil_sen_slope", "autocorrelation",
+    "Dataset", "DatasetError", "integrity_report",
+    "Assessment", "NoveltyError", "assess_novelty",
 ]
