@@ -57,6 +57,15 @@ from .cycle import (
     StageOrderError,
     VerificationRequiredError,
 )
+from .design import DesignError, ExperimentDesign, Prediction, competing_design
+from .discovery import (
+    CANDIDATE_DISCOVERY,
+    REPRODUCTION,
+    DiscoveryError,
+    DiscoveryPipeline,
+    DiscoveryReport,
+    run_discovery,
+)
 from .engine import (
     MEASURED,
     PUBLISHED,
@@ -82,7 +91,21 @@ from .hypothesis import (
     HypothesisError,
 )
 from .ledger import ResearchLedger
+from .literature import (
+    CitationError,
+    LiteratureError,
+    LiteratureResult,
+    Paper,
+    merge_sources,
+)
+from .literature import search as search_literature
 from .models import Model, ModelError
+from .reproduce import (
+    ReproducibilityError,
+    ReproducibilityReport,
+    check_reproducibility,
+    environment_fingerprint,
+)
 from .simulation import pendulum_period, rk4
 from .sources import Source, SourceError, SourceSet, offline_library
 from .verification import (
@@ -112,4 +135,12 @@ __all__ = [
     "SelfVerificationError",
     "fit_power_law", "two_point_exponent", "least_squares_line",
     "exponential_decay_constant", "pendulum_period", "rk4",
+    # discovery loop
+    "DesignError", "ExperimentDesign", "Prediction", "competing_design",
+    "DiscoveryError", "DiscoveryPipeline", "DiscoveryReport", "run_discovery",
+    "REPRODUCTION", "CANDIDATE_DISCOVERY",
+    "LiteratureError", "LiteratureResult", "Paper", "CitationError",
+    "search_literature", "merge_sources",
+    "ReproducibilityError", "ReproducibilityReport",
+    "check_reproducibility", "environment_fingerprint",
 ]
