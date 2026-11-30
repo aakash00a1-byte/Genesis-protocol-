@@ -11,11 +11,27 @@ The pieces:
                     controls, plus a Lean adapter that reports ``unavailable``
                     when Lean is not installed instead of claiming a result
 
-What this package is not: a discovery engine. It does not generate hypotheses,
-run experiments or call models. It decides whether the evidence on hand is
-enough to advance, and refuses when it is not. That refusal is the feature - a
-research pipeline that cannot say "not verified" cannot produce a discovery, only
-a claim.
+The engine on top of those gates:
+
+* ``sources``      - sources with origin, citation and content hash; two copies
+                     of one upstream count as one source
+* ``claims``       - facts (need a source), assumptions (need what would break
+                     them), hypotheses (need a test), unknowns (recorded)
+* ``models``       - a formalism, its assumptions and a prediction, hashed
+* ``fitting``      - closed-form fits, including a second, independent estimator
+* ``simulation``   - RK4 for the nonlinear pendulum
+* ``verification`` - a verifier that refuses to check its own producer
+* ``engine``       - drives the cycle; a failed check refutes permanently and
+                     writes no report
+* ``benchmarks``   - five published results reproduced offline and one negative
+                     control that must be refuted
+
+What this package still is not: a literature search (sources are a small offline
+library of published constants and tables) and not a discovery engine (it
+reproduces published results and tests stated hypotheses). No physical experiment
+is performed or implied. It does now generate falsifiable hypotheses from study
+templates, run numerical experiments and measure their results - and it still
+refuses to call anything verified without a check it did not perform itself.
 
 Stdlib only.
 """
@@ -30,6 +46,9 @@ from .benchmark import (
     classify,
     run_benchmark,
 )
+
+# Stage 4 engine (the part that actually produces and checks results)
+from .claims import ASSUMPTION, FACT, HYPOTHESIS, UNKNOWN, Claim, ClaimError, ClaimSet
 from .cycle import (
     STAGES,
     MissingEvidenceError,
@@ -37,6 +56,23 @@ from .cycle import (
     ResearchError,
     StageOrderError,
     VerificationRequiredError,
+)
+from .engine import (
+    MEASURED,
+    PUBLISHED,
+    SIMULATED,
+    UNDECLARED,
+    Provenance,
+    ResearchEngine,
+    ResearchResult,
+    Study,
+    StudyError,
+)
+from .fitting import (
+    exponential_decay_constant,
+    fit_power_law,
+    least_squares_line,
+    two_point_exponent,
 )
 from .hypothesis import (
     REFUTED,
@@ -46,12 +82,34 @@ from .hypothesis import (
     HypothesisError,
 )
 from .ledger import ResearchLedger
+from .models import Model, ModelError
+from .simulation import pendulum_period, rk4
+from .sources import Source, SourceError, SourceSet, offline_library
+from .verification import (
+    CrossMethodVerifier,
+    IndependentVerifier,
+    SelfVerificationError,
+    VerificationNotExecutedError,
+    VerificationResult,
+)
 
 __all__ = [
     "CONTRADICTION", "CONTINGENT", "PROBLEMS", "TAUTOLOGY",
     "LeanChecker", "Problem", "TruthTableChecker", "classify", "run_benchmark",
     "STAGES", "MissingEvidenceError", "ResearchCycle", "ResearchError",
+    "VerificationNotExecutedError", "VerificationResult",
     "StageOrderError", "VerificationRequiredError",
     "REFUTED", "SUPPORTED", "Hypothesis", "HypothesisBook", "HypothesisError",
     "ResearchLedger",
+    # engine
+    "ASSUMPTION", "FACT", "HYPOTHESIS", "UNKNOWN",
+    "Claim", "ClaimError", "ClaimSet",
+    "ResearchEngine", "ResearchResult", "Study", "StudyError",
+    "Provenance", "PUBLISHED", "MEASURED", "SIMULATED", "UNDECLARED",
+    "Model", "ModelError",
+    "Source", "SourceError", "SourceSet", "offline_library",
+    "IndependentVerifier", "CrossMethodVerifier", "VerificationResult",
+    "SelfVerificationError",
+    "fit_power_law", "two_point_exponent", "least_squares_line",
+    "exponential_decay_constant", "pendulum_period", "rk4",
 ]

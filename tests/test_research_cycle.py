@@ -12,6 +12,21 @@ from genesis_protocol.research import (
     VerificationRequiredError,
 )
 from genesis_protocol.research.hypothesis import HypothesisBook, HypothesisError
+from genesis_protocol.research.verification import (
+    IndependentVerifier,
+    SelfVerificationError,
+    VerificationResult,
+)
+
+
+def _truth_table_verification(*, produced_by="human", passed_value=True):
+    """A real verification: a separate actor recomputes the truth table."""
+    return IndependentVerifier("truth_table").verify(
+        expected=1.0, actual=1.0 if passed_value else 0.0, tolerance=1e-9,
+        produced_by=produced_by, method="exhaustive truth table",
+        evidence={"rows": 2},
+        recompute=lambda evidence: 1.0 if passed_value else 0.0)
+
 
 STAGE_EVIDENCE = {
     "question": {"question": "Is a|!a a tautology?", "why_it_matters": "core of classical logic"},
@@ -20,8 +35,7 @@ STAGE_EVIDENCE = {
     "model": {"formalism": "propositional logic", "prediction": "true for all assignments"},
     "experiment": {"design": "exhaustive enumeration", "procedure": "evaluate both values of a"},
     "measurement": {"observations": ["a=false -> true", "a=true -> true"], "units": "assignments"},
-    "verification": {"checker": "truth_table", "passed": True, "independent": True,
-                     "produced_by": "human"},
+    "verification": {"verification": _truth_table_verification()},
     "report": {"path": "reports/excluded-middle.md", "summary": "a|!a holds for both values"},
 }
 
@@ -62,17 +76,25 @@ def test_verification_must_pass_and_be_independent(ledger):
     cycle = ResearchCycle("c1", ledger)
     _advance_through(cycle, "verification")
     with pytest.raises(VerificationRequiredError):
-        cycle.advance("verification", checker="truth_table", passed=False, independent=True)
+        cycle.advance("verification", verification=_truth_table_verification(passed_value=False))
     with pytest.raises(VerificationRequiredError):
-        cycle.advance("verification", checker="truth_table", passed=True, independent=False)
+        cycle.advance("verification", verification=IndependentVerifier("truth_table").verify(
+            expected=1.0, actual=1.0, tolerance=1e-9, produced_by="human",
+            method="exhaustive truth table"))   # no recomputation
 
 
 def test_a_producer_cannot_verify_itself(ledger):
     cycle = ResearchCycle("c1", ledger)
     _advance_through(cycle, "verification")
+    with pytest.raises(SelfVerificationError):
+        _truth_table_verification(produced_by="truth_table")
+    # A result that slipped past the verifier is refused by the cycle as well.
+    self_verified = VerificationResult(
+        checker="truth_table", produced_by="truth_table", method="m",
+        expected=1.0, actual=1.0, tolerance=1e-9, recomputed=1.0,
+        recomputation=lambda evidence: 1.0)
     with pytest.raises(VerificationRequiredError):
-        cycle.advance("verification", checker="truth_table", passed=True,
-                      independent=True, produced_by="truth_table")
+        cycle.advance("verification", verification=self_verified)
 
 
 def test_report_requires_a_verified_result(ledger):
@@ -96,7 +118,7 @@ def test_a_failing_check_is_not_accepted_as_verification(ledger):
     cycle = ResearchCycle("c1", ledger)
     _advance_through(cycle, "verification")
     with pytest.raises(VerificationRequiredError):
-        cycle.advance("verification", checker="truth_table", passed=False, independent=True)
+        cycle.advance("verification", verification=_truth_table_verification(passed_value=False))
     assert cycle.stage == "verification"      # it did not move on
 
 
@@ -145,7 +167,9 @@ def test_support_requires_an_independent_passing_check():
         book.support("h1", {"passed": True, "independent": False})
     with pytest.raises(HypothesisError):
         book.support("h1", {"passed": False, "independent": True})
-    book.support("h1", {"passed": True, "independent": True, "checker": "truth_table"})
+    with pytest.raises(HypothesisError):
+        book.support("h1", _truth_table_verification(passed_value=False))
+    book.support("h1", _truth_table_verification())
     assert book.get("h1").status == "supported"
 
 

@@ -89,19 +89,35 @@ class HypothesisBook:
         item.status = TESTING
         return item
 
-    def support(self, hypothesis_id: str, verification: dict) -> Hypothesis:
-        """Mark supported - only with an independent verification result."""
+    def support(self, hypothesis_id: str, verification) -> Hypothesis:
+        """Mark supported - only with a typed, re-executable verification result.
+
+        A dict of booleans is refused: support requires the object the verifier
+        produced, with a recomputation that runs again here.
+        """
+        from .verification import VerificationNotExecutedError, VerificationResult
+
         item = self._get(hypothesis_id)
         if item.status in _TERMINAL:
             raise HypothesisError(f"'{hypothesis_id}' is {item.status}")
-        if not verification or verification.get("independent") is not True:
+        if not isinstance(verification, VerificationResult):
             raise HypothesisError(
-                "support requires an independent verification (independent=True)"
-            )
-        if verification.get("passed") is not True:
+                "support requires a VerificationResult, not "
+                f"{type(verification).__name__}: a status field is not evidence")
+        if not verification.passed:
             raise HypothesisError("support requires a verification that passed")
+        if not verification.independent:
+            raise HypothesisError(
+                "support requires an independent verification: a different actor, "
+                "a different method and a real recomputation")
+        try:
+            verification.rerun()
+        except VerificationNotExecutedError as exc:
+            raise HypothesisError(
+                f"support requires a recomputation that re-executes: {exc}") from exc
         item.status = SUPPORTED
-        item.evidence.append({"kind": "support", "at": _now(), "verification": dict(verification)})
+        item.evidence.append({"kind": "support", "at": _now(),
+                              "verification": verification.to_dict()})
         return item
 
     def refute(self, hypothesis_id: str, reason: str, verification: dict | None = None) -> Hypothesis:
