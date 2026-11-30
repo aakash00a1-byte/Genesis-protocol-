@@ -24,9 +24,12 @@ not evidence of success: a check that could not be read is reported as
 from __future__ import annotations
 
 import argparse
+import codecs
+import http.client
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -113,6 +116,96 @@ def fetch(url: str, *, token: str = "", headers: dict | None = None, timeout: in
         return exc.code, exc.read().decode("utf-8", "replace")
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         return 0, f"{exc.__class__.__name__}: {exc}"
+
+
+#: Bytes of a log stream we are willing to consume before calling the read
+#: bounded-and-truncated. The Hugging Face ``/logs/run`` endpoint is a live
+#: ``text/event-stream`` that never sends EOF while the Space runs, so an
+#: unbounded ``read()`` blocks until the socket timeout and proves nothing.
+SSE_MAX_BYTES = 256 * 1024
+SSE_MAX_SECONDS = 20.0
+SSE_READ_TIMEOUT = 8.0
+
+#: A terminal SSE marker means the producer declared the stream finished, so a
+#: read that stops here is complete (eligible for PASS) rather than truncated.
+_TERMINAL_EVENT = re.compile(
+    r"^(?:event:\s*(?:close|end|done|complete|completed|finished)|data:\s*\[DONE\])\s*$",
+    re.MULTILINE,
+)
+
+
+@dataclass
+class SseRead:
+    """Outcome of a bounded Server-Sent Events read.
+
+    ``complete`` is True only when the producer ended the stream (EOF or a
+    terminal event). A byte-cap, time-budget or transport failure leaves it
+    False: the prefix may be useful evidence but is not proof of health.
+    """
+
+    status: int
+    body: str
+    bytes_read: int
+    complete: bool
+    reason: str
+
+
+def read_sse_stream(
+    url: str,
+    *,
+    token: str = "",
+    headers: dict | None = None,
+    max_bytes: int = SSE_MAX_BYTES,
+    max_seconds: float = SSE_MAX_SECONDS,
+    read_timeout: float = SSE_READ_TIMEOUT,
+) -> SseRead:
+    """Consume an SSE stream with a hard byte cap, time budget and per-read timeout.
+
+    Never raises. Stops on a terminal event, EOF, the byte cap, the time budget,
+    or a transport error, whichever comes first, so the caller is never blocked
+    on a stream that does not end on its own.
+    """
+    request = urllib.request.Request(url, headers=dict(headers or {}))
+    if token:
+        request.add_header("Authorization", f"Bearer {token}")
+    buffer: list[str] = []
+    total = 0
+    carry = ""
+    status = 0
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
+    start = time.monotonic()
+    try:
+        with urllib.request.urlopen(request, timeout=read_timeout) as response:  # noqa: S310
+            status = getattr(response, "status", 200)
+            # read1() returns as soon as any bytes are available; read(n) would
+            # block until n bytes, which a slow live stream never delivers.
+            reader = getattr(response, "read1", None) or response.read
+            while True:
+                if total >= max_bytes:
+                    return SseRead(status, "".join(buffer), total, False, "byte cap reached")
+                if time.monotonic() - start >= max_seconds:
+                    return SseRead(status, "".join(buffer), total, False, "time budget reached")
+                chunk = reader(min(8192, max_bytes - total))
+                if not chunk:
+                    tail = decoder.decode(b"", final=True)
+                    if tail:
+                        buffer.append(tail)
+                    return SseRead(status, "".join(buffer), total, True, "end of stream")
+                piece = decoder.decode(chunk)
+                buffer.append(piece)
+                total += len(chunk)
+                # carry is only for terminal-event detection across a chunk
+                # boundary; it must never be re-appended to the body.
+                scan = carry + piece
+                if _TERMINAL_EVENT.search(scan):
+                    return SseRead(status, "".join(buffer), total, True, "terminal event")
+                newline = scan.rfind("\n")
+                carry = scan[newline + 1:] if newline >= 0 else scan
+    except urllib.error.HTTPError as exc:
+        return SseRead(exc.code, "".join(buffer), total, False, f"HTTP {exc.code}")
+    except (urllib.error.URLError, TimeoutError, OSError,
+            http.client.HTTPException) as exc:
+        return SseRead(status, "".join(buffer), total, False, exc.__class__.__name__)
 
 
 def leaks(text: str) -> list[str]:
@@ -382,22 +475,41 @@ def check_forged_bearer() -> list[Check]:
 def check_logs(hf_token: str) -> list[Check]:
     if not hf_token:
         return [Check("space.logs", UNVERIFIED, "no Hugging Face token; logs not read")]
-    status, body = fetch(f"{HF_API}/spaces/{SPACE_ID}/logs/run", token=hf_token)
-    if status != 200:
-        return [Check("space.logs", UNVERIFIED, f"log endpoint HTTP {status}")]
-    tracebacks = body.count("Traceback (most recent call last)")
-    errors = len(re.findall(r"\bERROR\b", body))
-    found = leaks(body)
-    detail = (f"{len(body.splitlines())} log line(s), {tracebacks} traceback(s), "
-              f"{errors} ERROR line(s)")
+    read = read_sse_stream(f"{HF_API}/spaces/{SPACE_ID}/logs/run", token=hf_token)
+    if read.status != 200:
+        return [Check("space.logs", UNVERIFIED,
+                      f"log endpoint HTTP {read.status} ({read.reason})")]
+    tracebacks = read.body.count("Traceback (most recent call last)")
+    errors = len(re.findall(r"\bERROR\b", read.body))
+    found = leaks(read.body)
+    lines = read.body.splitlines()
+    detail = (f"{len(lines)} log line(s) in {read.bytes_read} byte(s), "
+              f"{tracebacks} traceback(s), {errors} ERROR line(s)")
     if found:
         detail += f", {len(found)} secret-shaped pattern(s)"
+    if found or tracebacks:
+        status = FAIL
+        detail += " - real failure signals found in the read prefix"
+    elif not read.complete:
+        status = UNVERIFIED
+        detail += (f" - read truncated ({read.reason}); no failure signals in the "
+                   "prefix, which is not proof of health")
+    elif read.bytes_read == 0:
+        status = UNVERIFIED
+        detail += " - stream ended with no data; nothing to certify"
+    elif errors:
+        status = UNVERIFIED
+        detail += " - ERROR line(s) present in a complete read; not certified healthy"
+    else:
+        status = PASS
     return [Check(
         "space.logs",
-        FAIL if (found or tracebacks) else PASS,
+        status,
         detail,
         {"tracebacks": tracebacks, "errors": errors, "secret_patterns": len(found),
-         "tail": [redact(line) for line in body.splitlines()[-5:]]},
+         "bytes_read": read.bytes_read, "complete": read.complete,
+         "reason": read.reason,
+         "tail": [redact(line) for line in lines[-5:]]},
     )]
 
 
