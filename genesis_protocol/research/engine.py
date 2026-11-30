@@ -29,6 +29,7 @@ import platform
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 from .claims import ASSUMPTION, FACT, HYPOTHESIS, UNKNOWN, ClaimSet
@@ -154,6 +155,10 @@ class ResearchResult:
     #: "the evidence supports a claim", never "the agent may publish it".
     publication_requires_owner: bool = True
     detail: str = ""
+    #: Where and when it ran. Deliberately excluded from ``report_hash``: the
+    #: machine is context, not content, so two runs of one study on two hosts
+    #: must hash the same.
+    report_meta: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
@@ -163,7 +168,7 @@ class ResearchResult:
             "report_hash": self.report_hash, "claims": dict(self.claims),
             "sources": dict(self.sources), "claim_allowed": self.claim_allowed,
             "publication_requires_owner": self.publication_requires_owner,
-            "detail": self.detail,
+            "detail": self.detail, "report_meta": dict(self.report_meta),
         }
 
 
@@ -193,16 +198,23 @@ class ResearchEngine:
                       claims: ClaimSet, measurement: dict, verification: VerificationResult,
                       hypothesis_id: str) -> tuple[str, str]:
         self.report_dir.mkdir(parents=True, exist_ok=True)
-        body = self._render_report(study, sources, claims, measurement,
-                                   verification, hypothesis_id)
-        digest = hashlib.sha256(body.encode()).hexdigest()
+        body, hashed = self._render_report(study, sources, claims, measurement,
+                                           verification, hypothesis_id)
+        digest = hashlib.sha256(hashed.encode()).hexdigest()
         path = self.report_dir / f"{study.id}.md"
         path.write_text(body, encoding="utf-8")
         return str(path), digest
 
     def _render_report(self, study: Study, sources: SourceSet, claims: ClaimSet,
                        measurement: dict, verification: VerificationResult,
-                       hypothesis_id: str) -> str:
+                       hypothesis_id: str) -> tuple[str, str]:
+        """Return ``(full_report, hashed_content)``.
+
+        The hash covers the scientific content only. The environment and the
+        generation time are recorded in the report but excluded from the hash,
+        so a rerun on another host still reproduces the same content hash
+        instead of silently changing it because a kernel version moved.
+        """
         lines = [
             f"# {study.question}",
             "",
@@ -262,9 +274,18 @@ class ResearchEngine:
             "```",
             f"python3 -m genesis_protocol.research.benchmarks --study {study.id}",
             "```",
-            f"- environment: {json.dumps(_fingerprint(), sort_keys=True)}",
         ]
-        return "\n".join(lines) + "\n"
+        hashed = "\n".join(lines) + "\n"
+        meta = [
+            "",
+            "## Provenance",
+            "",
+            f"- generated_at: {datetime.now(UTC).isoformat()}",
+            f"- environment: {json.dumps(_fingerprint(), sort_keys=True)}",
+            f"- content sha256: `{hashlib.sha256(hashed.encode()).hexdigest()}` "
+            "(covers the science above; excludes this section)",
+        ]
+        return hashed + "\n".join(meta) + "\n", hashed
 
     # -- the loop ----------------------------------------------------------
     def run(self, study: Study, library: dict, *, verifier_name: str = "independent-verifier") -> ResearchResult:
@@ -399,4 +420,6 @@ class ResearchEngine:
             report_hash=digest, claims=claims.to_dict(),
             sources=sources.to_dict(), claim_allowed=claim_allowed,
             publication_requires_owner=True, detail=detail,
+            report_meta={"environment": _fingerprint(),
+                         "generated_at": datetime.now(UTC).isoformat()},
         )
