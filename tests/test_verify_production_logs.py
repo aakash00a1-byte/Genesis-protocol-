@@ -178,6 +178,32 @@ def test_read1_timeout_keeps_the_partial_prefix(monkeypatch):
     assert "first" in read.body
 
 
+def test_chunk_boundary_does_not_duplicate_bytes(monkeypatch):
+    _serve(monkeypatch, StreamingResponse([b"abc\ndef", b"ghi\n"]))
+
+    read = vp.read_sse_stream("https://example.invalid/logs")
+
+    assert read.body == "abc\ndefghi\n"
+
+
+def test_multibyte_character_split_across_chunks_is_reconstructed(monkeypatch):
+    _serve(monkeypatch, StreamingResponse([b"a\xc3", b"\xa9b\n"]))
+
+    read = vp.read_sse_stream("https://example.invalid/logs")
+
+    assert "a\u00e9b" in read.body
+    assert "\ufffd" not in read.body
+
+
+def test_a_secret_split_across_chunks_is_still_detected(monkeypatch):
+    _serve(monkeypatch, FakeResponse([b"key hf_", b"B" * 24 + b"\n"]))
+
+    checks = vp.check_logs("token")
+
+    assert checks[0].status == vp.FAIL
+    assert "hf_" + "B" * 24 not in checks[0].detail
+
+
 # ------------------------------------------------------------- check_logs
 
 
@@ -199,6 +225,26 @@ def test_a_complete_clean_read_passes(monkeypatch):
     checks = vp.check_logs("token")
 
     assert checks[0].status == vp.PASS
+
+
+def test_a_complete_but_empty_stream_is_unverified(monkeypatch):
+    _serve(monkeypatch, FakeResponse([]))
+
+    checks = vp.check_logs("token")
+
+    assert checks[0].status == vp.UNVERIFIED
+    assert checks[0].status != vp.PASS
+    assert "no data" in checks[0].detail
+
+
+def test_error_lines_prevent_pass(monkeypatch):
+    _serve(monkeypatch, FakeResponse([b"2026-11-30 ERROR something failed\n"]))
+
+    checks = vp.check_logs("token")
+
+    assert checks[0].status == vp.UNVERIFIED
+    assert checks[0].status != vp.PASS
+    assert "ERROR" in checks[0].detail
 
 
 def test_unverified_and_pass_are_distinct_for_the_same_content(monkeypatch):

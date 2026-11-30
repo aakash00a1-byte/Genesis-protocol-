@@ -24,6 +24,7 @@ not evidence of success: a check that could not be read is reported as
 from __future__ import annotations
 
 import argparse
+import codecs
 import http.client
 import json
 import os
@@ -171,6 +172,7 @@ def read_sse_stream(
     total = 0
     carry = ""
     status = 0
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
     start = time.monotonic()
     try:
         with urllib.request.urlopen(request, timeout=read_timeout) as response:  # noqa: S310
@@ -185,14 +187,20 @@ def read_sse_stream(
                     return SseRead(status, "".join(buffer), total, False, "time budget reached")
                 chunk = reader(min(8192, max_bytes - total))
                 if not chunk:
+                    tail = decoder.decode(b"", final=True)
+                    if tail:
+                        buffer.append(tail)
                     return SseRead(status, "".join(buffer), total, True, "end of stream")
-                text = carry + chunk.decode("utf-8", "replace")
-                buffer.append(text)
+                piece = decoder.decode(chunk)
+                buffer.append(piece)
                 total += len(chunk)
-                if _TERMINAL_EVENT.search(text):
+                # carry is only for terminal-event detection across a chunk
+                # boundary; it must never be re-appended to the body.
+                scan = carry + piece
+                if _TERMINAL_EVENT.search(scan):
                     return SseRead(status, "".join(buffer), total, True, "terminal event")
-                newline = text.rfind("\n")
-                carry = text[newline + 1:] if newline >= 0 else text
+                newline = scan.rfind("\n")
+                carry = scan[newline + 1:] if newline >= 0 else scan
     except urllib.error.HTTPError as exc:
         return SseRead(exc.code, "".join(buffer), total, False, f"HTTP {exc.code}")
     except (urllib.error.URLError, TimeoutError, OSError,
@@ -482,12 +490,18 @@ def check_logs(hf_token: str) -> list[Check]:
     if found or tracebacks:
         status = FAIL
         detail += " - real failure signals found in the read prefix"
-    elif read.complete:
-        status = PASS
-    else:
+    elif not read.complete:
         status = UNVERIFIED
         detail += (f" - read truncated ({read.reason}); no failure signals in the "
                    "prefix, which is not proof of health")
+    elif read.bytes_read == 0:
+        status = UNVERIFIED
+        detail += " - stream ended with no data; nothing to certify"
+    elif errors:
+        status = UNVERIFIED
+        detail += " - ERROR line(s) present in a complete read; not certified healthy"
+    else:
+        status = PASS
     return [Check(
         "space.logs",
         status,

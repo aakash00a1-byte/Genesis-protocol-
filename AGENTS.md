@@ -2298,7 +2298,9 @@ timeout and raised, and `fetch()` turned it into `HTTP 0`. It now uses
 `read_sse_stream()` - a bounded read (byte cap, wall-clock budget, per-read
 timeout) that stops on a terminal event, EOF, a cap or a transport error. A
 **truncated** read with no failure signals is `unverified`, never `pass`; a
-traceback or secret found in the prefix is `fail` regardless of truncation.
+traceback or secret found in the prefix is `fail` regardless of truncation; an
+empty complete read, or a complete read containing `ERROR` lines, is also
+`unverified` - only a complete, non-empty, signal-free read is `pass`.
 
 ### Gotchas from this release
 - **Do not run `ruff check --fix` on `web/app.py`.** It has ~225 pre-existing
