@@ -27,6 +27,18 @@ STRANGER_ID = 999999
 _SECRET = "test-webhook-secret"
 
 
+@pytest.fixture(autouse=True)
+def _isolate_admin_env(monkeypatch):
+    """Decide the admin set inside the test, not from the ambient environment.
+
+    The self-improve runner exports ``TELEGRAM_ADMIN_ID`` for the relay, and the
+    app reads it as an alias of ``TELEGRAM_ADMIN_IDS``. Without clearing both, a
+    test that means "no admin configured" sees the runner's owner id and fails.
+    """
+    monkeypatch.delenv("TELEGRAM_ADMIN_IDS", raising=False)
+    monkeypatch.delenv("TELEGRAM_ADMIN_ID", raising=False)
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     import web.app as appmod
