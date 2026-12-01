@@ -1387,21 +1387,28 @@ gates **proactive** sends to an active-hours window.
 `health_check.py` is deliberately NOT gated: it messages only on failure, so
 suppressing it would hide outages.
 
-## Build artifacts are untracked (2026-11-12)
+## No Expo, no mobile app (2026-12-01)
 
-`genesis-protocol.apk` (66 MB), `mobile-app/node_modules/` (25k files) and
-`mobile-app/.expo/` were tracked despite being in `.gitignore` - ignore rules do
-not apply to already-tracked files. They are now untracked (files remain on
-disk; restore with `npm ci` / rebuild). Tracked files: 26,420 -> 947. History
-still contains the old blobs; a `git filter-repo` rewrite would be needed to
-shrink the pack, and that requires a force-push.
+The Expo Android app was removed at the owner's request: `mobile-app/`,
+`mobile-build.yml`, `mobile-apk.yml`, `MOBILE_APP_GUIDE.md` and the matching
+`.gitignore` lines are gone. Do not reintroduce Expo, EAS, `app.json` or
+`EXPO_TOKEN` anywhere. There is no APK build in CI any more, and
+`genesis-protocol.apk` is not in the repo.
 
-`mobile-build.yml` `build-android` failed on every run since June 2026: Node was
-pinned at 18 but `eas-cli` needs 22+, and even at 22 it cannot authenticate
-without the `EXPO_TOKEN` repo secret. That is now **manual**: `mobile-build.yml`
-is static checks only, and the EAS build lives in `mobile-apk.yml`
-(`workflow_dispatch`). Do not put it back on the push/PR path until `EXPO_TOKEN`
-is set - a check that always fails just teaches people to ignore red.
+A future Android client is planned with Google's tooling instead (Stitch for
+design, AI Studio for Gemini prompts, Firebase only for FCM/Crashlytics) - see
+`docs/archive/mobile-app-removed-2026-12-01.md` for what was removed and the
+one-line restore.
+
+The **backend** mobile API is deliberately kept: `_issue_mobile_token` /
+`_verify_mobile_token` (HMAC-signed, 30-day expiry) and the
+`Bearer genesis_mobile_<id>_<issued_at>_<sig>` path on `/api/chat`, pinned by
+`tests/test_mobile_token_auth.py`. Any native client uses it; do not delete it
+because the Expo app is gone.
+
+Historical note: `genesis-protocol.apk` (66 MB) and `mobile-app/node_modules/`
+were once tracked despite `.gitignore` (ignore rules do not apply to tracked
+files). They were untracked in 2026-11-12; old blobs remain in history.
 
 ## Live capability test findings (2026-11-13)
 
