@@ -1396,9 +1396,12 @@ disk; restore with `npm ci` / rebuild). Tracked files: 26,420 -> 947. History
 still contains the old blobs; a `git filter-repo` rewrite would be needed to
 shrink the pack, and that requires a force-push.
 
-`mobile-build.yml` `build-android` has failed on every run since June 2026:
-Node was pinned at 18 but `eas-cli` needs 22+. Bumped to 22; the job now reaches
-the EAS step and fails only because the `EXPO_TOKEN` repo secret is unset.
+`mobile-build.yml` `build-android` failed on every run since June 2026: Node was
+pinned at 18 but `eas-cli` needs 22+, and even at 22 it cannot authenticate
+without the `EXPO_TOKEN` repo secret. That is now **manual**: `mobile-build.yml`
+is static checks only, and the EAS build lives in `mobile-apk.yml`
+(`workflow_dispatch`). Do not put it back on the push/PR path until `EXPO_TOKEN`
+is set - a check that always fails just teaches people to ignore red.
 
 ## Live capability test findings (2026-11-13)
 
