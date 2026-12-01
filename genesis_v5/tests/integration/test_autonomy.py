@@ -189,6 +189,43 @@ def test_step_timeout_stops_a_hung_iteration(tmp_path) -> None:
     assert any("timeout" in e.lower() for e in result.errors)
 
 
+def test_wall_clock_ceiling_stops_a_long_run(tmp_path) -> None:
+    now = {"t": 0.0}
+
+    def clock() -> float:
+        return now["t"]
+
+    def slow_failure():
+        now["t"] += 6.0
+        return _fail("still working")
+
+    kernel = _ScriptedKernel([slow_failure])
+    loop = AutonomousLoop(
+        kernel,
+        _enabled(
+            tmp_path,
+            max_iterations=20,
+            max_retries_per_step=5,
+            max_wall_clock_seconds=10.0,
+        ),
+        now=clock,
+        sleep=lambda _seconds: None,
+    )
+
+    result = loop.run("a task that outlives its ceiling")
+
+    # Two 6s iterations fit under 10s; the third check trips the ceiling.
+    assert result.status is RunStatus.TIMED_OUT
+    assert result.ok is False
+    assert result.iterations == 2
+    assert kernel.calls == 2
+    assert any("wall-clock" in e for e in result.errors)
+    # The run is parked as interrupted, so it is not reported as finished work.
+    state = loop.store.load(result.run_id)
+    assert state is not None
+    assert state.status is TaskStatus.INTERRUPTED
+
+
 # ----------------------------------------------------------------------
 # Recovery / resume
 # ----------------------------------------------------------------------
