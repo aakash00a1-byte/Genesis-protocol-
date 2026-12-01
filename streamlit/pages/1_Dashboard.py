@@ -6,7 +6,7 @@ import requests
 import psutil
 
 # Configuration
-API_BASE = "https://genesis-protocol-00a1.up.railway.app"
+API_BASE = "https://genesisno-genesis-automaton.hf.space"
 
 
 @st.cache_data(ttl=10)

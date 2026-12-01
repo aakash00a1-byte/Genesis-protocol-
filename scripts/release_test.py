@@ -5,7 +5,7 @@ Genesis Protocol v1.0 - Release Test Script
 Tests all critical endpoints for release verification.
 
 Usage:
-    python scripts/release_test.py [--url https://genesis-protocol-00a1.up.railway.app]
+    python scripts/release_test.py [--url https://genesisno-genesis-automaton.hf.space]
 """
 
 import os
@@ -137,7 +137,7 @@ def run_tests(url: str) -> bool:
 
 def main():
     parser = argparse.ArgumentParser(description="Genesis Protocol Release Test")
-    parser.add_argument("--url", default="https://genesis-protocol-00a1.up.railway.app",
+    parser.add_argument("--url", default="https://genesisno-genesis-automaton.hf.space",
                        help="Base URL of the deployment")
     args = parser.parse_args()
     

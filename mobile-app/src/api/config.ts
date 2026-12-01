@@ -1,7 +1,7 @@
 // Genesis Protocol API Configuration
-// Railway Backend URL - Update this to your deployed Railway URL
+// Production backend is the Hugging Face Space; it is the only live host.
 export const API_CONFIG = {
-  BASE_URL: 'https://genesis-protocol-00a1.up.railway.app',
+  BASE_URL: 'https://genesisno-genesis-automaton.hf.space',
   API_VERSION: '',  // Backend uses /api/ prefix directly
   TIMEOUT: 30000,
   RETRY_ATTEMPTS: 3,

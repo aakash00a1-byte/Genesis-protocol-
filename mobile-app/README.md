@@ -110,7 +110,7 @@ Update the backend URL in `src/api/config.ts`:
 
 ```typescript
 export const API_CONFIG = {
-  BASE_URL: 'https://your-railway-url.up.railway.app',
+  BASE_URL: 'https://genesisno-genesis-automaton.hf.space',
   // ...
 };
 ```
@@ -120,7 +120,7 @@ export const API_CONFIG = {
 Create a `.env` file:
 
 ```
-API_URL=https://genesis-protocol-00a1.up.railway.app
+API_URL=https://genesisno-genesis-automaton.hf.space
 ```
 
 ## 🔒 Security Features

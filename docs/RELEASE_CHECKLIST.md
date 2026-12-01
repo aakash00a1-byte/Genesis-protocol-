@@ -63,16 +63,16 @@ git push origin main
 ### 4. Post-Deployment Verification
 ```bash
 # Health check
-curl https://genesis-protocol-00a1.up.railway.app/api/health
+curl https://genesisno-genesis-automaton.hf.space/api/health
 
 # Version check
-curl https://genesis-protocol-00a1.up.railway.app/api/version
+curl https://genesisno-genesis-automaton.hf.space/api/version
 
 # Diagnostics
-curl https://genesis-protocol-00a1.up.railway.app/api/diagnostics
+curl https://genesisno-genesis-automaton.hf.space/api/diagnostics
 
 # Chat test (login first)
-# Visit: https://genesis-protocol-00a1.up.railway.app/
+# Visit: https://genesisno-genesis-automaton.hf.space/
 ```
 
 ---
@@ -99,7 +99,7 @@ curl https://genesis-protocol-00a1.up.railway.app/api/diagnostics
 # - error_count
 # - avg_latency_ms
 # - uptime_seconds
-curl -s https://genesis-protocol-00a1.up.railway.app/api/status | python3 -m json.tool
+curl -s https://genesisno-genesis-automaton.hf.space/api/status | python3 -m json.tool
 ```
 
 ---
@@ -141,16 +141,16 @@ git push origin main
 ### Smoke Tests
 ```bash
 # 1. Health
-curl -f https://genesis-protocol-00a1.up.railway.app/api/health && echo "OK"
+curl -f https://genesisno-genesis-automaton.hf.space/api/health && echo "OK"
 
 # 2. Version
-curl -s https://genesis-protocol-00a1.up.railway.app/api/version
+curl -s https://genesisno-genesis-automaton.hf.space/api/version
 
 # 3. Diagnostics
-curl -s https://genesis-protocol-00a1.up.railway.app/api/diagnostics | jq '.providers.available'
+curl -s https://genesisno-genesis-automaton.hf.space/api/diagnostics | jq '.providers.available'
 
 # 4. End-to-end chat
-# Open browser: https://genesis-protocol-00a1.up.railway.app/
+# Open browser: https://genesisno-genesis-automaton.hf.space/
 # Login and send a message
 ```
 
@@ -188,10 +188,10 @@ railway logs --service genesis-protocol
 
 | Action | Command |
 |--------|---------|
-| Health | `curl https://genesis-protocol-00a1.up.railway.app/api/health` |
-| Version | `curl https://genesis-protocol-00a1.up.railway.app/api/version` |
-| Status | `curl https://genesis-protocol-00a1.up.railway.app/api/status` |
-| Diagnostics | `curl https://genesis-protocol-00a1.up.railway.app/api/diagnostics` |
+| Health | `curl https://genesisno-genesis-automaton.hf.space/api/health` |
+| Version | `curl https://genesisno-genesis-automaton.hf.space/api/version` |
+| Status | `curl https://genesisno-genesis-automaton.hf.space/api/status` |
+| Diagnostics | `curl https://genesisno-genesis-automaton.hf.space/api/diagnostics` |
 | Logs | `railway logs` |
 
 ---

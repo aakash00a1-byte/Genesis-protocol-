@@ -32,7 +32,9 @@ it; `GLUTEN` is the current form. The lineage is canonical, not cosmetic:
 
 ## Repository
 - **GitHub**: https://github.com/aakash00a1-byte/Genesis-protocol-
-- **Railway**: https://genesis-protocol-00a1.up.railway.app
+- **Hosting (production)**: https://genesisno-genesis-automaton.hf.space (HF Space)
+- **Railway**: retired - the service answers `404 Application not found`; do not
+  point clients, scripts or docs at it. HF is the only live host.
 
 ## Capabilities
 Genesis has access to these skills/tools:

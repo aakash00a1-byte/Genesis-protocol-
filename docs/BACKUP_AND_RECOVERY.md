@@ -147,7 +147,7 @@ Store backup files in a private repository or use GitHub Actions artifacts.
 Check backup success via `/api/diagnostics` endpoint:
 
 ```bash
-curl https://genesis-protocol-00a1.up.railway.app/api/diagnostics
+curl https://genesisno-genesis-automaton.hf.space/api/diagnostics
 ```
 
 Look for:
