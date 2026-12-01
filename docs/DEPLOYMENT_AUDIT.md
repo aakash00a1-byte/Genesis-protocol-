@@ -180,16 +180,16 @@ second server; add routes to `web/app.py` above the `__main__` guard.
 
 ```bash
 # Check server is running
-curl https://genesis-protocol-00a1.up.railway.app/api/health
+curl https://genesisno-genesis-automaton.hf.space/api/health
 
 # Check version
-curl https://genesis-protocol-00a1.up.railway.app/api/version
+curl https://genesisno-genesis-automaton.hf.space/api/version
 
 # Check diagnostics
-curl https://genesis-protocol-00a1.up.railway.app/api/diagnostics
+curl https://genesisno-genesis-automaton.hf.space/api/diagnostics
 
 # Check debug
-curl https://genesis-protocol-00a1.up.railway.app/api/debug
+curl https://genesisno-genesis-automaton.hf.space/api/debug
 ```
 
 ---

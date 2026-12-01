@@ -170,7 +170,9 @@ def test_preflight_reports_a_duplicate_instead_of_allowing_it():
     the_post = post()
     ledger.record(the_post, post_id="1789", now=NOW)
 
-    report = preflight(service, the_post)
+    # `now` must be injected: the duplicate window is 24h from the wall clock, so
+    # comparing a fixed record against the real clock turns this into a time bomb.
+    report = preflight(service, the_post, now=NOW)
 
     assert not by_name(report, "duplicate").ok
     assert not report.ok

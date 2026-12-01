@@ -205,13 +205,13 @@ eas build --platform android --profile production
 
 ## 🔗 Useful Links
 
-- **Railway Backend**: https://genesis-protocol-00a1.up.railway.app
+- **Railway Backend**: https://genesisno-genesis-automaton.hf.space
 - **GitHub Repo**: https://github.com/aakash00a1-byte/Genesis-protocol-
 - **Expo Dashboard**: https://expo.dev/
 
 ## 📝 Notes
 
-- Mobile app connects to Railway backend at `https://genesis-protocol-00a1.up.railway.app/api/v1/`
+- Mobile app connects to Railway backend at `https://genesisno-genesis-automaton.hf.space/api/v1/`
 - Update `src/api/config.ts` if backend URL changes
 - Expo Notifications require FCM (Android) / APNs (iOS) setup for production
 

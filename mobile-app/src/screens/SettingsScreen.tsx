@@ -198,8 +198,8 @@ const SettingsScreen = () => {
         <SettingItem
           icon="🌐"
           title="Backend URL"
-          subtitle="https://genesis-protocol-00a1.up.railway.app"
-          onPress={() => Alert.alert('Backend URL', 'Railway backend URL configuration')}
+          subtitle="https://genesisno-genesis-automaton.hf.space"
+          onPress={() => Alert.alert('Backend URL', 'Hugging Face Space backend URL configuration')}
         />
         <SettingItem
           icon="🔄"

@@ -23,20 +23,20 @@ For most common failures.
 
 ```bash
 # 1. Check Railway status
-curl https://genesis-protocol-00a1.up.railway.app/api/health
+curl https://genesisno-genesis-automaton.hf.space/api/health
 
 # 2. If 404 or timeout - Redeploy from Railway Dashboard
 # Railway Dashboard → Service → Deployments → Click "Redeploy"
 
 # 3. Wait 2 minutes, then verify
-curl https://genesis-protocol-00a1.up.railway.app/api/version
+curl https://genesisno-genesis-automaton.hf.space/api/version
 ```
 
 ### Case 2: AI Returns "None" or Errors
 
 ```bash
 # 1. Check provider status
-curl https://genesis-protocol-00a1.up.railway.app/api/debug
+curl https://genesisno-genesis-automaton.hf.space/api/debug
 
 # 2. Verify GROQ_API_KEY is set
 # Railway Dashboard → Variables → Check GROQ_API_KEY
@@ -54,7 +54,7 @@ curl -X POST "https://api.groq.com/openai/v1/chat/completions" \
 
 ```bash
 # 1. Check diagnostics
-curl https://genesis-protocol-00a1.up.railway.app/api/diagnostics
+curl https://genesisno-genesis-automaton.hf.space/api/diagnostics
 
 # 2. View Railway logs
 railway logs --service genesis-protocol --tail 100
@@ -73,14 +73,14 @@ Complete recovery after major incident.
 
 ```bash
 # Check all endpoints
-curl https://genesis-protocol-00a1.up.railway.app/api/health
-curl https://genesis-protocol-00a1.up.railway.app/api/version
-curl https://genesis-protocol-00a1.up.railway.app/api/diagnostics
+curl https://genesisno-genesis-automaton.hf.space/api/health
+curl https://genesisno-genesis-automaton.hf.space/api/version
+curl https://genesisno-genesis-automaton.hf.space/api/diagnostics
 
 # Document current state
 echo "=== Current State ===" > recovery_state.txt
 date >> recovery_state.txt
-curl -s https://genesis-protocol-00a1.up.railway.app/api/diagnostics >> recovery_state.txt
+curl -s https://genesisno-genesis-automaton.hf.space/api/diagnostics >> recovery_state.txt
 ```
 
 ### Step 2: Check Database Integrity
@@ -122,9 +122,9 @@ railway up --service genesis-protocol
 # Test all endpoints
 echo "=== Post-Recovery Tests ===" >> recovery_state.txt
 
-curl -f https://genesis-protocol-00a1.up.railway.app/api/health && echo "✓ Health OK" >> recovery_state.txt
-curl -s https://genesis-protocol-00a1.up.railway.app/api/version >> recovery_state.txt
-curl -s https://genesis-protocol-00a1.up.railway.app/api/diagnostics >> recovery_state.txt
+curl -f https://genesisno-genesis-automaton.hf.space/api/health && echo "✓ Health OK" >> recovery_state.txt
+curl -s https://genesisno-genesis-automaton.hf.space/api/version >> recovery_state.txt
+curl -s https://genesisno-genesis-automaton.hf.space/api/diagnostics >> recovery_state.txt
 
 # Test chat functionality
 # Visit web interface and send test message
@@ -198,7 +198,7 @@ python scripts/backup.py --db genesis.db --output ./exports
 
 5. **Verify**
    ```
-   curl https://genesis-protocol-00a1.up.railway.app/api/health
+   curl https://genesisno-genesis-automaton.hf.space/api/health
    ```
 
 ### Docker Recovery

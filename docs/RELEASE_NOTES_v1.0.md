@@ -148,10 +148,10 @@ docker run -d --name genesis-protocol \
 ### Troubleshooting
 ```bash
 # Check health
-curl https://genesis-protocol-00a1.up.railway.app/api/health
+curl https://genesisno-genesis-automaton.hf.space/api/health
 
 # Check diagnostics
-curl https://genesis-protocol-00a1.up.railway.app/api/diagnostics
+curl https://genesisno-genesis-automaton.hf.space/api/diagnostics
 
 # View logs
 railway logs --service genesis-protocol
