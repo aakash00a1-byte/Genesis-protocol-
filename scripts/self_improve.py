@@ -587,7 +587,7 @@ def process_work_orders() -> int:
                 )
                 _notify(
                     f"🛑 Work order #{order_id}: patch verification FAILED, "
-                    "no PR opened.\n" + "; ".join(verdict.reasons)[:300]
+                    "no PR opened.\n" + "; ".join(verdict.reasons)[:900]
                 )
                 handled += 1
                 continue
@@ -1086,10 +1086,10 @@ def run_cycle(index: int) -> None:
         return
     verdict = _verify_patch(patch)
     if verdict is not None and not verdict.accepted:
-        _log(f"verification rejected the patch: {'; '.join(verdict.reasons)[:200]}")
+        _log(f"verification rejected the patch: {'; '.join(verdict.reasons)[:600]}")
         _notify(
             f"🛑 Genesis agent cycle '{topic[:50]}': patch verification FAILED, "
-            "no PR opened.\n" + "; ".join(verdict.reasons)[:300]
+            "no PR opened.\n" + "; ".join(verdict.reasons)[:900]
         )
         return
     try:

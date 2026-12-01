@@ -71,6 +71,47 @@ def test_real_pytest_runner_passes_and_fails(tmp_path) -> None:
     assert report.tests_run and not report.tests_passed
 
 
+def test_failure_reason_names_the_test_not_the_warning() -> None:
+    output = (
+        "=========== short test summary info ===========\n"
+        "FAILED tests/test_loop_ceiling.py::test_ceiling - AssertionError: assert False\n"
+        "=========== warnings summary ===========\n"
+        "The event loop scope for asynchronous fixtures will default to the fixture "
+        "scope. Future versions of pytest-asyncio will default the loop scope for "
+        "asynchronous fixtures to \"function\" scope.\n"
+        "  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))\n"
+        "1 failed, 2927 passed, 77 warnings in 41.02s\n"
+    )
+    gate = AcceptanceGate(test_runner=lambda: (False, output))
+
+    reason = gate.evaluate({"a.py": "x=1"}).reasons[0]
+
+    assert "FAILED tests/test_loop_ceiling.py::test_ceiling" in reason
+    assert "1 failed" in reason
+    assert "event loop scope" not in reason
+
+
+def test_failure_reason_is_bounded() -> None:
+    output = "\n".join(
+        f"FAILED tests/test_{i}.py::test_x - AssertionError" for i in range(200)
+    )
+    gate = AcceptanceGate(test_runner=lambda: (False, output))
+
+    reason = gate.evaluate({"a.py": "x=1"}).reasons[0]
+
+    assert reason.startswith("tests failed: ")
+    assert len(reason) <= len("tests failed: ") + 700
+
+
+def test_failure_without_markers_falls_back_to_the_tail() -> None:
+    output = "collection stopped\nsomething odd happened\n"
+    gate = AcceptanceGate(test_runner=lambda: (False, output))
+
+    reason = gate.evaluate({"a.py": "x=1"}).reasons[0]
+
+    assert "something odd happened" in reason
+
+
 def test_loop_rejects_change_with_secret(tmp_path) -> None:
     kernel = build(_cfg(tmp_path))
     gate = AcceptanceGate()
