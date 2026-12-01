@@ -45,6 +45,36 @@ class AcceptanceReport:
 # A runner takes no arguments and returns (passed, output).
 TestRunner = Callable[[], "tuple[bool, str]"]
 
+# Lines pytest writes that name what broke. A blind tail of the output is
+# dominated by the warnings summary, which hid the real reason a patch was
+# rejected (the operator saw a pytest-asyncio deprecation, not the failing test).
+_FAILURE_PREFIXES = ("FAILED ", "ERROR ", "ERROR:")
+
+
+def _failure_excerpt(output: str, limit: int = 700) -> str:
+    """The actionable part of a failing test run, not the warnings tail."""
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    if not lines:
+        return "no output"
+
+    summary: list[str] = []
+    for line in lines:
+        if line.startswith(_FAILURE_PREFIXES) and line not in summary:
+            summary.append(line)
+
+    status = ""
+    for line in reversed(lines):
+        low = line.lower()
+        if (" failed" in low or " error" in low) and (
+            " in " in low or " passed" in low or " warning" in low
+        ):
+            status = line
+            break
+
+    parts = ([status] if status else []) + summary[:20]
+    text = "\n".join(parts) if parts else "\n".join(lines[-8:])
+    return text[:limit]
+
 
 class AcceptanceGate:
     def __init__(
@@ -95,7 +125,7 @@ class AcceptanceGate:
             passed, output = self._runner()
             report.tests_passed = bool(passed)
             if not passed:
-                report.reasons.append("tests failed: " + output.strip()[-500:])
+                report.reasons.append("tests failed: " + _failure_excerpt(output))
                 return report
         elif self.require_tests:
             report.reasons.append("tests were required but no runner is configured")
