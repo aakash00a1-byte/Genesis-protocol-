@@ -36,6 +36,30 @@ build, which could never authenticate without `EXPO_TOKEN`.
 Defaults to `https://genesisno-genesis-automaton.hf.space` and is editable on the
 sign-in screen, so a local `python web/app.py` works for testing.
 
+## Design system
+
+OpenHands-inspired, dark only - there is no light scheme on purpose.
+
+| Token | Hex | Use |
+|---|---|---|
+| Background | `#08070B` | app + screen background |
+| Surface | `#12101A` | cards, input fields |
+| Surface high | `#1A1724` | assistant bubbles, selected nav item |
+| Border | `#2A2438` | 1dp card and field borders |
+| Purple | `#A855F7` | primary action, user bubble, selected tab |
+| Purple deep | `#7C3AED` | admin card border |
+| Purple soft | `#C4B5FD` | focused field label |
+| Yellow | `#FFE165` | section labels, links, cursor, wordmark dot |
+| Text | `#F5F3FF` | body copy |
+| Text muted | `#A79FB8` | labels, placeholders |
+| Danger | `#FF6B6B` | errors |
+
+Tokens live in `ui/Theme.kt` (`GenesisPalette`); the shared pieces -
+`GenesisWordmark`, `SectionLabel`, `GenesisTextField`, `PrimaryButton`,
+`AccentTextButton`, `GenesisCard` - live in `ui/Components.kt`. Add a new
+screen by composing those, not by inventing colours or one-off buttons.
+Server values are rendered in monospace so data does not read like prose.
+
 ## Status tab
 
 Every value comes from the server at request time - the screen has no hardcoded

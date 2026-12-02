@@ -1387,6 +1387,24 @@ gates **proactive** sends to an active-hours window.
 `health_check.py` is deliberately NOT gated: it messages only on failure, so
 suppressing it would hide outages.
 
+### Android UI is one dark design system, in `ui/Theme.kt`
+
+Owner's spec: "OpenHands jaisa - all black & purple and yellow". Do not add a
+light theme, a second accent colour or a one-off button.
+
+- `GenesisPalette` (`ui/Theme.kt`) is the only colour source: background
+  `#08070B`, surface `#12101A`, surface-high `#1A1724`, border `#2A2438`,
+  purple `#A855F7` (action), purple-deep `#7C3AED`, yellow `#FFE165` (accent),
+  text `#F5F3FF`, muted `#A79FB8`, danger `#FF6B6B`.
+- `ui/Components.kt` holds the shared pieces: `GenesisWordmark`, `SectionLabel`
+  (uppercase yellow, letter-spaced), `GenesisTextField`, `PrimaryButton`,
+  `AccentTextButton`, `GenesisCard` (bordered; `accent = true` for the admin
+  card). Screens compose these instead of styling widgets inline.
+- `GenesisTheme` takes no `useDark` flag - dark is the only mode, so a device in
+  light mode does not flip the app.
+- Server values render in `MonoValue` (monospace). The palette is the only
+  place a hex literal belongs.
+
 ### A mobile token must rebuild the session, or admin routes 401 the real admin
 
 Found 2026-12-01 while wiring the app's Status tab. `login_required` exchanged
