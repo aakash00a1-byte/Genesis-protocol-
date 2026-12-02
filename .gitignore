@@ -123,9 +123,10 @@ credentials.json
 *.bin
 *.apk
 
-# Android
-android/
-
-# Node modules
-
-# Expo build cache
+# Android build output (source in android/ is tracked)
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/.kotlin/
