@@ -185,6 +185,44 @@ async def test_empty_exception_text_still_names_the_failure():
     assert not result.error.rstrip().endswith("silent:")
 
 
+async def test_all_providers_failed_return_names_every_provider():
+    first = FakeProvider("first", window=200000, error=RuntimeError("first down"))
+    second = FakeProvider("second", window=200000, error=RuntimeError("second down"))
+    chain = make_chain(first, second)
+
+    result = await chain.call(
+        messages=[{"role": "user", "content": "hi"}], bypass_scoring=True
+    )
+
+    assert result.success is False
+    assert result.failure_kind == FAILURE_UNAVAILABLE
+    assert result.attempts == 2
+    assert result.error.startswith("All providers failed")
+    assert "first: first down" in result.error
+    assert "second: second down" in result.error
+    assert not result.error.rstrip().endswith(":"), "the message must never end on a bare colon"
+
+
+async def test_all_providers_failed_return_is_credential_free():
+    # A real httpx error quotes the request URL, which carries the API key, and
+    # the aggregated message is shown to the user.
+    leaky = RuntimeError(
+        "Client error '401 Unauthorized' for url "
+        "'https://generativelanguage.googleapis.com/v1beta/models/x?key=AIzaSECRET123' "
+        "Bearer sk-abcdef1234567890"
+    )
+    chain = make_chain(FakeProvider("leaky", window=200000, error=leaky))
+
+    result = await chain.call(
+        messages=[{"role": "user", "content": "hi"}], bypass_scoring=True
+    )
+
+    assert result.success is False
+    assert "AIzaSECRET123" not in result.error
+    assert "sk-abcdef1234567890" not in result.error
+    assert "[redacted]" in result.error
+
+
 # --- 3. last_error in provider status --------------------------------------
 
 

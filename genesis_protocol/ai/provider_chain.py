@@ -16,6 +16,7 @@ from genesis_protocol.ai.providers import (
     CerebrasProvider, NvidiaProvider, OpenRouterProvider,
     OrcaRouterProvider, FreeAIProvider,
 )
+from genesis_protocol.ai.providers.base_provider import sanitize_error
 from genesis_protocol.ai.scoring_engine import get_scoring_engine
 from genesis_protocol.config import get_config
 from genesis_protocol.utils.logger import get_logger
@@ -261,7 +262,10 @@ class ProviderChain:
                 # A read timeout often carries no message at all, which used to
                 # produce the useless "All providers failed: gemini: ". Fall
                 # back to what the provider recorded, then to the type name.
-                error_str = str(e) or provider.get_status().get("last_error") \
+                # The text reaches the user (and the logs), so it goes through
+                # sanitize_error: a raw httpx message carries the request URL
+                # and therefore the API key.
+                error_str = sanitize_error(str(e)) or provider.get_status().get("last_error") \
                     or type(e).__name__
                 errors.append(f"{provider_name}: {error_str}")
                 logger.warning(f"{provider_name} failed: {error_str}")
