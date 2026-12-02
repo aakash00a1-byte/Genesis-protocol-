@@ -1,0 +1,42 @@
+# Genesis Android client
+
+Kotlin + Jetpack Compose - Google's Android stack. No Expo, no EAS, and no
+`google-services.json` needed to build.
+
+The app is a thin client for the deployed backend; it holds no keys and no
+business logic:
+
+| Screen | Endpoint |
+|---|---|
+| Sign in | `POST /api/auth/login` -> `{success, token, user}` |
+| Create account | `POST /api/auth/register` |
+| Chat | `POST /api/chat` with `Authorization: Bearer <token>` -> `{response, provider, model}` |
+
+The bearer token is the backend's HMAC-signed
+`genesis_mobile_<id>_<issued_at>_<sig>` (30-day expiry). It lives in the app's
+private preferences, so a copied file cannot mint a new one. A `401` sends the
+user back to sign-in.
+
+## Build
+
+```bash
+cd android
+./gradlew assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
+```
+
+CI does the same on every push that touches `android/`
+(`.github/workflows/android.yml`) and uploads `genesis-debug-apk`. **No
+repository secret is required** - that is the difference from the removed Expo
+build, which could never authenticate without `EXPO_TOKEN`.
+
+## Server address
+
+Defaults to `https://genesisno-genesis-automaton.hf.space` and is editable on the
+sign-in screen, so a local `python web/app.py` works for testing.
+
+## Not included yet
+
+Firebase (FCM push, Crashlytics) is deliberately absent: it needs
+`google-services.json` from the owner's Firebase project. Add it when push
+notifications are wanted, and keep Firebase out of hosting - the HF Space stays
+the backend.

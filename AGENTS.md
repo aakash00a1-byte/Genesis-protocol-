@@ -1387,24 +1387,33 @@ gates **proactive** sends to an active-hours window.
 `health_check.py` is deliberately NOT gated: it messages only on failure, so
 suppressing it would hide outages.
 
-## No Expo, no mobile app (2026-12-01)
+## Android client: Kotlin + Compose, no Expo (2026-12-01)
 
-The Expo Android app was removed at the owner's request: `mobile-app/`,
-`mobile-build.yml`, `mobile-apk.yml`, `MOBILE_APP_GUIDE.md` and the matching
-`.gitignore` lines are gone. Do not reintroduce Expo, EAS, `app.json` or
-`EXPO_TOKEN` anywhere. There is no APK build in CI any more, and
-`genesis-protocol.apk` is not in the repo.
+The Expo app was removed at the owner's request and replaced with a plain
+Android client in `android/` - Kotlin + Jetpack Compose, which is Google's
+official stack. Do not reintroduce Expo, EAS, `app.json` or `EXPO_TOKEN`
+anywhere.
 
-A future Android client is planned with Google's tooling instead (Stitch for
-design, AI Studio for Gemini prompts, Firebase only for FCM/Crashlytics) - see
-`docs/archive/mobile-app-removed-2026-12-01.md` for what was removed and the
-one-line restore.
-
-The **backend** mobile API is deliberately kept: `_issue_mobile_token` /
-`_verify_mobile_token` (HMAC-signed, 30-day expiry) and the
-`Bearer genesis_mobile_<id>_<issued_at>_<sig>` path on `/api/chat`, pinned by
-`tests/test_mobile_token_auth.py`. Any native client uses it; do not delete it
-because the Expo app is gone.
+- **It is a thin client.** Sign in (`POST /api/auth/login`), create an account
+  (`POST /api/auth/register`), chat (`POST /api/chat`). It holds no keys and no
+  business logic; the HF Space stays the backend.
+- **Auth is the backend's mobile token**: HMAC-signed
+  `genesis_mobile_<id>_<issued_at>_<sig>`, 30-day expiry, stored in the app's
+  private preferences. `401` returns the user to sign-in. Do not weaken
+  `_verify_mobile_token` to make a client simpler.
+- **CI builds the APK with no secret**: `.github/workflows/android.yml` runs
+  `./gradlew assembleDebug` on `ubuntu-latest` (the image ships the Android SDK)
+  and uploads `genesis-debug-apk`. This is the fix for the old failure mode - the
+  Expo build could never authenticate without `EXPO_TOKEN`, so every run was red.
+- **Verified locally** with JDK 17 + Gradle 8.7 + SDK 34:
+  `BUILD SUCCESSFUL`, `app-debug.apk` 8.9 MB, `package io.genesis.protocol`,
+  minSdk 24, targetSdk 34, `INTERNET` permission.
+- **Firebase is deliberately absent.** FCM/Crashlytics need
+  `google-services.json` from the owner's Firebase project. Add it when push
+  notifications are wanted, and keep Firebase out of hosting.
+- **`android/` is tracked source; only build output is ignored** (`.gradle/`,
+  `build/`, `local.properties`). `.gitignore` used to contain a bare `android/`
+  rule from the Expo days, which would have silently ignored the whole client.
 
 Historical note: `genesis-protocol.apk` (66 MB) and `mobile-app/node_modules/`
 were once tracked despite `.gitignore` (ignore rules do not apply to tracked
