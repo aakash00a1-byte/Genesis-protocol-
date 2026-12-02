@@ -136,6 +136,48 @@ def test_vote_picks_the_majority_answer():
     assert result.consensus >= 0.5
 
 
+def test_vote_ignores_a_failing_member():
+    providers = {
+        "a": FakeProvider("a", "", fail=True),
+        "b": FakeProvider("b", "the capital of France is Paris"),
+        "c": FakeProvider("c", "the capital of France is Paris"),
+    }
+    result = run(_council(providers).deliberate(
+        [{"role": "user", "content": "capital of France?"}], strategy=CouncilStrategy.VOTE, size=3))
+    assert result.success
+    assert "Paris" in result.answer
+    assert len(result.members) == 3
+    assert not [m for m in result.members if m.provider == "a"][0].ok
+    # Consensus is measured over the members that answered, not the failed one.
+    assert result.consensus == 1.0
+
+
+def test_synthesis_survives_a_failing_member():
+    providers = {
+        "a": FakeProvider("a", "", fail=True),
+        "b": FakeProvider("b", "answer from b"),
+        "c": FakeProvider("c", "answer from c"),
+    }
+    result = run(_council(providers).deliberate(
+        [{"role": "user", "content": "hi"}], strategy=CouncilStrategy.SYNTHESIS, size=3))
+    assert result.success
+    assert result.answer in {"answer from b", "answer from c"}
+    assert len(result.members) == 3
+    assert not [m for m in result.members if m.provider == "a"][0].ok
+
+
+def test_synthesis_with_a_single_survivor_falls_back_to_that_member():
+    providers = {
+        "a": FakeProvider("a", "", fail=True),
+        "b": FakeProvider("b", "the only answer"),
+    }
+    result = run(_council(providers).deliberate(
+        [{"role": "user", "content": "hi"}], strategy=CouncilStrategy.SYNTHESIS, size=2))
+    assert result.success
+    assert result.answer == "the only answer"
+    assert result.winner.provider == "b"
+
+
 def test_consensus_is_low_when_models_disagree():
     providers = {
         "a": FakeProvider("a", "one two three four five"),
