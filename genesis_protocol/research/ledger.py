@@ -41,6 +41,27 @@ def _digest(prev_hash: str, entry: dict) -> str:
     return hashlib.sha256((prev_hash + _canonical(body)).encode()).hexdigest()
 
 
+def _redact_text(value: str) -> str:
+    from genesis_protocol.guardian.detection import _SECRET_PATTERNS
+
+    return _SECRET_PATTERNS.sub("<redacted>", value)
+
+
+def _redact_free_text(value):
+    """Redact secret-shaped substrings in a payload value, recursively.
+
+    Only strings can carry a secret, so only strings are rewritten; keys,
+    numbers and the chain fields are left exactly as stored.
+    """
+    if isinstance(value, str):
+        return _redact_text(value)
+    if isinstance(value, list):
+        return [_redact_free_text(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _redact_free_text(item) for key, item in value.items()}
+    return value
+
+
 class ResearchLedger:
     """Append-only JSONL ledger with a hash chain."""
 
@@ -143,6 +164,21 @@ class ResearchLedger:
                 continue
             out.append(entry)
         return out
+
+    def export(self, cycle_id: str | None = None, kind: str | None = None,
+               limit: int | None = None) -> list[dict]:
+        """Entries as served to a caller, with free text redacted.
+
+        Payloads hold free text (a question, an answer, an error), so a secret
+        pasted into one would otherwise be re-served by the history API. The
+        stored record is not touched: only the copy handed out is redacted, so
+        ``verify()`` still checks the original bytes and the chain is unchanged.
+        """
+        entries = self.entries(cycle_id=cycle_id, kind=kind)
+        if limit is not None:
+            entries = entries[-limit:] if limit > 0 else []
+        return [dict(entry, payload=_redact_free_text(entry.get("payload") or {}))
+                for entry in entries]
 
     def verify(self) -> dict:
         """Check the chain. Returns ``{"ok": bool, "broken_at": int|None}``."""

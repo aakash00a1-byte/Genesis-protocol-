@@ -4444,10 +4444,7 @@ def api_sangh_history():
 
     sangh = get_sangh()
     task_id = (request.args.get('task_id') or '').strip()
-    if task_id:
-        entries = sangh.history.task(task_id)
-    else:
-        entries = sangh.history.ledger.entries()[-200:]
+    entries = sangh.history.export(task_id or None)
     return jsonify({'task_id': task_id or None, 'entries': entries,
                     'ledger': sangh.history.verify()})
 
