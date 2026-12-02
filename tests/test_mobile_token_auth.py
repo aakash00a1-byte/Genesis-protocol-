@@ -100,3 +100,55 @@ def test_debug_telegram_requires_secret(client, monkeypatch):
         headers={"X-Telegram-Bot-Api-Secret-Token": "s3cret"},
     )
     assert ok.status_code == 200
+
+
+# --- the token carries an id, so the session must be rebuilt from the row ----
+
+def _seed_user(appmod, username, role, is_active=1):
+    conn = appmod.get_db()
+    try:
+        cursor = conn.execute(
+            'INSERT INTO users (username, email, password_hash, role, is_active)'
+            ' VALUES (?, ?, ?, ?, ?)',
+            (username, f'{username}@example.test', 'x', role, is_active),
+        )
+        conn.commit()
+        return cursor.lastrowid
+    finally:
+        conn.close()
+
+
+@pytest.fixture
+def seeded_users(appmod):
+    ids = {
+        'admin': _seed_user(appmod, 'tok_test_admin', 'admin'),
+        'user': _seed_user(appmod, 'tok_test_user', 'user'),
+        'disabled': _seed_user(appmod, 'tok_test_disabled', 'admin', is_active=0),
+    }
+    yield ids
+    conn = appmod.get_db()
+    conn.execute("DELETE FROM users WHERE username LIKE 'tok_test_%'")
+    conn.commit()
+    conn.close()
+
+
+def test_mobile_token_restores_the_admin_role(client, appmod, seeded_users):
+    """A Bearer request used to arrive with no role, so the real admin got 403."""
+    token = appmod._issue_mobile_token(seeded_users['admin'])
+    resp = client.get('/api/admin/stats', headers=_bearer(token))
+    assert resp.status_code == 200, resp.get_json()
+
+
+def test_mobile_token_does_not_make_a_normal_user_admin(client, appmod, seeded_users):
+    token = appmod._issue_mobile_token(seeded_users['user'])
+    assert client.get('/api/admin/stats', headers=_bearer(token)).status_code == 403
+
+
+def test_mobile_token_for_a_deactivated_user_is_rejected(client, appmod, seeded_users):
+    token = appmod._issue_mobile_token(seeded_users['disabled'])
+    assert client.get('/api/chat/conversations', headers=_bearer(token)).status_code == 401
+
+
+def test_mobile_token_for_an_unknown_user_is_rejected(client, appmod):
+    token = appmod._issue_mobile_token(999999)
+    assert client.get('/api/chat/conversations', headers=_bearer(token)).status_code == 401

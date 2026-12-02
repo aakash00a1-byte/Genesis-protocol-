@@ -31,8 +31,17 @@ class SessionStore(context: Context) {
             prefs.edit().putString(KEY_USERNAME, value).apply()
         }
 
+    var role: String?
+        get() = prefs.getString(KEY_ROLE, null)
+        set(value) {
+            prefs.edit().putString(KEY_ROLE, value).apply()
+        }
+
+    val isAdmin: Boolean
+        get() = role == "admin"
+
     fun clear() {
-        prefs.edit().remove(KEY_TOKEN).remove(KEY_USERNAME).apply()
+        prefs.edit().remove(KEY_TOKEN).remove(KEY_USERNAME).remove(KEY_ROLE).apply()
     }
 
     companion object {
@@ -40,5 +49,6 @@ class SessionStore(context: Context) {
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_TOKEN = "token"
         private const val KEY_USERNAME = "username"
+        private const val KEY_ROLE = "role"
     }
 }

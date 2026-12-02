@@ -3,17 +3,33 @@ package io.genesis.protocol
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import io.genesis.protocol.ui.AuthScreen
 import io.genesis.protocol.ui.ChatMessage
 import io.genesis.protocol.ui.ChatScreen
 import io.genesis.protocol.ui.GenesisTheme
+import io.genesis.protocol.ui.StatusScreen
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -23,6 +39,11 @@ class MainActivity : ComponentActivity() {
         val store = SessionStore(this)
         setContent { GenesisTheme { GenesisApp(store) } }
     }
+}
+
+private enum class Tab(val label: String) {
+    CHAT("Chat"),
+    STATUS("Status"),
 }
 
 @Composable
@@ -35,12 +56,37 @@ private fun GenesisApp(store: SessionStore) {
     var error by remember { mutableStateOf<String?>(null) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
 
+    var tab by remember { mutableStateOf(Tab.CHAT) }
+    var sections by remember { mutableStateOf<List<StatusSection>>(emptyList()) }
+    var statusBusy by remember { mutableStateOf(false) }
+    var statusError by remember { mutableStateOf<String?>(null) }
+
     fun signOut() {
         store.clear()
         token = null
         username = ""
         messages.clear()
         error = null
+        sections = emptyList()
+        statusError = null
+        tab = Tab.CHAT
+    }
+
+    fun loadStatus() {
+        statusBusy = true
+        statusError = null
+        scope.launch {
+            when (val result = StatusRepository.load(GenesisApi(store.baseUrl, token), store.isAdmin)) {
+                is ApiResult.Ok -> sections = result.value
+                is ApiResult.Failure ->
+                    if (result.unauthorized) signOut() else statusError = result.message
+            }
+            statusBusy = false
+        }
+    }
+
+    LaunchedEffect(tab, token) {
+        if (tab == Tab.STATUS && token != null && sections.isEmpty()) loadStatus()
     }
 
     if (token == null) {
@@ -67,6 +113,7 @@ private fun GenesisApp(store: SessionStore) {
                         is ApiResult.Ok -> {
                             store.token = result.value.token
                             store.username = result.value.username
+                            store.role = result.value.role
                             token = result.value.token
                             username = result.value.username
                         }
@@ -76,27 +123,58 @@ private fun GenesisApp(store: SessionStore) {
             },
         )
     } else {
-        ChatScreen(
-            username = username,
-            messages = messages,
-            busy = busy,
-            error = error,
-            onSend = { text ->
-                messages.add(ChatMessage(text, fromUser = true))
-                busy = true
-                error = null
-                scope.launch {
-                    val result = GenesisApi(store.baseUrl, token).chat(text)
-                    busy = false
-                    when (result) {
-                        is ApiResult.Ok -> messages.add(ChatMessage(result.value, fromUser = false))
-                        is ApiResult.Failure -> {
-                            if (result.unauthorized) signOut() else error = result.message
-                        }
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.weight(1f)) {
+                when (tab) {
+                    Tab.CHAT -> ChatScreen(
+                        username = username,
+                        messages = messages,
+                        busy = busy,
+                        error = error,
+                        onSend = { text ->
+                            messages.add(ChatMessage(text, fromUser = true))
+                            busy = true
+                            error = null
+                            scope.launch {
+                                val result = GenesisApi(store.baseUrl, token).chat(text)
+                                busy = false
+                                when (result) {
+                                    is ApiResult.Ok ->
+                                        messages.add(ChatMessage(result.value, fromUser = false))
+                                    is ApiResult.Failure ->
+                                        if (result.unauthorized) signOut() else error = result.message
+                                }
+                            }
+                        },
+                        onSignOut = ::signOut,
+                    )
+
+                    Tab.STATUS -> StatusScreen(
+                        sections = sections,
+                        busy = statusBusy,
+                        error = statusError,
+                        onRefresh = ::loadStatus,
+                        onSignOut = ::signOut,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Tab.values().forEach { item ->
+                    TextButton(onClick = { tab = item }) {
+                        Text(
+                            item.label,
+                            fontWeight = if (tab == item) FontWeight.Bold else FontWeight.Normal,
+                        )
                     }
                 }
-            },
-            onSignOut = ::signOut,
-        )
+            }
+        }
     }
 }

@@ -488,6 +488,48 @@ def _verify_mobile_token(token, max_age_seconds=30 * 24 * 3600):
     return user_id if hmac.compare_digest(str(token), expected) else None
 
 
+def _restore_session_from_token(user_id):
+    """Populate the session from the users row behind a mobile token.
+
+    The token carries only the user id, so a Bearer request used to arrive with
+    no username and no role. `admin_required` then answered 403 to the real
+    admin, and `/api/chat` applied the non-admin rate limit to them. Unknown or
+    deactivated users are refused so a token for a deleted account fails closed.
+    """
+    conn = get_db()
+    try:
+        row = conn.execute(
+            'SELECT id, username, role, is_active FROM users WHERE id = ?',
+            (int(user_id),),
+        ).fetchone()
+    finally:
+        conn.close()
+    if row is None or not row['is_active']:
+        return False
+    session['user_id'] = row['id']
+    session['username'] = row['username']
+    session['role'] = row['role']
+    return True
+
+
+def _authenticate_from_token():
+    """Adopt a Bearer token into the session; True when the caller is identified.
+
+    Both decorators need this: `admin_required` previously read only the
+    session, so a mobile client could never reach an admin route at all - the
+    real admin got 401, not because of the role but because the token was never
+    exchanged for a session.
+
+    A present Bearer header always decides. A bad token is never rescued by a
+    valid cookie, which would let an expired token ride an active session.
+    """
+    auth_header = request.headers.get('Authorization', '')
+    if auth_header.startswith('Bearer '):
+        user_id = _verify_mobile_token(auth_header[7:])
+        return user_id is not None and _restore_session_from_token(user_id)
+    return 'user_id' in session
+
+
 def login_required(f):
     """Decorator to require login - supports both session and Bearer token auth."""
     @wraps(f)
@@ -495,9 +537,7 @@ def login_required(f):
         # Check for Bearer token in Authorization header
         auth_header = request.headers.get('Authorization', '')
         if auth_header.startswith('Bearer '):
-            user_id = _verify_mobile_token(auth_header[7:])
-            if user_id is not None:
-                session['user_id'] = user_id
+            if _authenticate_from_token():
                 return f(*args, **kwargs)
             # A malformed or forged token must never fall through to an
             # anonymous session: fail closed here instead.
@@ -519,7 +559,7 @@ def admin_required(f):
         # /chat is unreadable to an API client and looks like success to a
         # redirect-following one. Mirrors login_required.
         wants_json = request.is_json or request.path.startswith('/api/')
-        if 'user_id' not in session:
+        if not _authenticate_from_token():
             if wants_json:
                 return jsonify({'error': 'Unauthorized', 'login_required': True}), 401
             return redirect(url_for('login'))

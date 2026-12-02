@@ -6,11 +6,13 @@ Kotlin + Jetpack Compose - Google's Android stack. No Expo, no EAS, and no
 The app is a thin client for the deployed backend; it holds no keys and no
 business logic:
 
-| Screen | Endpoint |
+| Tab / screen | Endpoints |
 |---|---|
 | Sign in | `POST /api/auth/login` -> `{success, token, user}` |
 | Create account | `POST /api/auth/register` |
 | Chat | `POST /api/chat` with `Authorization: Bearer <token>` -> `{response, provider, model}` |
+| Status | `GET /api/identity`, `GET /api/capabilities`, `GET /api/status` |
+| Status (admin only) | `GET /api/admin/stats` -> users, model usage, errors |
 
 The bearer token is the backend's HMAC-signed
 `genesis_mobile_<id>_<issued_at>_<sig>` (30-day expiry). It lives in the app's
@@ -33,6 +35,13 @@ build, which could never authenticate without `EXPO_TOKEN`.
 
 Defaults to `https://genesisno-genesis-automaton.hf.space` and is editable on the
 sign-in screen, so a local `python web/app.py` works for testing.
+
+## Status tab
+
+Every value comes from the server at request time - the screen has no hardcoded
+status line, provider name or model name, and a value the server does not report
+shows as `-`. The **Admin** card appears only when the signed-in account has
+`role == "admin"` (the backend returns it in the login response).
 
 ## Not included yet
 

@@ -16,7 +16,7 @@ sealed interface ApiResult<out T> {
     data class Failure(val message: String, val unauthorized: Boolean = false) : ApiResult<Nothing>
 }
 
-data class Session(val token: String, val username: String)
+data class Session(val token: String, val username: String, val role: String)
 
 /**
  * Talks to the deployed Flask API with the same contract the web UI uses:
@@ -32,7 +32,11 @@ class GenesisApi(private val baseUrl: String, private val token: String? = null)
     suspend fun login(username: String, password: String): ApiResult<Session> {
         val body = JSONObject().put("username", username).put("password", password)
         return post("/api/auth/login", body) { json ->
-            Session(json.getString("token"), json.optJSONObject("user")?.optString("username").orEmpty())
+            Session(
+                token = json.getString("token"),
+                username = json.optJSONObject("user")?.optString("username").orEmpty(),
+                role = json.optJSONObject("user")?.optString("role").orEmpty(),
+            )
         }
     }
 
@@ -42,7 +46,11 @@ class GenesisApi(private val baseUrl: String, private val token: String? = null)
             .put("email", email)
             .put("password", password)
         return post("/api/auth/register", body) { json ->
-            Session(json.getString("token"), json.optJSONObject("user")?.optString("username").orEmpty())
+            Session(
+                token = json.getString("token"),
+                username = json.optJSONObject("user")?.optString("username").orEmpty(),
+                role = json.optJSONObject("user")?.optString("role").orEmpty(),
+            )
         }
     }
 
@@ -53,14 +61,28 @@ class GenesisApi(private val baseUrl: String, private val token: String? = null)
         }
     }
 
+    suspend fun get(path: String): ApiResult<JSONObject> = execute(
+        request = { builder -> builder.url(baseUrl + path).get() },
+        parse = { it },
+    )
+
     private suspend fun <T> post(
         path: String,
         body: JSONObject,
         parse: (JSONObject) -> T,
+    ): ApiResult<T> = execute(
+        request = { builder ->
+            builder.url(baseUrl + path).post(body.toString().toRequestBody(JSON))
+        },
+        parse = parse,
+    )
+
+    private suspend fun <T> execute(
+        request: (Request.Builder) -> Unit,
+        parse: (JSONObject) -> T,
     ): ApiResult<T> = withContext(Dispatchers.IO) {
         val builder = Request.Builder()
-            .url(baseUrl + path)
-            .post(body.toString().toRequestBody(JSON))
+        request(builder)
         token?.let { builder.header("Authorization", "Bearer $it") }
 
         try {
