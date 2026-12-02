@@ -80,7 +80,10 @@ class TestBudget:
         b = Budget(BudgetLimits(cost_usd=1, tokens=1, requests=1, tool_calls=1, wall_seconds=10), clock=clock)
         assert b.check().allowed is True
         clock.advance(11)
-        assert "wall_seconds" in b.check().exceeded
+        check = b.check()
+        assert check.allowed is False and "wall_seconds" in check.exceeded
+        with pytest.raises(BudgetExceeded):
+            b.consume()
 
     def test_ledger_fail_closed_default(self):
         ledger = BudgetLedger(default_limits=BudgetLimits(cost_usd=0.5))
@@ -313,6 +316,20 @@ class TestBoundedAutonomyGate:
         denied = auto.authorize("a", "chat", signature="2", cost_usd=0.08)
         assert denied.allowed is False and "budget exceeded" in denied.reason
         assert ledger.for_scope("a").cost_usd == pytest.approx(0.08)  # refusal cost nothing
+
+    def test_wall_clock_ceiling_blocks_the_gate(self):
+        clock = Clock()
+        ledger = BudgetLedger(
+            default_limits=BudgetLimits(cost_usd=1, tokens=1000, requests=100,
+                                        tool_calls=100, wall_seconds=10),
+            clock=clock,
+        )
+        auto = _autonomy(budgets=ledger, limiter=RateLimiter(rate=1000))
+        assert auto.authorize("a", "first").allowed is True
+        clock.advance(11)
+        denied = auto.authorize("a", "second")
+        assert denied.allowed is False and "wall_seconds" in denied.reason
+        assert ledger.for_scope("a").requests == 1  # the refused action was free
 
     def test_rate_limit_blocks(self):
         auto = _autonomy(limiter=RateLimiter(rate=2, window_seconds=60))
