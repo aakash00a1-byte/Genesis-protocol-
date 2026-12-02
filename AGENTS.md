@@ -1387,6 +1387,28 @@ gates **proactive** sends to an active-hours window.
 `health_check.py` is deliberately NOT gated: it messages only on failure, so
 suppressing it would hide outages.
 
+### A mobile token must rebuild the session, or admin routes 401 the real admin
+
+Found 2026-12-01 while wiring the app's Status tab. `login_required` exchanged
+a Bearer token for `session['user_id']` only - no `username`, no `role` - and
+`admin_required` read the session without ever exchanging the token. So from a
+native client the real admin got **401** on every admin route (the token was
+never adopted) and, where the session was built, `/api/chat` applied the
+non-admin 100/day rate limit to them.
+
+- Fix: `_restore_session_from_token(user_id)` loads `id, username, role,
+  is_active` from the users row; `_authenticate_from_token()` adopts a Bearer
+  token into the session and is called by **both** `login_required` and
+  `admin_required`.
+- Fail closed: an unknown or deactivated user is refused (401), so a token for a
+  deleted account cannot ride an old signature. A malformed or forged token
+  still never falls through to an anonymous session.
+- Regression: `tests/test_mobile_token_auth.py::test_mobile_token_restores_the_admin_role`
+  (admin token -> `/api/admin/stats` 200), `..._does_not_make_a_normal_user_admin`
+  (403), `..._for_a_deactivated_user_is_rejected` (401), `..._for_an_unknown_user_is_rejected` (401).
+- Do not "fix" this by putting the role inside the token. The row is the source
+  of truth: a role change or a deactivation must take effect immediately.
+
 ## Android client: Kotlin + Compose, no Expo (2026-12-01)
 
 The Expo app was removed at the owner's request and replaced with a plain
