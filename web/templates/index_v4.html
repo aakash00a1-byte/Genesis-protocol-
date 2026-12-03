@@ -1,152 +1,202 @@
 {% extends "base_v4.html" %}
 
-{% block title %}GLUTEN — a governed AI agent{% endblock %}
+{% block title %}GENESIS — a governed AI agent{% endblock %}
 {% block header_title %}Overview{% endblock %}
-
-{% block extra_head %}
-<style>
-.hero {
-    padding: 40px 0 8px;
-    max-width: 760px;
-}
-.hero h2 {
-    font-size: clamp(30px, 5vw, 46px);
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    margin-bottom: 18px;
-}
-.hero p {
-    font-size: 17px;
-    color: var(--text-secondary);
-    line-height: 1.75;
-    margin-bottom: 28px;
-}
-.hero-actions { display: flex; gap: 12px; flex-wrap: wrap; }
-.hero-meta { margin-top: 22px; display: flex; gap: 10px; flex-wrap: wrap; }
-
-.section-title {
-    font-size: 13px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--text-faint);
-    font-weight: 600;
-    margin: 44px 0 16px;
-}
-
-.provider-list { display: flex; flex-wrap: wrap; gap: 8px; }
-.provider {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 6px 12px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    font-size: 13px;
-}
-.provider.on { border-color: rgba(52, 211, 153, 0.3); }
-.provider.off { opacity: 0.55; }
-.provider .name { color: var(--text); font-weight: 500; }
-.provider .model { color: var(--text-muted); font-family: var(--mono); font-size: 11.5px; }
-
-.loading { color: var(--text-muted); font-size: 14px; }
-</style>
-{% endblock %}
+{% block header_sub %}Genesis · Public Science Platform{% endblock %}
 
 {% block content %}
-<section class="hero">
-    <h2>A governed AI agent, not a black box.</h2>
-    <p>
-        GLUTEN routes each request to a configured model provider, keeps persistent
-        memory, and puts every tool call through an authority gate — policy, then
-        permission, then the sandbox, then audit. What follows is read from the
-        running system, not from a brochure.
-    </p>
-    <div class="hero-actions">
-        <a href="/chat" class="btn btn-primary">Start a chat</a>
-        <a href="/register" class="btn btn-secondary">Create account</a>
-        <a href="/agent" class="btn btn-ghost">Open the agent workspace</a>
+<section class="gx-hero" data-gx-reveal>
+    <div class="gx-hero__media">
+        <div class="gx-hero__orbit" aria-hidden="true"></div>
+        <div class="gx-hero__scrim"></div>
+        <span class="gx-hero__badge gx-badge gx-badge--live" id="heroProviderBadge">
+            <span class="gx-badge__dot" aria-hidden="true"></span><span id="heroProviders">reading providers</span>
+        </span>
+        <span class="gx-hero__caption">Genesis · Observatory</span>
     </div>
-    <div class="hero-meta">
-        <span class="badge" id="heroVersion">version —</span>
-        <span class="badge" id="heroUptime">uptime —</span>
-        <span class="badge" id="heroProviders">providers —</span>
+    <div class="gx-hero__body">
+        <div class="gx-hero__kicker">
+            <span>Public Science Platform</span>
+            <span id="heroVersion">version —</span>
+        </div>
+        <h1 class="gx-hero__title">A governed AI agent, not a black box.</h1>
+        <p class="gx-hero__text">
+            GENESIS routes each request to a configured model provider, keeps persistent
+            memory, and puts every tool call through an authority gate — policy, then
+            permission, then the sandbox, then audit. Everything below is read from the
+            running system, not from a brochure.
+        </p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+            <a href="/chat" class="gx-btn gx-btn--primary">Open the console</a>
+            <a href="/knowledge" class="gx-btn gx-btn--ghost">Knowledge library</a>
+            <a href="/register" class="gx-btn gx-btn--ghost">Create account</a>
+        </div>
     </div>
 </section>
 
-<h3 class="section-title">Model providers</h3>
-<div id="providerBox" class="loading">Reading live configuration…</div>
-<p class="small muted" style="margin-top:12px;">
-    A provider appears as available only when a credential is configured and the
-    runtime reports it usable. Unavailable providers are listed with the reason.
+<div class="gx-section">
+    <h2 class="gx-section__title">Runtime provenance</h2>
+    <span class="gx-section__meta">read live · not cached</span>
+</div>
+
+<div class="gx-grid gx-grid--tight">
+    <article class="gx-card gx-card--primary" data-gx-reveal>
+        <div class="gx-card__head">
+            <span class="gx-card__label">Version</span>
+            <span class="gx-badge gx-badge--live" id="versionTag">
+                <span class="gx-badge__dot" aria-hidden="true"></span>live
+            </span>
+        </div>
+        <span class="gx-card__value" id="statVersion">—</span>
+        <span class="gx-card__meta">/api/version</span>
+    </article>
+    <article class="gx-card" data-gx-reveal data-gx-delay="40">
+        <div class="gx-card__head">
+            <span class="gx-card__label">Uptime</span>
+            <span class="gx-badge gx-badge--live">
+                <span class="gx-badge__dot" aria-hidden="true"></span>live
+            </span>
+        </div>
+        <span class="gx-card__value" id="statUptime">—</span>
+        <span class="gx-card__meta">/api/status</span>
+    </article>
+    <article class="gx-card" data-gx-reveal data-gx-delay="80">
+        <div class="gx-card__head">
+            <span class="gx-card__label">Providers live</span>
+            <span class="gx-badge gx-badge--live">
+                <span class="gx-badge__dot" aria-hidden="true"></span>live
+            </span>
+        </div>
+        <span class="gx-card__value gx-card__value--accent" id="statProviders">—</span>
+        <span class="gx-card__meta">/api/identity</span>
+    </article>
+    <article class="gx-card" data-gx-reveal data-gx-delay="120">
+        <div class="gx-card__head">
+            <span class="gx-card__label">Requests served</span>
+            <span class="gx-badge gx-badge--live">
+                <span class="gx-badge__dot" aria-hidden="true"></span>live
+            </span>
+        </div>
+        <span class="gx-card__value" id="statRequests">—</span>
+        <span class="gx-card__meta">/api/status</span>
+    </article>
+</div>
+
+<div class="gx-section">
+    <h2 class="gx-section__title">Model providers</h2>
+    <span class="gx-section__meta" id="providerCount">—</span>
+</div>
+<div id="providerBox" class="gx-empty">Reading live configuration…</div>
+<p class="gx-card__meta" style="margin-top:8px;">
+    A provider appears as live only when a credential is configured and the runtime
+    reports it usable. An unavailable provider is listed with its reason, never hidden.
 </p>
 
-<h3 class="section-title">What the system reports about itself</h3>
-<div class="grid grid-2">
-    <div class="card">
-        <div class="card-title">Capabilities</div>
-        <div class="kv" id="capabilitiesBox">
-            <div class="loading">Reading…</div>
+<div class="gx-section">
+    <h2 class="gx-section__title">What the system reports about itself</h2>
+    <span class="gx-section__meta">verbatim from /api/capabilities</span>
+</div>
+<div class="gx-workspace gx-workspace--tablet">
+    <section class="gx-panel" data-gx-reveal>
+        <div class="gx-panel__head">
+            <span class="gx-panel__title">Capabilities</span>
+            <span class="gx-panel__meta">live</span>
         </div>
-    </div>
-    <div class="card">
-        <div class="card-title">Honesty notes</div>
-        <ul class="card-note" id="notesBox" style="padding-left:18px; display:flex; flex-direction:column; gap:8px;">
+        <div class="gx-kv" id="capabilitiesBox">
+            <div class="gx-empty">Reading…</div>
+        </div>
+    </section>
+    <section class="gx-panel" data-gx-reveal data-gx-delay="60">
+        <div class="gx-panel__head">
+            <span class="gx-panel__title">Honesty notes</span>
+            <span class="gx-panel__meta">reported</span>
+        </div>
+        <ul id="notesBox" style="padding-left:18px; display:flex; flex-direction:column; gap:8px; color:var(--gx-on-surface-muted); font-size:13px;">
             <li>Reading…</li>
         </ul>
-    </div>
+    </section>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
+const gxEsc = (window.GX && GX.esc) || function (s) {
+    const d = document.createElement('div');
+    d.textContent = s == null ? '' : String(s);
+    return d.innerHTML;
+};
+
+function badgeHTML(kind, text) {
+    return '<span class="gx-badge gx-badge--' + kind + '">' +
+        '<span class="gx-badge__dot" aria-hidden="true"></span>' + gxEsc(text || kind) + '</span>';
+}
+
+function fmtUptime(sec) {
+    sec = Math.floor(sec || 0);
+    const d = Math.floor(sec / 86400);
+    const h = Math.floor((sec % 86400) / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    if (d) return d + 'd ' + h + 'h';
+    if (h) return h + 'h ' + m + 'm';
+    return m + 'm';
+}
+
 async function getJSON(url) {
     const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return res.json();
 }
 
-function esc(s) {
-    const d = document.createElement('div');
-    d.textContent = s == null ? '' : String(s);
-    return d.innerHTML;
-}
-
 (async function () {
-    // Identity: providers + version
     try {
         const id = await getJSON('/api/identity');
-        const avail = (id.providers || []).filter(p => p.available);
-        const box = document.getElementById('providerBox');
-        box.className = '';
-        box.innerHTML = '<div class="provider-list">' + (id.providers || []).map(p =>
-            '<span class="provider ' + (p.available ? 'on' : 'off') + '" title="' + esc(p.reason || 'available') + '">' +
-            '<span class="dot ' + (p.available ? 'online' : 'unknown') + '"></span>' +
-            '<span class="name">' + esc(p.name) + '</span>' +
-            (p.model ? '<span class="model">' + esc(p.model) + '</span>' : '') +
-            '</span>'
-        ).join('') + '</div>';
+        const providers = id.providers || [];
+        const avail = providers.filter(p => p.available);
 
-        const hv = document.getElementById('heroProviders');
-        hv.textContent = avail.length + ' provider' + (avail.length === 1 ? '' : 's') + ' live';
-        hv.className = 'badge ' + (avail.length ? 'success' : 'warning');
+        const box = document.getElementById('providerBox');
+        box.className = 'gx-grid gx-grid--tight';
+        box.innerHTML = providers.length ? providers.map(p => {
+            const kind = p.available ? 'live' : 'unavailable';
+            return '<article class="gx-card' + (p.available ? ' gx-card--primary' : '') + '">' +
+                '<div class="gx-card__head">' +
+                '<span class="gx-card__label">' + gxEsc(p.name) + '</span>' +
+                badgeHTML(kind, p.available ? 'live' : 'unavailable') +
+                '</div>' +
+                '<span class="gx-card__meta">' + gxEsc(p.model || 'no model reported') + '</span>' +
+                (p.available ? '' : '<span class="gx-card__meta">' + gxEsc(p.reason || 'not configured') + '</span>') +
+                '</article>';
+        }).join('') : '<div class="gx-empty">The runtime reports no providers.</div>';
+
+        document.getElementById('statProviders').textContent = avail.length;
+        document.getElementById('providerCount').textContent = avail.length + ' of ' + providers.length + ' usable';
+        document.getElementById('heroProviders').textContent =
+            avail.length + ' provider' + (avail.length === 1 ? '' : 's') + ' live';
+        const heroBadge = document.getElementById('heroProviderBadge');
+        heroBadge.className = 'gx-hero__badge gx-badge gx-badge--' + (avail.length ? 'live' : 'unavailable');
     } catch (e) {
-        document.getElementById('providerBox').textContent = 'Could not read provider configuration.';
+        document.getElementById('providerBox').outerHTML =
+            '<div class="gx-empty">Could not read provider configuration.</div>';
     }
 
-    // Version + uptime
     try {
         const v = await getJSON('/api/version');
         document.getElementById('heroVersion').textContent = 'version ' + (v.version || '—');
-    } catch (e) { /* leave placeholder */ }
+        document.getElementById('statVersion').textContent = v.version || '—';
+    } catch (e) {
+        document.getElementById('statVersion').textContent = 'unavailable';
+    }
+
     try {
         const s = await getJSON('/api/status');
-        const up = Math.floor((s.metrics && s.metrics.uptime_seconds) || 0);
-        const h = Math.floor(up / 3600), m = Math.floor((up % 3600) / 60);
-        document.getElementById('heroUptime').textContent = 'uptime ' + (h ? h + 'h ' : '') + m + 'm';
-    } catch (e) { /* leave placeholder */ }
+        const m = s.metrics || {};
+        document.getElementById('statUptime').textContent = fmtUptime(m.uptime_seconds);
+        document.getElementById('statRequests').textContent =
+            (m.request_count == null ? 'unavailable' : m.request_count);
+    } catch (e) {
+        document.getElementById('statUptime').textContent = 'unavailable';
+        document.getElementById('statRequests').textContent = 'unavailable';
+    }
 
-    // Capabilities — reported verbatim
     try {
         const c = await getJSON('/api/capabilities');
         const rows = [
@@ -156,18 +206,17 @@ function esc(s) {
             ['Background autonomy', c.background_autonomy],
         ];
         document.getElementById('capabilitiesBox').innerHTML = rows.map(([k, val]) =>
-            '<div class="kv-row"><span class="kv-key">' + esc(k) + '</span>' +
-            '<span class="kv-value"><span class="badge ' + (val ? 'success' : 'warning') + '">' +
-            (val ? 'yes' : 'no') + '</span></span></div>'
+            '<div class="gx-kv__row"><span class="gx-kv__key">' + gxEsc(k) + '</span>' +
+            '<span class="gx-kv__value">' + badgeHTML(val ? 'live' : 'unavailable', val ? 'yes' : 'no') + '</span></div>'
         ).join('');
 
         const notes = c.notes || [];
         document.getElementById('notesBox').innerHTML = notes.length
-            ? notes.map(n => '<li>' + esc(n) + '</li>').join('')
+            ? notes.map(n => '<li>' + gxEsc(n) + '</li>').join('')
             : '<li>No notes reported.</li>';
     } catch (e) {
         document.getElementById('capabilitiesBox').innerHTML =
-            '<div class="card-note">Could not read capabilities.</div>';
+            '<div class="gx-empty">Could not read capabilities.</div>';
         document.getElementById('notesBox').innerHTML = '<li>Could not read capabilities.</li>';
     }
 })();

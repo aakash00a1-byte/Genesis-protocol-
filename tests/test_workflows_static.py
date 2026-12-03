@@ -161,3 +161,18 @@ def test_self_improve_can_dispatch_ci_and_deploy() -> None:
     script = (WORKFLOWS.parent.parent / "scripts" / "self_improve.py").read_text(encoding="utf-8")
     assert '"ci.yml"' in script
     assert '"deploy-space.yml"' in script
+
+
+def test_space_mirror_excludes_binary_trees() -> None:
+    """The Space mirror must never carry binaries.
+
+    HF's pre-receive hook rejects a push that contains binary files, and the
+    Android tree ships .ttf fonts, so mirroring it made every deploy fail with
+    "Your push was rejected because it contains binary files".
+    """
+    script = Path(__file__).resolve().parent.parent / "scripts" / "hf_deploy.sh"
+    text = script.read_text(encoding="utf-8")
+    block = text.split("EXCLUDES=(", 1)[1].split(")", 1)[0]
+    entries = set(re.findall(r"'([^']+)'", block))
+    assert "android" in entries
+    assert "node_modules" in entries
