@@ -495,19 +495,20 @@ class GenesisAgent:
         tools = []
         query_lower = query.lower()
         
-        # CRITICAL: ALWAYS get real-time data for these topics
+        # Live lookups only. The date and weekday are already in the system
+        # prompt, so a bare "time"/"day"/"year" is not a reason to search: as
+        # substrings they matched "Monday" and "sometimes" and pulled live
+        # snippets into unrelated answers. "current" is gone too - it is a
+        # physics term ("current density") far more often than a news cue.
         realtime_keywords = [
-            # Date/Time
-            "date", "time", "din", "taarikh", "samay", "aj", "aaj", "kal", "pars",
-            "today", "tomorrow", "yesterday", "day", "month", "year",
             # Weather
-            "weather", "mausam", "baarish", "garmi", "sardi", "temprature", 
+            "weather", "mausam", "baarish", "garmi", "sardi", "temprature",
             "thand", "dhoom", "sunny", "rainy", "cloudy",
             # Current events
-            "news", "khabar", "latest", "current", "recent", "abhi", "right now",
-            # Search queries
-            "search", "find", "what is", "who is", "where is", "how is",
-            "kya hai", "kaun sa", "kitna", "kaisa",
+            "news", "khabar", "headline", "latest", "breaking", "current events",
+            "recent", "abhi", "right now", "aaj ka", "today's",
+            # A definitional question benefits from a source
+            "what is", "who is", "where is",
         ]
         
         # Weather and currency have exact, key-free providers, so they do not
@@ -547,7 +548,11 @@ class GenesisAgent:
         # can suppress a lookup ("what is 2+2" matched "what is").
         expression = self._math_expression(query)
 
-        if (any(kw in query_lower for kw in realtime_keywords)
+        def _mentions(keyword: str) -> bool:
+            # Whole words only: a substring match made "day" hit "Monday".
+            return re.search(rf"\b{re.escape(keyword)}\b", query_lower) is not None
+
+        if (any(_mentions(kw) for kw in realtime_keywords)
                 and not is_weather and not is_fx and not is_crypto
                 and not expression):
             tools.append("web_search")
