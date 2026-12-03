@@ -16,7 +16,11 @@ For what is true right now, use:
 
 | File | What it was |
 |------|-------------|
+| `AUTONOMOUS_DEPLOY.md` | Self-deploy guide (contradicts the no-self-deploy rule) |
 | `BUILD_STATUS.md` | Build progress snapshot |
+| `DEPLOYMENT_GUIDE.md` | Render deploy guide (superseded by HF Spaces) |
+| `GARDEN_MODE.md` | GARDEN MODE status snapshot |
+| `SKILLS_DOCUMENTATION.md` | Static skills list (superseded by `/agents`) |
 | `CAPABILITIES_REPORT.md` | Claimed capabilities |
 | `DAILY_REALITY_REPORT.md` | Daily status snapshot |
 | `ENTITY_FIX_REPORT.md` | Entity-routing fix note |

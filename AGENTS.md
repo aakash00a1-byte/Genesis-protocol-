@@ -330,6 +330,16 @@ stays on old code, which is how the "hello" fix appeared not to work.
 - Fix: raise the spending limit, or make the repo public (public repos get
   unlimited minutes, which is what the relay/heartbeat already assume), or
   deploy by hand.
+- **A binary file in the repo blocks every deploy.** HF's pre-receive hook
+  rejects a push that contains binaries ("Your push was rejected because it
+  contains binary files"), and the mirror copies the whole tree. Bundling three
+  `.ttf` fonts for the Android app made `deploy-space.yml` fail at the push
+  while the Space silently stayed on old code (2026-12-03). `scripts/hf_deploy.sh`
+  now excludes `android` (the Space serves the Flask app and never needed it),
+  and `tests/test_workflows_static.py::test_space_mirror_excludes_binary_trees`
+  pins that. Do not mirror a tree that carries binaries, and remember the mirror
+  never deletes: a tree dropped from `EXCLUDES` stays in the Space until it is
+  removed there by hand.
 - Manual deploy always works and is the reliable path:
   `HF_TOKEN=hf_... bash scripts/hf_deploy.sh`. It prints
   `Deployed <sha>`, then the Space rebuilds on its own (~1-2 min).
@@ -1387,6 +1397,24 @@ gates **proactive** sends to an active-hours window.
 `health_check.py` is deliberately NOT gated: it messages only on failure, so
 suppressing it would hide outages.
 
+### Android UI is one dark design system, in `ui/Theme.kt`
+
+Owner's spec: "OpenHands jaisa - all black & purple and yellow". Do not add a
+light theme, a second accent colour or a one-off button.
+
+- `GenesisPalette` (`ui/Theme.kt`) is the only colour source: background
+  `#08070B`, surface `#12101A`, surface-high `#1A1724`, border `#2A2438`,
+  purple `#A855F7` (action), purple-deep `#7C3AED`, yellow `#FFE165` (accent),
+  text `#F5F3FF`, muted `#A79FB8`, danger `#FF6B6B`.
+- `ui/Components.kt` holds the shared pieces: `GenesisWordmark`, `SectionLabel`
+  (uppercase yellow, letter-spaced), `GenesisTextField`, `PrimaryButton`,
+  `AccentTextButton`, `GenesisCard` (bordered; `accent = true` for the admin
+  card). Screens compose these instead of styling widgets inline.
+- `GenesisTheme` takes no `useDark` flag - dark is the only mode, so a device in
+  light mode does not flip the app.
+- Server values render in `MonoValue` (monospace). The palette is the only
+  place a hex literal belongs.
+
 ### A mobile token must rebuild the session, or admin routes 401 the real admin
 
 Found 2026-12-01 while wiring the app's Status tab. `login_required` exchanged
@@ -2368,3 +2396,71 @@ empty complete read, or a complete read containing `ERROR` lines, is also
   `web-flow`-signed squash commits - **no enforced rule was bypassed**. A
   self-authored PR is only blocked when `required_approving_review_count >= 1`,
   which this ruleset does not set.
+
+## Conversation context, honest status, channel parity (2026-11-24)
+
+- **The chat path now reads its own history.** `chat_history` was written on
+  every turn and never read back, so every message reached the model as a first
+  message. `/api/chat` passes this user's own recent turns as `history`, and the
+  Telegram webhook keeps a per-chat turn log (`ai/conversation.TurnStore`,
+  `GLUTEN_TURN_DB`) because it has no history table.
+- **`ai/conversation.py`** owns language (`english`/`hinglish`/`hindi`, a
+  filler-only message inherits the previous turn's language), intent
+  (`greeting`, `ack`, `status`, `short_question`, `research`) and the directive
+  that keeps replies short. **`ai/status_report.py`** answers self-status from
+  the task store and work-order queue only: IDLE when idle, `unknown` when the
+  store cannot be read - never "working on something".
+- **Conversational routing runs before the identity router.** `route_identity`
+  matches "what are you", so "what are you doing" was answered with a
+  capability dump and "hi" with the identity paragraph. Greeting/ack/status are
+  deterministic and now come first; an identity question ("tum kaun ho") still
+  routes to the identity answers.
+- **One `/api/chat/history` handler.** There were two; the later definition
+  silently shadowed the first, and the survivor answered `chats` while every
+  client reads `history`, so the app's conversation list rendered empty against
+  a working backend. Paging is validated (`page`, `per_page`; `limit` is an
+  accepted alias) and bounded by `MAX_PAGE_SIZE`.
+- **A duplicate `@app.route` is a silent shadowing bug, not a warning.** Check
+  `len([r for r in app.url_map.iter_rules() if str(r) == path])` before adding a
+  route; `tests/test_auth_and_isolation.py` pins the chat-history case.
+- **Sangh deliberation is owner-only.** `/api/sangh/history` and
+  `/api/sangh/deliberate` were `@login_required`, so any account could read
+  internal deliberations and spend provider credit. Only `/api/sangh/status`
+  (the roster) stays public.
+- **23 legacy entity routes require a session** (`/api/snapshot`,
+  `/api/archive/export`, `/api/preservation/*`, `/api/garden/*`,
+  `/api/infinity/*`, timeline/journal/wisdom/relationship writes). They were
+  open to anonymous visitors, including a snapshot `DELETE`.
+- **`GET /api/admin/research`** reports real cycles from
+  `data/research/ledger.jsonl` (stage names, entry count, chain verdict) for the
+  Control Room and Research Monitor. `GLUTEN_RESEARCH_LEDGER` points it at
+  another file. An empty ledger answers `cycles: []`; an unreadable one answers
+  `available: false` with the reason - it never fabricates a cycle.
+- **`/api/status` already reports `metrics.avg_provider_latency` and
+  `error_count`**, so the Control Room shows measured latency per provider
+  instead of claiming the data is missing.
+- **This sandbox has no JDK and no root**, so the APK cannot be built locally
+  (`ERROR: JAVA_HOME is not set`). Build it with `android.yml`
+  (`workflow_dispatch`) and download the `genesis-debug-apk` artifact; the job
+  runs `assembleDebug` plus `testDebugUnitTest`.
+
+## The Space mirror never deletes, so removals linger in production (2026-11-24)
+
+`scripts/hf_deploy.sh` copies the source tree into the Space with `tar`; it never
+removes a file the source dropped. Every removal therefore stayed alive in
+production: 175 files, including the quarantined `agent/`, `autonomy/`,
+`deploy/`, `financial/`, `self_sustaining/` packages (which must not be deployed
+at all), the `gluttony*` shims, `web/server_simple.py`, `web/realtime_server.py`,
+the dead templates, the whole Expo `mobile-app/` tree and its build cache. They
+were pruned by hand in a clone of the Space (commit `53e1018`) and the Space
+rebuilt clean.
+
+So deleting a file in GitHub does **not** delete it from the Space. After any
+removal, prune the Space too, and check with
+`comm -23 <(git -C space ls-files|sort) <(git ls-tree -r --name-only origin/main|sort)`:
+the only expected leftovers are `README.md`, `Dockerfile`, `Dockerfile.hf`,
+`.gitattributes` and `deploy/sha.txt`.
+
+`docs/screenshots` is now excluded from the mirror: HF's pre-receive hook rejects
+binary pushes (it rejected the Android `.ttf` fonts), and the review PNGs are 2 MB
+of evidence the Space never serves.

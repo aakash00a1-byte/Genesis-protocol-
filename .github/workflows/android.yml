@@ -40,8 +40,11 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Assemble debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+      # testDebugUnitTest is here because the JVM tests are the only thing that
+      # pins the chat markdown stripper (ui/PlainTextTest.kt). Assembling alone
+      # would let a regression in it ship silently.
+      - name: Assemble debug APK and run unit tests
+        run: ./gradlew assembleDebug testDebugUnitTest --no-daemon --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

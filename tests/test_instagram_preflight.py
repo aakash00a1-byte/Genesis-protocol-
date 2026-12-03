@@ -30,7 +30,7 @@ from genesis_protocol.instagram.dedupe import PublishLedger
 from genesis_protocol.instagram.preflight import account_ready, preflight
 from genesis_protocol.instagram.probe import probe_connection, refresh_long_lived_token
 
-NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+NOW = datetime.now(UTC)
 TOKEN = "EAAG-super-secret-token"
 IMG = "https://cdn.example.com/a.jpg"
 IMG2 = "https://cdn.example.com/b.jpg"
@@ -68,7 +68,7 @@ def account(**overrides) -> InstagramAccount:
         "ig_user_id": "17841400000000001",
         "login_type": "instagram_login",
         "token_env": "IG_TOKEN_ACME",
-        "token_expires_at": "2027-01-30T00:00:00Z",
+        "token_expires_at": (datetime.now(UTC) + timedelta(days=60)).isoformat().replace("+00:00", "Z"),
         "daily_cap": 25,
     }
     base.update(overrides)

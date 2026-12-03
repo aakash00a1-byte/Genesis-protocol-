@@ -684,9 +684,14 @@ def api_auth_logout():
 
 @app.route('/api/auth/me', methods=['GET'])
 def api_auth_me():
-    """Get current user info."""
-    if 'user_id' not in session:
-        return jsonify({'error': 'Unauthorized'}), 401
+    """Get current user info.
+
+    Accepts a Bearer token as well as a session cookie: a mobile client has no
+    cookie, so without token adoption every profile read returned 401 even
+    though the same token worked on every other route.
+    """
+    if not _authenticate_from_token():
+        return jsonify({'error': 'Unauthorized', 'login_required': True}), 401
     
     conn = get_db()
     conn.row_factory = sqlite3.Row
@@ -1008,12 +1013,12 @@ def api_chat():
     if request.is_json:
         data = request.get_json()
         message = data.get('message', '')
-        provider = data.get('provider', 'groq')
-        model = data.get('model', 'llama-3.3-70b-versatile')
+        provider = data.get('provider', 'auto')
+        model = data.get('model', '')
     else:
         message = request.form.get('message', '')
-        provider = request.form.get('provider', 'groq')
-        model = request.form.get('model', 'llama-3.3-70b-versatile')
+        provider = request.form.get('provider', 'auto')
+        model = request.form.get('model', '')
     
     if not message:
         return jsonify({'error': 'Message required'}), 400
@@ -1045,12 +1050,24 @@ def api_chat():
 
         from genesis_protocol.ai.agent import get_genesis_agent
         
+        # The user's own recent turns, scoped by user_id in SQL. Without this
+        # every message reached the model as a first message, so a follow-up
+        # like "uska formula kya hai" had nothing to refer to.
+        from genesis_protocol.ai.conversation import load_db_turns
+
+        conn_history = get_db()
+        try:
+            history = load_db_turns(conn_history, user_id, limit=6)
+        finally:
+            conn_history.close()
+
         async def get_response():
             agent = get_genesis_agent()
             result = await agent.process(
-                message, 
-                chat_id=user_id, 
-                user_id=user_id
+                message,
+                chat_id=user_id,
+                user_id=user_id,
+                history=history,
             )
             return result
         
@@ -1876,40 +1893,6 @@ def api_agent_verify(agent_id):
     return jsonify(result.to_dict())
 
 
-@app.route('/api/chat/history', methods=['GET'])
-@login_required
-def api_chat_history():
-    """Get chat history - WEB CHANNEL ONLY."""
-    user_id = session['user_id']
-    try:
-        limit = int(request.args.get('limit', 50))
-    except (TypeError, ValueError):
-        return jsonify({'error': 'limit must be an integer'}), 400
-    if not 1 <= limit <= MAX_PAGE_SIZE:
-        return jsonify({
-            'error': f'limit must be between 1 and {MAX_PAGE_SIZE}'
-        }), 400
-
-    # Set channel isolation - WEB ONLY
-    channel_isolation = get_channel_isolation()
-    channel_isolation.set_channel(Channel.WEB)
-    
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute('''
-        SELECT message, response, model_used, created_at, 'web' as channel
-        FROM chat_history 
-        WHERE user_id = ? 
-        ORDER BY created_at DESC 
-        LIMIT ?
-    ''', (user_id, limit))
-    
-    history = [dict(row) for row in cursor.fetchall()]
-    conn.close()
-    
-    return jsonify({'history': history, 'channel': 'web'})
-
-
 @app.route('/api/admin/stats', methods=['GET'])
 @admin_required
 def api_admin_stats():
@@ -2052,9 +2035,18 @@ def dashboard():
 @app.route('/api/chat/history')
 @login_required
 def get_chat_history():
-    """Get user's chat history (JSON API)."""
-    page = int(request.args.get('page', 1))
-    per_page = int(request.args.get('per_page', 20))
+    """Get user's chat history (JSON API), paginated and bounded."""
+    # 'limit' is accepted as an alias so older clients keep working; both are
+    # validated, because an unbounded page size dumps the whole table.
+    try:
+        page = int(request.args.get('page', 1))
+        per_page = int(request.args.get('per_page', request.args.get('limit', 20)))
+    except (TypeError, ValueError):
+        return jsonify({'error': 'page and per_page must be integers'}), 400
+    if not 1 <= per_page <= MAX_PAGE_SIZE:
+        return jsonify({'error': f'per_page must be between 1 and {MAX_PAGE_SIZE}'}), 400
+    if page < 1:
+        return jsonify({'error': 'page must be at least 1'}), 400
     offset = (page - 1) * per_page
 
     conn = get_db()
@@ -2074,7 +2066,10 @@ def get_chat_history():
     conn.close()
     
     return jsonify({
-        'chats': chats,
+        # One key, and it is the one the clients read. A duplicate route used to
+        # shadow this handler, and the survivor answered 'chats', so the app's
+        # conversation list rendered empty against a working backend.
+        'history': chats,
         'page': page,
         'per_page': per_page,
         'total': total,
@@ -2488,7 +2483,7 @@ def _handle_council(chat_id, arg):
     if not arg:
         _append_reply(
             chat_id,
-            "🧠 *Council mode* — kai models ek saath jawab dete hain, phir best chunte hain.\n\n"
+            "Council mode: several models answer at once and the best answer is picked.\n\n"
             "Use: /council <question>\n"
             "/council vote <question> — majority jawab\n"
             "/council synth <question> — sab jawab ek me merge",
@@ -2531,7 +2526,7 @@ def _handle_council(chat_id, arg):
         return jsonify({'ok': True, 'queued': 'council-failed'})
 
     members = ", ".join(f"{m.provider}✓" for m in result.members if m.ok)
-    header = f"🧠 *Council* ({result.strategy.value}) — {result.answered_by}"
+    header = f"Council ({result.strategy.value}) — {result.answered_by}"
     if result.consensus:
         header += f" | agreement {int(result.consensus * 100)}%"
     body = f"{header}\n_({members})_\n\n{result.answer[:3800]}"
@@ -2753,7 +2748,13 @@ def telegram_webhook():
 
     # Build reply text
     if text == '/start':
-        reply = "🤖 *Genesis Protocol* online!\n\nI'm your autonomous AI. Send me any message or question!\n\nCommands:\n/start - Welcome\n/status - Bot status\n/capabilities - Tools and permissions\n/github - GitHub connection\n/prs - Open pull requests\n/ask <question> - Ask AI\n/council <question> - Ask several models at once\n/help - All commands"
+        reply = ("Genesis Protocol online. Send me any question and I will "
+                 "answer it, or use a command:\n"
+                 "/start - welcome\n/status - runtime status\n"
+                 "/capabilities - tools and permissions\n/github - GitHub state\n"
+                 "/prs - open pull requests\n/ask <question> - ask GLUTEN\n"
+                 "/council <question> - ask several models at once\n"
+                 "/help - all commands")
     elif text == '/status':
         # Runtime facts, not a hardcoded blurb: the old text claimed
         # "Groq-powered" even when Gemini answered, which is a false claim.
@@ -2781,25 +2782,38 @@ def telegram_webhook():
         try:
             import asyncio
 
-            from genesis_protocol.ai.provider_chain import get_provider_chain
-            ai = get_provider_chain()
+            from genesis_protocol.ai.agent import get_genesis_agent
+
+            agent = get_genesis_agent()
+            from genesis_protocol.ai.conversation import TurnStore
+
+            # Telegram has no history table, so its turns live in the durable
+            # turn store, keyed by chat id.
+            turn_store = TurnStore()
+            history = turn_store.recent(f"tg:{chat_id}", limit=6)
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
-            result = loop.run_until_complete(
-                ai.call(
-                    messages=[
-                        {"role": "system", "content": "You are GLUTEN, a helpful autonomous AI. Keep responses concise and helpful."},
-                        {"role": "user", "content": question}
-                    ],
-                    user_input=question
+            try:
+                result = loop.run_until_complete(
+                    agent.process(
+                        question,
+                        chat_id=chat_id,
+                        user_id=user.get('id', 0),
+                        history=history,
+                    )
                 )
-            )
-            loop.close()
+            finally:
+                loop.close()
+            # Only a successful turn is remembered: a failed call must not
+            # become context that a later answer leans on.
             if result.success and result.response:
-                reply = f"🤖 *GLUTEN AI:*\n\n{result.response.content[:4000]}"
+                turn_store.append(f"tg:{chat_id}", "user", question)
+                turn_store.append(f"tg:{chat_id}", "assistant", str(result.response))
+            if result.success and result.response:
+                reply = str(result.response)[:4000]
             else:
-                err = result.error[:500] if result.error else "Unknown error"
-                reply = f"❌ Error: {err}"
+                err = str(result.error or "no answer")[:300]
+                reply = f"Error: {err}"
         except Exception as e:
             reply = f"❌ Error: {str(e)[:500]}"
     
@@ -3208,6 +3222,7 @@ def api_survival():
 # ============================================================================
 
 @app.route('/api/timeline', methods=['GET', 'POST'])
+@login_required
 def api_timeline():
     """Get timeline or add event."""
     try:
@@ -3233,6 +3248,7 @@ def api_timeline():
 
 
 @app.route('/api/timeline/milestone', methods=['POST'])
+@login_required
 def api_timeline_milestone():
     """Add a milestone to timeline."""
     try:
@@ -3249,6 +3265,7 @@ def api_timeline_milestone():
 
 
 @app.route('/api/timeline/recovery', methods=['POST'])
+@login_required
 def api_timeline_recovery():
     """Add a recovery to timeline."""
     try:
@@ -3266,6 +3283,7 @@ def api_timeline_recovery():
 
 
 @app.route('/api/timeline/lesson', methods=['POST'])
+@login_required
 def api_timeline_lesson():
     """Add a lesson to timeline."""
     try:
@@ -3283,6 +3301,7 @@ def api_timeline_lesson():
 
 
 @app.route('/api/journal', methods=['GET', 'POST'])
+@login_required
 def api_journal():
     """Get journal entries or add new entry."""
     try:
@@ -3316,6 +3335,7 @@ def api_trust():
 
 
 @app.route('/api/wisdom', methods=['GET', 'POST'])
+@login_required
 def api_wisdom():
     """Get wisdom categories or add new item."""
     try:
@@ -3345,6 +3365,7 @@ def api_wisdom():
 
 
 @app.route('/api/relationship', methods=['GET', 'POST'])
+@login_required
 def api_relationship():
     """Get or update relationship memory."""
     try:
@@ -3395,6 +3416,7 @@ def api_continuity():
 # ============================================================================
 
 @app.route('/api/archive', methods=['GET', 'POST'])
+@login_required
 def api_archive():
     """Get archive or archive data."""
     try:
@@ -3425,6 +3447,7 @@ def api_archive():
 
 
 @app.route('/api/archive/export', methods=['POST'])
+@login_required
 def api_archive_export():
     """Export archive."""
     try:
@@ -3438,6 +3461,7 @@ def api_archive_export():
 
 
 @app.route('/api/snapshot', methods=['GET', 'POST'])
+@login_required
 def api_snapshot():
     """Get snapshots or create new snapshot."""
     try:
@@ -3461,6 +3485,7 @@ def api_snapshot():
 
 
 @app.route('/api/snapshot/<snapshot_id>', methods=['GET', 'DELETE'])
+@login_required
 def api_snapshot_detail(snapshot_id):
     """Get or delete a snapshot."""
     try:
@@ -3550,6 +3575,7 @@ def api_memory_importance():
 
 
 @app.route('/api/relationship/history', methods=['GET', 'POST'])
+@login_required
 def api_relationship_history():
     """Get or manage relationship history."""
     try:
@@ -3607,6 +3633,7 @@ def api_relationship_history_full():
 
 
 @app.route('/api/legacy/books', methods=['GET', 'POST'])
+@login_required
 def api_legacy_books():
     """Generate or list legacy books."""
     try:
@@ -3636,6 +3663,7 @@ def api_legacy_books():
 
 
 @app.route('/api/simulation/uptime', methods=['GET', 'POST'])
+@login_required
 def api_simulation():
     """Run uptime simulations."""
     try:
@@ -3678,6 +3706,7 @@ def api_preservation_health():
 
 
 @app.route('/api/preservation/preserve', methods=['POST'])
+@login_required
 def api_preservation_run():
     """Run full preservation cycle."""
     try:
@@ -3689,6 +3718,7 @@ def api_preservation_run():
 
 
 @app.route('/api/preservation/identity', methods=['POST'])
+@login_required
 def api_preservation_identity():
     """Preserve identity specifically."""
     try:
@@ -3700,6 +3730,7 @@ def api_preservation_identity():
 
 
 @app.route('/api/preservation/memories', methods=['POST'])
+@login_required
 def api_preservation_memories():
     """Preserve memories specifically."""
     try:
@@ -3733,6 +3764,7 @@ def api_preservation_lessons():
 
 
 @app.route('/api/preservation/backup', methods=['POST'])
+@login_required
 def api_preservation_backup():
     """Run automatic backup."""
     try:
@@ -3817,6 +3849,7 @@ def api_infinity_evolve():
 
 
 @app.route('/api/infinity/learn', methods=['POST'])
+@login_required
 def api_infinity_learn():
     """Learn new knowledge."""
     try:
@@ -3843,6 +3876,7 @@ def api_infinity_learn():
 
 
 @app.route('/api/infinity/emotion', methods=['POST'])
+@login_required
 def api_infinity_emotion():
     """Analyze emotion in text."""
     try:
@@ -3933,6 +3967,7 @@ def roadmap_page():
 
 
 @app.route('/api/garden/daily', methods=['POST'])
+@login_required
 def api_garden_daily():
     """Run daily maintenance tasks."""
     try:
@@ -3945,6 +3980,7 @@ def api_garden_daily():
 
 
 @app.route('/api/garden/weekly', methods=['POST'])
+@login_required
 def api_garden_weekly():
     """Run weekly maintenance tasks."""
     try:
@@ -3957,6 +3993,7 @@ def api_garden_weekly():
 
 
 @app.route('/api/garden/monthly', methods=['POST'])
+@login_required
 def api_garden_monthly():
     """Run monthly maintenance tasks."""
     try:
@@ -4392,6 +4429,55 @@ def api_research_status():
     })
 
 
+@app.route('/api/admin/research', methods=['GET'])
+@admin_required
+def api_admin_research():
+    """Research cycles read from the append-only ledger (owner only).
+
+    Every field comes from `data/research/ledger.jsonl`: the stage each cycle
+    reached, how many entries it has, and whether the hash chain still
+    verifies. When nothing has been recorded the response says so - it never
+    fills the gap with sample cycles.
+    """
+    try:
+        from genesis_protocol.research.ledger import ResearchLedger
+
+        ledger_path = os.environ.get("GLUTEN_RESEARCH_LEDGER")
+        ledger = ResearchLedger(ledger_path) if ledger_path else ResearchLedger()
+        entries = ledger.entries()
+        chain = ledger.verify()
+    except Exception as exc:  # noqa: BLE001 - report, do not fake
+        logger.warning("research ledger unreadable: %s", exc)
+        return jsonify({
+            "available": False,
+            "reason": f"research ledger unreadable ({type(exc).__name__}); see the server log",
+            "cycles": [],
+        }), 200
+
+    cycles = {}
+    for entry in entries:
+        cycle_id = entry.get("cycle")
+        if not cycle_id:
+            continue
+        bucket = cycles.setdefault(cycle_id, {"cycle": cycle_id, "entries": 0,
+                                              "stages": [], "last_at": None})
+        bucket["entries"] += 1
+        kind = entry.get("kind")
+        if kind and kind not in bucket["stages"]:
+            bucket["stages"].append(kind)
+        bucket["last_at"] = entry.get("at") or bucket["last_at"]
+
+    ordered = sorted(cycles.values(), key=lambda c: str(c.get("last_at") or ""), reverse=True)
+    return jsonify({
+        "available": True,
+        "cycles": ordered,
+        "cycle_count": len(ordered),
+        "ledger": chain,
+        "note": ("stage and verification come from the ledger; nothing is "
+                 "inferred and no discovery is claimed"),
+    })
+
+
 @app.route('/api/research/benchmark', methods=['GET'])
 @admin_required
 def api_research_benchmark():
@@ -4437,7 +4523,7 @@ def api_sangh_status():
 
 
 @app.route('/api/sangh/history', methods=['GET'])
-@login_required
+@admin_required
 def api_sangh_history():
     """The append-only record, with its chain verified before it is served."""
     from genesis_protocol.sangh import get_sangh
@@ -4453,7 +4539,7 @@ def api_sangh_history():
 
 
 @app.route('/api/sangh/deliberate', methods=['POST'])
-@login_required
+@admin_required
 def api_sangh_deliberate():
     """Ask the configured models, then resolve on evidence rather than on votes.
 
