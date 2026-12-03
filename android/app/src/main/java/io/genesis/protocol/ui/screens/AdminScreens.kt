@@ -23,6 +23,7 @@ import io.genesis.protocol.list
 import io.genesis.protocol.num
 import io.genesis.protocol.obj
 import io.genesis.protocol.objects
+import io.genesis.protocol.strings
 import io.genesis.protocol.str
 import io.genesis.protocol.ui.AdminNav
 import io.genesis.protocol.ui.CardBox
@@ -66,6 +67,8 @@ fun ControlRoomScreen(ctx: ScreenCtx) {
     val stats = rememberRemote("control-stats") { ctx.api.adminStats() }
     val identity = rememberRemote("control-identity") { ctx.api.identity() }
     val github = rememberRemote("control-github") { ctx.api.github() }
+    val research = rememberRemote("control-research") { ctx.api.adminResearch() }
+    val status = rememberRemote("control-status") { ctx.api.serverStatus() }
 
     GenesisScreen(
         title = "Control Room",
@@ -118,6 +121,60 @@ fun ControlRoomScreen(ctx: ScreenCtx) {
             }
         }
 
+        SectionTitle("Provider Latency (Live)")
+        LoadView(status) { json ->
+            // Real numbers from /api/status. A provider the backend has not
+            // measured is absent, not shown as zero.
+            val metrics = json.obj("metrics")
+            val latency = metrics?.obj("avg_provider_latency")
+            CardBox {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("MEASURED BY THE BACKEND", style = GenesisType.MonoSm, color = GenesisPalette.Accent, modifier = Modifier.weight(1f))
+                    Tag("LIVE", Tone.SUCCESS)
+                }
+                if (latency == null || latency.length() == 0) {
+                    InfoRow("latency", "not reported by /api/status")
+                } else {
+                    latency.keys().asSequence().sorted().forEach { provider ->
+                        InfoRow(provider, "%.0f ms".format(latency.optDouble(provider)))
+                    }
+                }
+                InfoRow("errors", "${metrics?.num("error_count") ?: 0}")
+            }
+        }
+
+        SectionTitle("Active Cycles")
+        LoadView(research) { json ->
+            if (!json.flag("available")) {
+                // The endpoint reports why it could not read the ledger; that
+                // reason is shown instead of an invented cycle list.
+                CardBox(tone = Tone.ERROR) {
+                    Tag("UNAVAILABLE", Tone.ERROR)
+                    InfoRow("reason", json.str("reason", "not reported"))
+                }
+            } else {
+                val cycles = json.list("cycles")?.objects().orEmpty()
+                val ledger = json.obj("ledger")
+                CardBox(tone = if (cycles.isEmpty()) Tone.MUTED else Tone.SUCCESS) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("RESEARCH LEDGER", style = GenesisType.MonoSm, color = GenesisPalette.Accent, modifier = Modifier.weight(1f))
+                        Tag(if (ledger?.flag("ok") == true) "CHAIN VERIFIED" else "CHAIN BROKEN",
+                            if (ledger?.flag("ok") == true) Tone.SUCCESS else Tone.ERROR)
+                    }
+                    if (cycles.isEmpty()) {
+                        InfoRow("cycles", "none recorded")
+                        InfoRow("note", "the ledger is empty; no cycle is claimed")
+                    } else {
+                        cycles.take(4).forEach { cycle ->
+                            InfoRow(cycle.str("cycle", "-"),
+                                "${countOf(cycle, "entries")} entries · " +
+                                    cycle.list("stages")?.strings()?.joinToString(", ").orEmpty())
+                        }
+                    }
+                }
+            }
+        }
+
         SectionTitle("Operations Modules")
         ListRow(Glyph.MISSION, "Mission Overview", "Directive, objectives, verification", onClick = { ctx.onNavigate(Route.Mission) })
         ListRow(Glyph.AUTONOMY, "Autonomy Loop", "Cycles, PRs, bounded autonomy", onClick = { ctx.onNavigate(Route.AutonomyLoop) })
@@ -151,12 +208,33 @@ fun MissionScreen(ctx: ScreenCtx) {
             mission,
             unavailableHint = "The mission surface is owner-only. Sign in as an owner account (GLUTEN_OWNER_IDS) to read it.",
         ) { json ->
+            val byStatus = json.obj("by_status")
             if (json.length() == 0) {
                 EmptyBlock("The backend reported an empty mission state.")
             } else {
-                CardBox {
-                    Text("MISSION STATE", style = GenesisType.MonoSm, color = GenesisPalette.Accent)
-                    JsonBlock(json)
+                StatGrid(
+                    listOf(
+                        Stat("Missions", "${json.num("missions")}", "recorded"),
+                        Stat("Delegations", "${json.num("delegations")}", "handed down"),
+                    ),
+                )
+                val policy = json.str("autonomy")
+                if (policy.isNotBlank()) {
+                    NoticeCard("AUTONOMY POLICY", policy, Tone.PRIMARY)
+                }
+                SectionTitle("Scientific Objectives")
+                if (byStatus == null || byStatus.length() == 0) {
+                    EmptyBlock("No mission is recorded on this deployment yet, so there is no objective to show.")
+                } else {
+                    byStatus.keys().asSequence().sorted().forEach { id ->
+                        val status = byStatus.str(id, "-")
+                        CardBox {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(id, style = GenesisType.TitleMd, color = GenesisPalette.OnSurface, modifier = Modifier.weight(1f))
+                                Tag(status.uppercase(), provenanceTone(status))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -241,6 +319,7 @@ fun AutonomyLoopScreen(ctx: ScreenCtx) {
 fun ResearchMonitorScreen(ctx: ScreenCtx) {
     val research = rememberRemote("monitor-research") { ctx.api.researchStatus() }
     val datasets = rememberRemote("monitor-datasets") { ctx.api.researchDatasets() }
+    val cycles = rememberRemote("monitor-cycles") { ctx.api.adminResearch() }
     var filter by remember { mutableStateOf("All") }
     val filters = listOf("All", "Verified", "Unavailable")
 
@@ -252,6 +331,32 @@ fun ResearchMonitorScreen(ctx: ScreenCtx) {
         bottom = { AdminNav(ctx, Route.ResearchMonitor) },
     ) {
         LoadView(research) { status -> ResearchStatusCard(status) }
+
+        SectionTitle("Cycles On Record")
+        LoadView(cycles) { json ->
+            if (!json.flag("available")) {
+                CardBox(tone = Tone.ERROR) {
+                    Tag("UNAVAILABLE", Tone.ERROR)
+                    InfoRow("reason", json.str("reason", "not reported"))
+                }
+            } else {
+                val recorded = json.list("cycles")?.objects().orEmpty()
+                if (recorded.isEmpty()) {
+                    EmptyBlock("No research cycle has been recorded in the ledger yet. Nothing is shown rather than a sample cycle.")
+                } else {
+                    recorded.take(6).forEach { cycle ->
+                        CardBox {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(cycle.str("cycle", "-"), style = GenesisType.TitleMd, color = GenesisPalette.OnSurface, modifier = Modifier.weight(1f))
+                                Tag("${countOf(cycle, "entries")} ENTRIES", Tone.ACCENT)
+                            }
+                            InfoRow("stages reached", cycle.list("stages")?.strings()?.joinToString(", ").orEmpty())
+                            InfoRow("last entry", cycle.str("last_at", "-").take(19))
+                        }
+                    }
+                }
+            }
+        }
 
         SectionTitle("Integrity Ledger")
         FilterChips(filters, filter) { filter = it }

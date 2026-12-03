@@ -2396,3 +2396,50 @@ empty complete read, or a complete read containing `ERROR` lines, is also
   `web-flow`-signed squash commits - **no enforced rule was bypassed**. A
   self-authored PR is only blocked when `required_approving_review_count >= 1`,
   which this ruleset does not set.
+
+## Conversation context, honest status, channel parity (2026-11-24)
+
+- **The chat path now reads its own history.** `chat_history` was written on
+  every turn and never read back, so every message reached the model as a first
+  message. `/api/chat` passes this user's own recent turns as `history`, and the
+  Telegram webhook keeps a per-chat turn log (`ai/conversation.TurnStore`,
+  `GLUTEN_TURN_DB`) because it has no history table.
+- **`ai/conversation.py`** owns language (`english`/`hinglish`/`hindi`, a
+  filler-only message inherits the previous turn's language), intent
+  (`greeting`, `ack`, `status`, `short_question`, `research`) and the directive
+  that keeps replies short. **`ai/status_report.py`** answers self-status from
+  the task store and work-order queue only: IDLE when idle, `unknown` when the
+  store cannot be read - never "working on something".
+- **Conversational routing runs before the identity router.** `route_identity`
+  matches "what are you", so "what are you doing" was answered with a
+  capability dump and "hi" with the identity paragraph. Greeting/ack/status are
+  deterministic and now come first; an identity question ("tum kaun ho") still
+  routes to the identity answers.
+- **One `/api/chat/history` handler.** There were two; the later definition
+  silently shadowed the first, and the survivor answered `chats` while every
+  client reads `history`, so the app's conversation list rendered empty against
+  a working backend. Paging is validated (`page`, `per_page`; `limit` is an
+  accepted alias) and bounded by `MAX_PAGE_SIZE`.
+- **A duplicate `@app.route` is a silent shadowing bug, not a warning.** Check
+  `len([r for r in app.url_map.iter_rules() if str(r) == path])` before adding a
+  route; `tests/test_auth_and_isolation.py` pins the chat-history case.
+- **Sangh deliberation is owner-only.** `/api/sangh/history` and
+  `/api/sangh/deliberate` were `@login_required`, so any account could read
+  internal deliberations and spend provider credit. Only `/api/sangh/status`
+  (the roster) stays public.
+- **23 legacy entity routes require a session** (`/api/snapshot`,
+  `/api/archive/export`, `/api/preservation/*`, `/api/garden/*`,
+  `/api/infinity/*`, timeline/journal/wisdom/relationship writes). They were
+  open to anonymous visitors, including a snapshot `DELETE`.
+- **`GET /api/admin/research`** reports real cycles from
+  `data/research/ledger.jsonl` (stage names, entry count, chain verdict) for the
+  Control Room and Research Monitor. `GLUTEN_RESEARCH_LEDGER` points it at
+  another file. An empty ledger answers `cycles: []`; an unreadable one answers
+  `available: false` with the reason - it never fabricates a cycle.
+- **`/api/status` already reports `metrics.avg_provider_latency` and
+  `error_count`**, so the Control Room shows measured latency per provider
+  instead of claiming the data is missing.
+- **This sandbox has no JDK and no root**, so the APK cannot be built locally
+  (`ERROR: JAVA_HOME is not set`). Build it with `android.yml`
+  (`workflow_dispatch`) and download the `genesis-debug-apk` artifact; the job
+  runs `assembleDebug` plus `testDebugUnitTest`.

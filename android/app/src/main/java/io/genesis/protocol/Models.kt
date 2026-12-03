@@ -25,12 +25,16 @@ data class ChatReply(
     val text: String,
     val provider: String = "",
     val model: String = "",
+    val mode: String = "",
+    val toolsUsed: List<String> = emptyList(),
 ) {
     companion object {
         fun from(json: JSONObject): ChatReply = ChatReply(
             text = json.str("response").ifBlank { "The agent returned an empty reply." },
             provider = json.str("provider", json.str("provider_used")),
             model = json.str("model"),
+            mode = json.str("mode"),
+            toolsUsed = json.list("tools_used")?.strings().orEmpty(),
         )
     }
 }

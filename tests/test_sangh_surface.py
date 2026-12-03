@@ -16,6 +16,9 @@ def client():
     with test_client.session_transaction() as sess:
         sess["user_id"] = 1
         sess["username"] = "t"
+        # Deliberations and the deliberation record are internal: they expose
+        # research discussion and spend provider credit, so both are owner-only.
+        sess["role"] = "admin"
     return test_client
 
 
