@@ -74,6 +74,7 @@ class GenesisApi(private val baseUrl: String, private val token: String? = null)
     suspend fun github(): ApiResult<JSONObject> = get("/api/github")
     suspend fun me(): ApiResult<JSONObject> = get("/api/auth/me")
     suspend fun chatHistory(): ApiResult<JSONObject> = get("/api/chat/history")
+    suspend fun adminResearch(): ApiResult<JSONObject> = get("/api/admin/research")
 
     suspend fun memoryList(): ApiResult<List<MemoryItem>> =
         get("/api/memory") { json ->

@@ -24,6 +24,16 @@ from genesis_protocol.ai.scoring_engine import get_scoring_engine, ScoringEngine
 from genesis_protocol.ai.task_planner import get_task_planner, TaskPlanner, TaskType
 from genesis_protocol.ai.execution_loop import get_execution_loop, ExecutionLoop
 from genesis_protocol.ai.quality_judge import get_quality_judge, QualityJudge
+from genesis_protocol.ai.conversation import (
+    ack_reply,
+    build_turns,
+    classify_intent,
+    greeting_reply,
+    language_directive,
+    last_assistant_turn,
+    preferred_language,
+    style_directive,
+)
 from genesis_protocol.ai.autonomous_mode import (
     get_mode_manager, OperationMode, AutonomousModeManager, auto_mode_switch
 )
@@ -188,8 +198,9 @@ class GenesisAgent:
         self.scoring.set_claude_availability(claude_available)
         logger.info(f"Claude availability: {claude_available}")
     
-    async def process(self, query: str, chat_id: int = 0, 
-                      user_id: int = 0, force_mode: str = None) -> AgentResponse:
+    async def process(self, query: str, chat_id: int = 0,
+                      user_id: int = 0, force_mode: str = None,
+                      history: Optional[List[Dict[str, Any]]] = None) -> AgentResponse:
         """
         Process user query through the agent system.
         
@@ -207,6 +218,18 @@ class GenesisAgent:
         self._last_search_results = []
         
         try:
+            # Conversational routing comes before identity: "hi" and "what are
+            # you doing" are not identity questions, and answering them with a
+            # capability dump is the generic behaviour this replaces. All three
+            # cases are deterministic, so they read the same on every channel,
+            # and an acknowledgement is never answered as a new question.
+            language = preferred_language(query, history)
+            intent = classify_intent(query)
+            if intent in ('greeting', 'ack', 'status'):
+                return self._conversational_reply(
+                    query, intent, language, history, user_id, start_time
+                )
+
             # IDENTITY BYPASS: Check if identity question FIRST
             identity_result = route_identity(query)
             if identity_result and identity_result.get('is_identity'):
@@ -254,12 +277,19 @@ class GenesisAgent:
             # Add durable, user-approved cross-session memory (agentic store).
             memory_context = self._with_durable_memory(user_id, query, memory_context)
             
+            turns = build_turns(history)
+
             # In NORMAL mode: Simple direct response
             if not is_autonomous:
-                response = await self._process_normal(query, memory_context)
+                response = await self._process_normal(
+                    query, memory_context, turns=turns, language=language, intent=intent
+                )
             else:
                 # In AUTONOMOUS mode: Full agent behavior
-                response = await self._process_autonomous(query, memory_context, chat_id, user_id)
+                response = await self._process_autonomous(
+                    query, memory_context, chat_id, user_id,
+                    turns=turns, language=language, intent=intent,
+                )
                 tools_used = self._get_tools_used()
             
             # Calculate execution time
@@ -345,17 +375,74 @@ class GenesisAgent:
                 execution_time_ms=int((datetime.utcnow() - start_time).total_seconds() * 1000)
             )
     
-    async def _process_normal(self, query: str, context: str) -> AICallResult:
+    def _conversational_reply(self, query: str, intent: str, language: str,
+                              history: Optional[List[Dict[str, Any]]],
+                              user_id: int, start_time) -> "AgentResponse":
+        """Answer greeting / acknowledgement / self-status without the model.
+
+        None of these needs a provider, and routing them through one is what
+        produced invented activity. Self-status reads the task store and the
+        work-order queue, so an idle system says IDLE.
+        """
+        if intent == "greeting":
+            text = greeting_reply(language)
+            source = "greeting_rule"
+        elif intent == "ack":
+            text = ack_reply(query, language, last_assistant_turn(history))
+            source = "ack_rule"
+        else:
+            from genesis_protocol.agentic.policy import owner_ids_from_env
+            from genesis_protocol.ai.status_report import collect_state, render
+
+            is_owner = int(user_id or 0) in owner_ids_from_env()
+            mission_status = None
+            if is_owner:
+                try:
+                    from genesis_protocol.mission import MissionManager
+
+                    mission_status = MissionManager().status()
+                except Exception:  # noqa: BLE001 - absent mission surface is not an error
+                    mission_status = None
+            state = collect_state(
+                user_id,
+                include_work_orders=is_owner,
+                mission_status=mission_status,
+            )
+            text = render(state, language)
+            source = "status_report"
+
+        return AgentResponse(
+            success=True,
+            response=text,
+            mode=self.mode_manager.current_mode.value,
+            model_used=source,
+            provider_used=source,
+            quality_score=1.0,
+            planning_active=False,
+            tools_used=[],
+            memory_used=bool(history),
+            execution_time_ms=int((datetime.utcnow() - start_time).total_seconds() * 1000),
+        )
+
+    async def _process_normal(self, query: str, context: str,
+                              turns: Optional[List[Dict[str, str]]] = None,
+                              language: str = "hinglish",
+                              intent: str = "question") -> AICallResult:
         """Process in NORMAL mode - fast direct response."""
-        # Build system prompt
         system_prompt = self._get_system_prompt()
-        
-        # Build messages
-        messages = [{"role": "system", "content": system_prompt}]
-        
+
+        # The directives sit beside the system prompt so a provider cannot read
+        # the history without also seeing the language and the requested shape.
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "system", "content": language_directive(language)},
+            {"role": "system", "content": style_directive(intent, language)},
+        ]
+
         if context:
             messages.append({"role": "system", "content": f"Context: {context}"})
-        
+
+        messages.extend(turns or [])
         messages.append({"role": "user", "content": query})
         
         # Call provider chain
@@ -426,7 +513,10 @@ class GenesisAgent:
             return AICallResult(success=False, error=str(e))
     
     async def _process_autonomous(self, query: str, context: str,
-                                  chat_id: int, user_id: int) -> AICallResult:
+                                  chat_id: int, user_id: int,
+                                  turns: Optional[List[Dict[str, str]]] = None,
+                                  language: str = "hinglish",
+                                  intent: str = "question") -> AICallResult:
         """Process in AUTONOMOUS mode - full agent behavior."""
         try:
             # Check for tool usage first (Tool-First Intelligence)
@@ -448,7 +538,9 @@ class GenesisAgent:
                     )
             
             # Use normal processing with enhanced context
-            result = await self._process_normal(query, context)
+            result = await self._process_normal(
+                query, context, turns=turns, language=language, intent=intent
+            )
             result.model_used = f"[AUTONOMOUS] {result.model_used}"
             
             return result
@@ -463,7 +555,9 @@ class GenesisAgent:
                 query=query
             )
             # Fallback to normal mode
-            return await self._process_normal(query, context)
+            return await self._process_normal(
+                query, context, turns=turns, language=language, intent=intent
+            )
     
     def _with_durable_memory(self, user_id: int, query: str, base_context: str) -> str:
         """Append durable, user-approved memory to the chat context.
@@ -1178,8 +1272,9 @@ class GenesisAgent:
   under a stronger heading than its tag, and never drop the tag.
 
 **RESPONSE STYLE - CRITICAL:**
-- Write natural, flowing Hinglish (Hindi + English mix). Talk like a person, not
-  a manual.
+- Write natural, flowing Hinglish (Hindi + English mix) when the user writes
+  Hinglish. A LANGUAGE rule names the language for this turn; follow it, so an
+  English question gets an English answer. Talk like a person, not a manual.
 - Keep it short. Most answers are a few sentences, not a wall of bullets.
 - Do NOT turn an answer into a bullet list unless the user asked for a list or
   there are genuinely three or more separate items. Otherwise use plain prose.

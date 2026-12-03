@@ -343,6 +343,11 @@ class TestPresenceAPIs:
         """Test timeline API integration."""
         from web.app import app
         with app.test_client() as c:
+            # These entity routes now require a session: a public
+            # visitor must not mutate or export entity state.
+            with c.session_transaction() as _s:
+                _s['user_id'] = 1
+                _s['username'] = 't'
             # GET
             r = c.get('/api/timeline')
             assert r.status_code == 200
@@ -354,6 +359,11 @@ class TestPresenceAPIs:
         """Test journal API integration."""
         from web.app import app
         with app.test_client() as c:
+            # These entity routes now require a session: a public
+            # visitor must not mutate or export entity state.
+            with c.session_transaction() as _s:
+                _s['user_id'] = 1
+                _s['username'] = 't'
             r = c.get('/api/journal')
             assert r.status_code == 200
             data = r.get_json()
@@ -363,6 +373,11 @@ class TestPresenceAPIs:
         """Test trust API integration."""
         from web.app import app
         with app.test_client() as c:
+            # These entity routes now require a session: a public
+            # visitor must not mutate or export entity state.
+            with c.session_transaction() as _s:
+                _s['user_id'] = 1
+                _s['username'] = 't'
             r = c.get('/api/trust')
             assert r.status_code == 200
     
@@ -370,6 +385,11 @@ class TestPresenceAPIs:
         """Test wisdom API integration."""
         from web.app import app
         with app.test_client() as c:
+            # These entity routes now require a session: a public
+            # visitor must not mutate or export entity state.
+            with c.session_transaction() as _s:
+                _s['user_id'] = 1
+                _s['username'] = 't'
             r = c.get('/api/wisdom')
             assert r.status_code == 200
             data = r.get_json()
@@ -380,6 +400,11 @@ class TestPresenceAPIs:
         """Test relationship API integration."""
         from web.app import app
         with app.test_client() as c:
+            # These entity routes now require a session: a public
+            # visitor must not mutate or export entity state.
+            with c.session_transaction() as _s:
+                _s['user_id'] = 1
+                _s['username'] = 't'
             r = c.get('/api/relationship')
             assert r.status_code == 200
             data = r.get_json()
@@ -389,6 +414,11 @@ class TestPresenceAPIs:
         """Test dream mode API integration."""
         from web.app import app
         with app.test_client() as c:
+            # These entity routes now require a session: a public
+            # visitor must not mutate or export entity state.
+            with c.session_transaction() as _s:
+                _s['user_id'] = 1
+                _s['username'] = 't'
             r = c.get('/api/dream')
             assert r.status_code == 200
             data = r.get_json()
@@ -398,6 +428,11 @@ class TestPresenceAPIs:
         """Test continuity API integration."""
         from web.app import app
         with app.test_client() as c:
+            # These entity routes now require a session: a public
+            # visitor must not mutate or export entity state.
+            with c.session_transaction() as _s:
+                _s['user_id'] = 1
+                _s['username'] = 't'
             r = c.get('/api/continuity')
             assert r.status_code == 200
             data = r.get_json()

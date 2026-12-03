@@ -61,8 +61,10 @@ class _FakeAgent:
     def __init__(self):
         self.calls = []
 
-    async def process(self, query, chat_id=0, user_id=0, force_mode=None):
-        self.calls.append({"query": query, "chat_id": chat_id, "user_id": user_id})
+    async def process(self, query, chat_id=0, user_id=0, force_mode=None, history=None):
+        self.calls.append(
+            {"query": query, "chat_id": chat_id, "user_id": user_id, "history": history}
+        )
         return _FakeResult(response="1 + 1 ka jawab 2 hai.")
 
 
@@ -78,6 +80,8 @@ def test_free_text_goes_through_the_agent(client, tmp_path, monkeypatch):
     assert fake.calls, "the webhook answered without calling the agent"
     assert fake.calls[0]["query"] == "1 + 1"
     assert fake.calls[0]["chat_id"] == 42
+    # The webhook hands the agent this chat's own turns, not an empty list.
+    assert isinstance(fake.calls[0]["history"], list)
 
     queued = _replies(tmp_path / "replies.json")
     assert queued and queued[0]["text"] == "1 + 1 ka jawab 2 hai."

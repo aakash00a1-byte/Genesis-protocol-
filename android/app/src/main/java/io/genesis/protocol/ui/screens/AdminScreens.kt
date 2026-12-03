@@ -66,6 +66,7 @@ fun ControlRoomScreen(ctx: ScreenCtx) {
     val stats = rememberRemote("control-stats") { ctx.api.adminStats() }
     val identity = rememberRemote("control-identity") { ctx.api.identity() }
     val github = rememberRemote("control-github") { ctx.api.github() }
+    val research = rememberRemote("control-research") { ctx.api.adminResearch() }
 
     GenesisScreen(
         title = "Control Room",
@@ -115,6 +116,38 @@ fun ControlRoomScreen(ctx: ScreenCtx) {
                 }
                 InfoRow("repo", json.str("repo", "-"))
                 if (!connected) InfoRow("reason", json.str("reason", "not reported"))
+            }
+        }
+
+        SectionTitle("Active Cycles")
+        LoadView(research) { json ->
+            if (!json.flag("available")) {
+                // The endpoint reports why it could not read the ledger; that
+                // reason is shown instead of an invented cycle list.
+                CardBox(tone = Tone.ERROR) {
+                    Tag("UNAVAILABLE", Tone.ERROR)
+                    InfoRow("reason", json.str("reason", "not reported"))
+                }
+            } else {
+                val cycles = json.list("cycles")?.objects().orEmpty()
+                val ledger = json.obj("ledger")
+                CardBox(tone = if (cycles.isEmpty()) Tone.MUTED else Tone.SUCCESS) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("RESEARCH LEDGER", style = GenesisType.MonoSm, color = GenesisPalette.Accent, modifier = Modifier.weight(1f))
+                        Tag(if (ledger?.flag("ok") == true) "CHAIN VERIFIED" else "CHAIN BROKEN",
+                            if (ledger?.flag("ok") == true) Tone.SUCCESS else Tone.ERROR)
+                    }
+                    if (cycles.isEmpty()) {
+                        InfoRow("cycles", "none recorded")
+                        InfoRow("note", "the ledger is empty; no cycle is claimed")
+                    } else {
+                        cycles.take(4).forEach { cycle ->
+                            InfoRow(cycle.str("cycle", "-"),
+                                "${countOf(cycle, "entries")} entries · " +
+                                    cycle.list("stages")?.joinStrings().orEmpty())
+                        }
+                    }
+                }
             }
         }
 
