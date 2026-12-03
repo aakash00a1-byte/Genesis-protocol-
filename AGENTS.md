@@ -2443,3 +2443,24 @@ empty complete read, or a complete read containing `ERROR` lines, is also
   (`ERROR: JAVA_HOME is not set`). Build it with `android.yml`
   (`workflow_dispatch`) and download the `genesis-debug-apk` artifact; the job
   runs `assembleDebug` plus `testDebugUnitTest`.
+
+## The Space mirror never deletes, so removals linger in production (2026-11-24)
+
+`scripts/hf_deploy.sh` copies the source tree into the Space with `tar`; it never
+removes a file the source dropped. Every removal therefore stayed alive in
+production: 175 files, including the quarantined `agent/`, `autonomy/`,
+`deploy/`, `financial/`, `self_sustaining/` packages (which must not be deployed
+at all), the `gluttony*` shims, `web/server_simple.py`, `web/realtime_server.py`,
+the dead templates, the whole Expo `mobile-app/` tree and its build cache. They
+were pruned by hand in a clone of the Space (commit `53e1018`) and the Space
+rebuilt clean.
+
+So deleting a file in GitHub does **not** delete it from the Space. After any
+removal, prune the Space too, and check with
+`comm -23 <(git -C space ls-files|sort) <(git ls-tree -r --name-only origin/main|sort)`:
+the only expected leftovers are `README.md`, `Dockerfile`, `Dockerfile.hf`,
+`.gitattributes` and `deploy/sha.txt`.
+
+`docs/screenshots` is now excluded from the mirror: HF's pre-receive hook rejects
+binary pushes (it rejected the Android `.ttf` fonts), and the review PNGs are 2 MB
+of evidence the Space never serves.
