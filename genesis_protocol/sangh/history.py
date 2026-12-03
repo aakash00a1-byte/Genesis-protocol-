@@ -32,6 +32,10 @@ class SanghHistory:
     def task(self, task_id: str) -> list[dict]:
         return self.ledger.entries(task_id)
 
+    def export(self, task_id: str | None = None, limit: int | None = 200) -> list[dict]:
+        """Entries for an API response, free text redacted (see ``ResearchLedger.export``)."""
+        return self.ledger.export(cycle_id=task_id or None, limit=limit)
+
     def verify(self) -> dict:
         return self.ledger.verify()
 

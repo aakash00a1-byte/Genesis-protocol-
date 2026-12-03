@@ -7,8 +7,8 @@ refuse on its own:
 1. the emergency kill switch (shared with P6) is not engaged;
 2. the resource governor's mode permits the kind of work;
 3. the scope's rate limit has room;
-4. the scope's budget has room;
-5. the runaway guard has not flagged the current step stream.
+4. the runaway guard has not flagged the current step stream;
+5. the scope's budget has room.
 
 On success the action's cost/tokens are consumed and the step is recorded. On any
 refusal the reason is returned and nothing is consumed - a refused action is free.
