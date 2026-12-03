@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108" role="img" aria-label="GENESIS">
+  <defs>
+    <linearGradient id="gxBg" x1="6" y1="0" x2="102" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0A0812"/>
+      <stop offset="0.55" stop-color="#170A2B"/>
+      <stop offset="1" stop-color="#241046"/>
+    </linearGradient>
+    <radialGradient id="gxGlow" cx="54" cy="54" r="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#A855F7" stop-opacity="0.36"/>
+      <stop offset="0.6" stop-color="#22D3EE" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#22D3EE" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gxRing" x1="23" y1="23" x2="85" y2="85" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#A855F7"/>
+      <stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+  </defs>
+  <rect width="108" height="108" rx="24" fill="url(#gxBg)"/>
+  <circle cx="54" cy="54" r="44" fill="url(#gxGlow)"/>
+  <circle cx="54" cy="54" r="31" fill="none" stroke="url(#gxRing)" stroke-width="1.8" opacity="0.7"/>
+  <path d="M68.1,39.9 A20,20 0 1,0 74,54" fill="none" stroke="#F5F3FF" stroke-width="5.4" stroke-linecap="round"/>
+  <path d="M60,54 H74" stroke="#F5F3FF" stroke-width="5.4" stroke-linecap="round"/>
+  <circle cx="54" cy="23" r="3.2" fill="#FFE165"/>
+  <circle cx="80.8" cy="38.5" r="2.4" fill="#22D3EE"/>
+  <circle cx="27.2" cy="69.5" r="2.4" fill="#A855F7"/>
+</svg>

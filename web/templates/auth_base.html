@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="dark">
     <title>{% block title %}GLUTEN{% endblock %}</title>
     <meta name="robots" content="noindex">
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23A855F7'/><text x='16' y='22' font-size='15' text-anchor='middle' fill='%2308070B' font-family='monospace' font-weight='bold'>GX</text></svg>">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/genesis-mark.svg') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;600;700&family=Commissioner:wght@400;500;600&family=Source+Code+Pro:wght@400;500&display=swap" rel="stylesheet">
@@ -124,7 +124,7 @@
     <div class="gx-void-fallback" aria-hidden="true"></div>
     <main class="auth-card" data-gx-reveal>
         <div class="auth-brand">
-            <span class="gx-mark" aria-hidden="true">GX</span>
+            <span class="gx-mark" aria-hidden="true"><svg viewBox="0 0 108 108" focusable="false"><rect width="108" height="108" rx="24" fill="#0A0812"/><circle cx="54" cy="54" r="44" fill="#A855F7" opacity=".22"/><circle cx="54" cy="54" r="31" fill="none" stroke="#A855F7" stroke-width="2" opacity=".65"/><path d="M68.1,39.9 A20,20 0 1,0 74,54" fill="none" stroke="#F5F3FF" stroke-width="6" stroke-linecap="round"/><path d="M60,54 H74" stroke="#F5F3FF" stroke-width="6" stroke-linecap="round"/><circle cx="54" cy="23" r="3.4" fill="#FFE165"/></svg></span>
             <div>
                 <h1>GENESIS</h1>
                 <p>AI Sangh · science platform</p>

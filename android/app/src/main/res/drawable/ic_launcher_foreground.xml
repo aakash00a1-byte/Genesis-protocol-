@@ -1,13 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- GENESIS mark: an orbital ring, a G cut from it, and three satellites.
+     Everything stays inside the 66dp adaptive safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#4ADE80"
-        android:pathData="M54,30a24,24 0,1 0,0.1 0zM54,38a16,16 0,1 1,-0.1 0z" />
+        android:pathData="M54,23 A31,31 0 1,1 53.9,23"
+        android:strokeWidth="1.6"
+        android:strokeAlpha="0.6"
+        android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="23"
+                android:startY="23"
+                android:endX="85"
+                android:endY="85">
+                <item android:offset="0" android:color="#FFA855F7" />
+                <item android:offset="1" android:color="#FF22D3EE" />
+            </gradient>
+        </aapt:attr>
+    </path>
     <path
-        android:fillColor="#4ADE80"
-        android:pathData="M52,54h22v4h-22z" />
+        android:pathData="M68.1,39.9 A20,20 0 1,0 74,54"
+        android:strokeWidth="5.2"
+        android:strokeColor="#FFF5F3FF"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M60,54 H74"
+        android:strokeWidth="5.2"
+        android:strokeColor="#FFF5F3FF"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M54,23 m-3.2,0 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0"
+        android:fillColor="#FFFFE165" />
+    <path
+        android:pathData="M80.8,38.5 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0"
+        android:fillColor="#FF22D3EE" />
+    <path
+        android:pathData="M27.2,69.5 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0"
+        android:fillColor="#FFA855F7" />
 </vector>
