@@ -9,180 +9,144 @@
     <meta property="og:type" content="website">
     <meta property="og:title" content="{% block og_title %}GLUTEN{% endblock %}">
     <meta property="og:description" content="{% block og_description %}A governed AI agent. Every claim on this site is read from live runtime state.{% endblock %}">
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%236366f1'/><text x='16' y='23' font-size='20' text-anchor='middle' fill='white' font-family='system-ui'>&#9889;</text></svg>">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23A855F7'/><text x='16' y='22' font-size='15' text-anchor='middle' fill='%2308070B' font-family='monospace' font-weight='bold'>GX</text></svg>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;600;700&family=Commissioner:wght@400;500;600&family=Source+Code+Pro:wght@400;500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/stitch.css') }}">
     {% block extra_head %}{% endblock %}
 </head>
-<body>
-    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+<body class="gx-body">
+    <canvas class="gx-void" aria-hidden="true"></canvas>
+    <div class="gx-void-fallback" aria-hidden="true"></div>
+    <div class="gx-scrim" id="gxScrim"></div>
 
-    <div class="app-container">
-        <aside class="sidebar" id="sidebar">
-            <div class="sidebar-header">
-                <a href="/" class="brand" aria-label="GLUTEN home">
-                    <span class="brand-mark">⚡</span>
-                    <span class="brand-text">
-                        <span class="brand-name">GLUTEN</span>
-                        <span class="brand-version">AI agent</span>
-                    </span>
-                </a>
-                <button class="new-chat-btn" onclick="window.location.href='/chat'">
-                    <span aria-hidden="true">+</span>
-                    <span>New chat</span>
-                </button>
+    {% set is_admin = session.get('role') == 'admin' %}
+    <div class="gx-shell {% block shell_variant %}gx-shell--public{% endblock %}">
+        <header class="gx-topbar">
+            <div class="gx-topbar__id">
+                <button class="gx-iconbtn" type="button" data-gx-rail-toggle aria-expanded="false"
+                        aria-controls="gxRail" aria-label="Open navigation">☰</button>
+                <span class="gx-mark" aria-hidden="true">GX</span>
+                <div style="min-width:0;">
+                    <div class="gx-topbar__title">{% block header_title %}GLUTEN{% endblock %}</div>
+                    <span class="gx-topbar__sub">{% block header_sub %}{% if is_admin %}Genesis · Admin{% else %}Genesis · Science{% endif %}{% endblock %}</span>
+                </div>
             </div>
+            <div class="gx-topbar__actions">
+                <span class="gx-badge gx-badge--historical" id="gxRuntimeBadge" title="Runtime health, read from /api/health">
+                    <span class="gx-badge__dot" aria-hidden="true"></span><span id="gxRuntimeText">checking</span>
+                </span>
+                {% if session.get('user_id') %}
+                <span class="gx-badge" title="Signed in">{{ session.get('username') }}</span>
+                {% if is_admin %}<a href="/admin" class="gx-iconbtn" title="Control room" aria-label="Control room">◈</a>{% endif %}
+                <a href="/logout" class="gx-iconbtn" title="Sign out" aria-label="Sign out">⏻</a>
+                {% else %}
+                <a href="/login" class="gx-btn gx-btn--ghost" style="padding:6px 12px;">Sign in</a>
+                {% endif %}
+            </div>
+        </header>
 
-            <nav class="sidebar-nav" aria-label="Primary">
-                <div class="nav-section">
-                    <div class="nav-section-title">Workspace</div>
-                    <a href="/chat" class="nav-item {% if request.endpoint == 'chat' %}active{% endif %}">
-                        <span class="nav-item-icon" aria-hidden="true">💬</span>
-                        <span class="nav-item-text">Chat</span>
+        <aside class="gx-rail" id="gxRail" aria-label="Primary">
+            <a href="/" class="gx-rail__brand" aria-label="GENESIS home">
+                <span class="gx-mark" aria-hidden="true">GX</span>
+                <span>
+                    <strong>GENESIS</strong>
+                    <span>AI Sangh</span>
+                </span>
+            </a>
+
+            <nav class="gx-nav">
+                <div class="gx-nav__section">
+                    <div class="gx-nav__label">Science</div>
+                    <a href="/" class="gx-nav__link {% if request.path == '/' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">◎</span><span>Overview</span>
                     </a>
-                    <a href="/agent" class="nav-item {% if request.endpoint == 'agent_workspace' %}active{% endif %}">
-                        <span class="nav-item-icon" aria-hidden="true">⚡</span>
-                        <span class="nav-item-text">Agent</span>
+                    <a href="/chat" class="gx-nav__link {% if request.path == '/chat' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">⌁</span><span>Console</span>
                     </a>
-                    <a href="/agents" class="nav-item {% if request.endpoint == 'page_/agents' %}active{% endif %}">
-                        <span class="nav-item-icon" aria-hidden="true">🤖</span>
-                        <span class="nav-item-text">Skills</span>
+                    <a href="/knowledge" class="gx-nav__link {% if request.path == '/knowledge' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">▤</span><span>Knowledge</span>
                     </a>
-                    <a href="/models" class="nav-item {% if request.endpoint == 'page_/models' %}active{% endif %}">
-                        <span class="nav-item-icon" aria-hidden="true">🧠</span>
-                        <span class="nav-item-text">Models</span>
+                    <a href="/memory" class="gx-nav__link {% if request.path == '/memory' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">◍</span><span>Memory</span>
+                    </a>
+                    <a href="/history" class="gx-nav__link {% if request.path == '/history' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">◷</span><span>History</span>
                     </a>
                 </div>
 
-                <div class="nav-section">
-                    <div class="nav-section-title">Knowledge</div>
-                    <a href="/knowledge" class="nav-item {% if request.endpoint == 'page_/knowledge' %}active{% endif %}">
-                        <span class="nav-item-icon" aria-hidden="true">📚</span>
-                        <span class="nav-item-text">Knowledge</span>
+                <div class="gx-nav__section">
+                    <div class="gx-nav__label">Instruments</div>
+                    <a href="/agent" class="gx-nav__link {% if request.path == '/agent' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">⟡</span><span>Agent</span>
                     </a>
-                    <a href="/memory" class="nav-item {% if request.endpoint == 'page_/memory' %}active{% endif %}">
-                        <span class="nav-item-icon" aria-hidden="true">💾</span>
-                        <span class="nav-item-text">Memory</span>
+                    <a href="/agents" class="gx-nav__link {% if request.path == '/agents' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">◇</span><span>Skills</span>
                     </a>
-                    <a href="/history" class="nav-item {% if request.endpoint == 'page_/history' %}active{% endif %}">
-                        <span class="nav-item-icon" aria-hidden="true">📜</span>
-                        <span class="nav-item-text">History</span>
+                    <a href="/models" class="gx-nav__link {% if request.path == '/models' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">⌬</span><span>Models</span>
                     </a>
-                </div>
-
-                <div class="nav-section">
-                    <div class="nav-section-title">Tools</div>
-                    <a href="/tools" class="nav-item {% if request.endpoint == 'page_/tools' %}active{% endif %}">
-                        <span class="nav-item-icon" aria-hidden="true">🔧</span>
-                        <span class="nav-item-text">Tools</span>
+                    <a href="/tools" class="gx-nav__link {% if request.path == '/tools' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">⌘</span><span>Tools</span>
                     </a>
-                    <a href="/files" class="nav-item {% if request.endpoint == 'page_/files' %}active{% endif %}">
-                        <span class="nav-item-icon" aria-hidden="true">📁</span>
-                        <span class="nav-item-text">Files</span>
+                    <a href="/files" class="gx-nav__link {% if request.path == '/files' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">▣</span><span>Files</span>
                     </a>
-                    <a href="/voice" class="nav-item {% if request.endpoint == 'page_/voice' %}active{% endif %}">
-                        <span class="nav-item-icon" aria-hidden="true">🎤</span>
-                        <span class="nav-item-text">Voice</span>
+                    <a href="/voice" class="gx-nav__link {% if request.path == '/voice' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">◉</span><span>Voice</span>
                     </a>
                 </div>
 
-                <div class="nav-section">
-                    <div class="nav-section-title">System</div>
-                    <a href="/prompts" class="nav-item {% if request.endpoint == 'page_/prompts' %}active{% endif %}">
-                        <span class="nav-item-icon" aria-hidden="true">📝</span>
-                        <span class="nav-item-text">Prompts</span>
+                <div class="gx-nav__section">
+                    <div class="gx-nav__label">System</div>
+                    <a href="/prompts" class="gx-nav__link {% if request.path == '/prompts' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">≡</span><span>Prompts</span>
                     </a>
-                    <a href="/settings" class="nav-item {% if request.endpoint == 'settings' %}active{% endif %}">
-                        <span class="nav-item-icon" aria-hidden="true">⚙️</span>
-                        <span class="nav-item-text">Settings</span>
+                    <a href="/settings" class="gx-nav__link {% if request.path == '/settings' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">⚙</span><span>Settings</span>
                     </a>
-                    {% if session.get('role') == 'admin' %}
-                    <a href="/admin" class="nav-item {% if request.endpoint == 'admin' %}active{% endif %}">
-                        <span class="nav-item-icon" aria-hidden="true">🛡️</span>
-                        <span class="nav-item-text">Admin</span>
-                    </a>
-                    {% endif %}
                 </div>
+
+                {% if is_admin %}
+                <div class="gx-nav__section">
+                    <div class="gx-nav__label">Restricted</div>
+                    <a href="/admin" class="gx-nav__link {% if request.path == '/admin' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">◈</span><span>Control Room</span>
+                    </a>
+                </div>
+                {% endif %}
             </nav>
 
-            <div class="sidebar-footer">
-                <div class="status-block" id="runtimeStatus" aria-live="polite">
-                    <div class="status-row">
-                        <span>Status</span>
-                        <span class="status-value" id="statusRuntime"><span class="dot unknown"></span> checking</span>
+            <div class="gx-rail__foot" id="runtimeStatus" aria-live="polite">
+                <div class="gx-kv">
+                    <div class="gx-kv__row">
+                        <span class="gx-kv__key">Runtime</span>
+                        <span class="gx-kv__value" id="statusRuntime">checking</span>
                     </div>
-                    <div class="status-row">
-                        <span>Providers</span>
-                        <span class="status-value" id="statusProviders">—</span>
+                    <div class="gx-kv__row">
+                        <span class="gx-kv__key">Providers</span>
+                        <span class="gx-kv__value" id="statusProviders">—</span>
                     </div>
-                    <div class="status-row">
-                        <span>Version</span>
-                        <span class="status-value" id="statusVersion">—</span>
+                    <div class="gx-kv__row">
+                        <span class="gx-kv__key">Version</span>
+                        <span class="gx-kv__value" id="statusVersion">—</span>
                     </div>
                 </div>
             </div>
         </aside>
 
-        <main class="main-content">
-            <header class="header">
-                <div class="header-left">
-                    <button class="header-btn mobile-menu-btn" id="mobileMenuBtn" aria-label="Open navigation">☰</button>
-                    <button class="header-btn" id="sidebarToggle" aria-label="Collapse navigation">‹</button>
-                    <h1 class="header-title">{% block header_title %}GLUTEN{% endblock %}</h1>
-                </div>
-                <div class="header-right">
-                    {% if session.get('user_id') %}
-                    <span class="badge" title="Signed in">{{ session.get('username') }}</span>
-                    <a href="/settings" class="header-btn" title="Settings" aria-label="Settings">⚙️</a>
-                    <a href="/logout" class="header-btn" title="Sign out" aria-label="Sign out">🚪</a>
-                    {% else %}
-                    <a href="/login" class="btn btn-ghost btn-sm">Sign in</a>
-                    <a href="/register" class="btn btn-primary btn-sm">Create account</a>
-                    {% endif %}
-                </div>
-            </header>
-
-            <div class="page-content {% block content_class %}{% endblock %}">
+        <main class="gx-main">
+            <div class="gx-content {% block content_class %}{% endblock %}">
+                {% block page_intro %}{% endblock %}
                 {% block content %}{% endblock %}
             </div>
         </main>
     </div>
 
+    <script src="{{ url_for('static', filename='js/stitch.js') }}" defer></script>
     <script>
-        // --- Sidebar behaviour ---
-        (function () {
-            const sidebar = document.getElementById('sidebar');
-            const overlay = document.getElementById('sidebarOverlay');
-            const toggle = document.getElementById('sidebarToggle');
-            const mobileBtn = document.getElementById('mobileMenuBtn');
-            if (!sidebar) return;
-
-            const isMobile = () => window.innerWidth <= 900;
-
-            if (localStorage.getItem('gluten.sidebar') === 'collapsed' && !isMobile()) {
-                sidebar.classList.add('collapsed');
-            }
-
-            toggle && toggle.addEventListener('click', () => {
-                if (isMobile()) return;
-                sidebar.classList.toggle('collapsed');
-                localStorage.setItem(
-                    'gluten.sidebar',
-                    sidebar.classList.contains('collapsed') ? 'collapsed' : 'expanded'
-                );
-            });
-
-            const openMobile = (open) => {
-                sidebar.classList.toggle('mobile-open', open);
-                overlay.classList.toggle('visible', open);
-            };
-            mobileBtn && mobileBtn.addEventListener('click', () => openMobile(true));
-            overlay && overlay.addEventListener('click', () => openMobile(false));
-            window.addEventListener('resize', () => { if (!isMobile()) openMobile(false); });
-        })();
-
         // --- Toast helper (never reports a success that did not happen) ---
         function showToast(message, type) {
             const el = document.createElement('div');
@@ -198,26 +162,31 @@
             const runtime = document.getElementById('statusRuntime');
             const providers = document.getElementById('statusProviders');
             const version = document.getElementById('statusVersion');
+            const badge = document.getElementById('gxRuntimeBadge');
+            const badgeText = document.getElementById('gxRuntimeText');
+
+            function setBadge(kind, text) {
+                if (!badge || !badgeText) return;
+                badge.className = 'gx-badge gx-badge--' + kind;
+                badgeText.textContent = text;
+            }
 
             async function refresh() {
                 try {
                     const res = await fetch('/api/health', { headers: { 'Accept': 'application/json' } });
-                    if (runtime) {
-                        runtime.innerHTML = res.ok
-                            ? '<span class="dot online"></span> online'
-                            : '<span class="dot offline"></span> degraded';
-                    }
+                    const healthy = res.ok;
+                    if (runtime) runtime.textContent = healthy ? 'online' : 'degraded';
+                    setBadge(healthy ? 'live' : 'unavailable', healthy ? 'live' : 'degraded');
                 } catch (e) {
-                    if (runtime) runtime.innerHTML = '<span class="dot offline"></span> unreachable';
+                    if (runtime) runtime.textContent = 'unreachable';
+                    setBadge('unavailable', 'unreachable');
                 }
                 try {
                     const res = await fetch('/api/identity', { headers: { 'Accept': 'application/json' } });
                     const d = await res.json();
                     const avail = (d.providers || []).filter(p => p.available);
                     if (providers) {
-                        providers.textContent = avail.length
-                            ? avail.length + ' available'
-                            : 'none configured';
+                        providers.textContent = avail.length ? avail.length + ' live' : 'none';
                         providers.title = avail.length
                             ? avail.map(p => p.name + (p.model ? ' (' + p.model + ')' : '')).join('\n')
                             : 'No provider credential is configured.';

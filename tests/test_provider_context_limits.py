@@ -285,7 +285,7 @@ async def test_agent_reports_provider_failure_not_empty_response(caplog):
     )
 
     with caplog.at_level(logging.ERROR, logger="ai.agent"):
-        result = await agent.process("hello")
+        result = await agent.process("what is vacuum energy")
 
     assert "Provider Error Encountered" in result.response
     assert "Provider returned empty" not in result.response

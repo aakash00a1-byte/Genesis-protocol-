@@ -22,10 +22,17 @@ SRC="${SRC_DIR:-$(cd "$(dirname "$0")/.." && pwd)}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+# `android` is excluded because the Space is the Python web app, and HF's
+# pre-receive hook rejects binary files: the bundled .ttf fonts made every
+# deploy fail with "Your push was rejected because it contains binary files".
+# Never mirror a tree that carries binaries into the Space.
 EXCLUDES=(
   '.git' '.env' '.venv' 'venv' '__pycache__' '*.pyc' '*.db'
   'node_modules' '.agents' '.openhands' '.pytest_cache' '.ruff_cache'
-  '.agent_tmp' '.mypy_cache' 'workspace'
+  '.agent_tmp' '.mypy_cache' 'workspace' 'android'
+  # Review evidence, not runtime: 2 MB of PNGs would hit the same binary
+  # pre-receive rejection as the Android fonts.
+  'docs/screenshots'
 )
 
 echo "[1/5] Cloning Space ${SPACE} ..."

@@ -388,6 +388,11 @@ class TestLegacyAPIs:
         """Test archive API."""
         from web.app import app
         with app.test_client() as c:
+            # These entity routes now require a session: a public
+            # visitor must not mutate or export entity state.
+            with c.session_transaction() as _s:
+                _s['user_id'] = 1
+                _s['username'] = 't'
             r = c.get('/api/archive')
             assert r.status_code == 200
             data = r.get_json()
@@ -397,6 +402,11 @@ class TestLegacyAPIs:
         """Test snapshot API."""
         from web.app import app
         with app.test_client() as c:
+            # These entity routes now require a session: a public
+            # visitor must not mutate or export entity state.
+            with c.session_transaction() as _s:
+                _s['user_id'] = 1
+                _s['username'] = 't'
             r = c.get('/api/snapshot')
             assert r.status_code == 200
             data = r.get_json()
@@ -406,6 +416,11 @@ class TestLegacyAPIs:
         """Test knowledge graph API."""
         from web.app import app
         with app.test_client() as c:
+            # These entity routes now require a session: a public
+            # visitor must not mutate or export entity state.
+            with c.session_transaction() as _s:
+                _s['user_id'] = 1
+                _s['username'] = 't'
             r = c.get('/api/knowledge')
             assert r.status_code == 200
             data = r.get_json()
@@ -415,6 +430,11 @@ class TestLegacyAPIs:
         """Test memory importance API."""
         from web.app import app
         with app.test_client() as c:
+            # These entity routes now require a session: a public
+            # visitor must not mutate or export entity state.
+            with c.session_transaction() as _s:
+                _s['user_id'] = 1
+                _s['username'] = 't'
             r = c.get('/api/memory/importance')
             assert r.status_code == 200
     
@@ -422,6 +442,11 @@ class TestLegacyAPIs:
         """Test relationship history API."""
         from web.app import app
         with app.test_client() as c:
+            # These entity routes now require a session: a public
+            # visitor must not mutate or export entity state.
+            with c.session_transaction() as _s:
+                _s['user_id'] = 1
+                _s['username'] = 't'
             r = c.get('/api/relationship/history/full')
             assert r.status_code == 200
             data = r.get_json()
@@ -431,6 +456,11 @@ class TestLegacyAPIs:
         """Test simulation API."""
         from web.app import app
         with app.test_client() as c:
+            # These entity routes now require a session: a public
+            # visitor must not mutate or export entity state.
+            with c.session_transaction() as _s:
+                _s['user_id'] = 1
+                _s['username'] = 't'
             r = c.get('/api/simulation/uptime')
             assert r.status_code == 200
 

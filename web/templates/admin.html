@@ -1,141 +1,311 @@
 {% extends "base_v4.html" %}
 
-{% block title %}Admin — GLUTEN{% endblock %}
-{% block header_title %}Admin{% endblock %}
-
-{% block extra_head %}
-<style>
-.stat-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
-.stat {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 18px;
-}
-.stat-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-faint); }
-.stat-value { font-size: 26px; font-weight: 600; margin-top: 6px; font-variant-numeric: tabular-nums; }
-table.data { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-table.data th {
-    text-align: left;
-    font-size: 11.5px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--text-faint);
-    font-weight: 600;
-    padding: 10px 12px;
-    border-bottom: 1px solid var(--border);
-}
-table.data td { padding: 12px; border-bottom: 1px solid var(--border); color: var(--text-secondary); }
-table.data tr:last-child td { border-bottom: none; }
-</style>
-{% endblock %}
+{% block title %}Control Room — GENESIS{% endblock %}
+{% block header_title %}Control Room{% endblock %}
+{% block header_sub %}Genesis · Admin · read-only{% endblock %}
+{% block shell_variant %}gx-shell--admin{% endblock %}
 
 {% block content %}
-<div class="stack">
-    <div class="stat-grid">
-        <div class="stat">
-            <div class="stat-label">Total users</div>
-            <div class="stat-value" id="totalUsers">—</div>
+<section class="gx-hero" data-gx-reveal>
+    <div class="gx-hero__media">
+        <div class="gx-hero__orbit" aria-hidden="true"></div>
+        <div class="gx-hero__scrim"></div>
+        <span class="gx-hero__badge gx-badge gx-badge--live" id="adminHealthBadge">
+            <span class="gx-badge__dot" aria-hidden="true"></span><span id="adminHealthText">checking</span>
+        </span>
+        <span class="gx-hero__caption">Genesis · Observatory</span>
+    </div>
+    <div class="gx-hero__body">
+        <div class="gx-hero__kicker">
+            <span id="adminKicker">Admin · read-only</span>
+            <span id="adminClock">—</span>
         </div>
-        <div class="stat">
-            <div class="stat-label">Requests served</div>
-            <div class="stat-value" id="reqCount">—</div>
-        </div>
-        <div class="stat">
-            <div class="stat-label">Errors</div>
-            <div class="stat-value" id="errCount">—</div>
-        </div>
-        <div class="stat">
-            <div class="stat-label">Uptime</div>
-            <div class="stat-value" id="uptime">—</div>
+        <h1 class="gx-hero__title">AI Sangh operations</h1>
+        <p class="gx-hero__text">
+            Telemetry is read from the running service. Autonomy, deploy and secret
+            controls are not exposed here: this surface observes and reports, it does
+            not act on the system.
+        </p>
+    </div>
+</section>
+
+<div class="gx-workspace gx-workspace--desktop" style="margin-top:16px;">
+    <!-- Left: provenance stats -->
+    <div class="gx-sticky" data-gx-reveal>
+        <div class="gx-grid gx-grid--tight" style="grid-template-columns:1fr;">
+            <article class="gx-card gx-card--accent">
+                <div class="gx-card__head">
+                    <span class="gx-card__label">Total users</span>
+                    <span class="gx-badge gx-badge--live"><span class="gx-badge__dot" aria-hidden="true"></span>live</span>
+                </div>
+                <span class="gx-card__value" id="totalUsers">—</span>
+                <span class="gx-card__meta">/api/admin/stats</span>
+            </article>
+            <article class="gx-card">
+                <div class="gx-card__head">
+                    <span class="gx-card__label">Requests served</span>
+                    <span class="gx-badge gx-badge--live"><span class="gx-badge__dot" aria-hidden="true"></span>live</span>
+                </div>
+                <span class="gx-card__value" id="reqCount">—</span>
+                <span class="gx-card__meta">/api/status</span>
+            </article>
+            <article class="gx-card">
+                <div class="gx-card__head">
+                    <span class="gx-card__label">Errors</span>
+                    <span class="gx-badge gx-badge--live"><span class="gx-badge__dot" aria-hidden="true"></span>live</span>
+                </div>
+                <span class="gx-card__value" id="errCount">—</span>
+                <span class="gx-card__meta">/api/status</span>
+            </article>
+            <article class="gx-card">
+                <div class="gx-card__head">
+                    <span class="gx-card__label">Uptime</span>
+                    <span class="gx-badge gx-badge--live"><span class="gx-badge__dot" aria-hidden="true"></span>live</span>
+                </div>
+                <span class="gx-card__value" id="uptime">—</span>
+                <span class="gx-card__meta">/api/status</span>
+            </article>
         </div>
     </div>
 
-    <div class="card">
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px;">
-            <div class="card-title" style="margin:0;">Registered users</div>
-            <button class="btn btn-secondary btn-sm" onclick="loadAdmin()">Refresh</button>
-        </div>
-        <div style="overflow-x:auto;">
-            <table class="data">
-                <thead>
-                    <tr>
-                        <th>ID</th><th>Username</th><th>Email</th><th>Role</th><th>Status</th>
-                    </tr>
-                </thead>
-                <tbody id="usersTable">
-                    <tr><td colspan="5" class="muted">Loading…</td></tr>
-                </tbody>
-            </table>
-        </div>
+    <!-- Centre: users and request metrics -->
+    <div data-gx-reveal data-gx-delay="60">
+        <section class="gx-panel" style="margin-bottom:12px;">
+            <div class="gx-panel__head">
+                <span class="gx-panel__title">Request metrics</span>
+                <button class="gx-btn gx-btn--ghost" style="padding:5px 10px; font-size:12.5px;" onclick="loadAdmin()">Refresh</button>
+            </div>
+            <div class="gx-kv" id="metricsBox"><div class="gx-empty">Loading…</div></div>
+        </section>
+
+        <section class="gx-panel gx-panel--flush">
+            <div class="gx-panel__head" style="padding:12px; margin:0;">
+                <span class="gx-panel__title">Registered users</span>
+                <span class="gx-panel__meta" id="userCountMeta">—</span>
+            </div>
+            <div style="overflow-x:auto;">
+                <table class="data" id="usersTableWrap">
+                    <thead>
+                        <tr>
+                            <th>ID</th><th>Username</th><th>Email</th><th>Role</th><th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="usersTable">
+                        <tr><td colspan="5" class="gx-card__meta">Loading…</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
     </div>
 
-    <div class="card">
-        <div class="card-title">Request metrics</div>
-        <div class="kv" id="metricsBox"><div class="card-note">Loading…</div></div>
+    <!-- Right: providers, cycles, logs -->
+    <div class="gx-sticky gx-workspace__side" data-gx-reveal data-gx-delay="120">
+        <section class="gx-panel" style="margin-bottom:12px;">
+            <div class="gx-panel__head">
+                <span class="gx-panel__title">Provider latency</span>
+                <span class="gx-panel__meta">measured</span>
+            </div>
+            <div class="gx-kv" id="providerLatency"><div class="gx-empty">Loading…</div></div>
+        </section>
+
+        <section class="gx-panel" style="margin-bottom:12px;">
+            <div class="gx-panel__head">
+                <span class="gx-panel__title">Research cycles</span>
+                <span class="gx-panel__meta" id="cycleMeta">—</span>
+            </div>
+            <div class="gx-list" id="cycleList"><div class="gx-empty">Loading…</div></div>
+        </section>
+
+        <section class="gx-panel">
+            <div class="gx-panel__head">
+                <span class="gx-panel__title">Recent requests</span>
+                <span class="gx-panel__meta" id="logMeta">—</span>
+            </div>
+            <div class="gx-list" id="logList"><div class="gx-empty">Loading…</div></div>
+        </section>
     </div>
 </div>
 {% endblock %}
 
+{% block extra_head %}
+<style>
+table.data { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.data th {
+    text-align: left;
+    font-family: var(--gx-font-mono);
+    font-size: 10.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--gx-on-surface-muted);
+    font-weight: 500;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--gx-outline-variant);
+}
+table.data td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--gx-outline-variant);
+    color: var(--gx-on-surface-muted);
+    font-family: var(--gx-font-body);
+}
+table.data td.mono { font-family: var(--gx-font-mono); font-size: 12px; color: var(--gx-on-surface); }
+table.data tr:last-child td { border-bottom: none; }
+</style>
+{% endblock %}
+
 {% block scripts %}
 <script>
-function esc(s) {
+const esc = (window.GX && GX.esc) || function (s) {
     const d = document.createElement('div');
     d.textContent = s == null ? '' : String(s);
     return d.innerHTML;
+};
+
+function tag(kind, text) {
+    return '<span class="gx-badge gx-badge--' + kind + '">' +
+        '<span class="gx-badge__dot" aria-hidden="true"></span>' + esc(text || kind) + '</span>';
 }
+
 function fmtUptime(sec) {
     sec = Math.floor(sec || 0);
-    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
-    return (h ? h + 'h ' : '') + m + 'm';
+    const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+    if (d) return d + 'd ' + h + 'h';
+    if (h) return h + 'h ' + m + 'm';
+    return m + 'm';
+}
+
+function setCard(id, value) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = value == null ? 'unavailable' : value;
+}
+
+function tickClock() {
+    const el = document.getElementById('adminClock');
+    if (el) el.textContent = new Date().toISOString().slice(11, 19) + ' UTC';
 }
 
 async function loadAdmin() {
-    // Stats
+    tickClock();
+
+    // Health badge: from /api/health, not from a template guess.
+    try {
+        const res = await fetch('/api/health', { headers: { 'Accept': 'application/json' } });
+        const ok = res.ok;
+        const badge = document.getElementById('adminHealthBadge');
+        const text = document.getElementById('adminHealthText');
+        badge.className = 'gx-hero__badge gx-badge gx-badge--' + (ok ? 'live' : 'unavailable');
+        text.textContent = ok ? 'runtime live' : 'runtime degraded';
+    } catch (e) {
+        document.getElementById('adminHealthText').textContent = 'runtime unreachable';
+    }
+
     try {
         const res = await fetch('/api/admin/stats', { headers: { 'Accept': 'application/json' } });
         if (res.ok) {
             const d = await res.json();
-            document.getElementById('totalUsers').textContent = d.total_users ?? '—';
+            // Shape: {users: {total, usage}, model_usage: [...], recent_errors: [...]}
+            setCard('totalUsers', (d.users || {}).total);
+        } else {
+            setCard('totalUsers', res.status === 403 ? 'forbidden' : 'unavailable');
         }
-    } catch (e) {}
+    } catch (e) { setCard('totalUsers', 'unavailable'); }
 
     try {
         const res = await fetch('/api/status', { headers: { 'Accept': 'application/json' } });
         const d = await res.json();
         const m = d.metrics || {};
-        document.getElementById('reqCount').textContent = m.request_count ?? '—';
-        document.getElementById('errCount').textContent = m.error_count ?? '—';
-        document.getElementById('uptime').textContent = fmtUptime(m.uptime_seconds);
-        document.getElementById('metricsBox').innerHTML =
-            '<div class="kv-row"><span class="kv-key">Average latency</span><span class="kv-value">' + esc(m.avg_latency_ms) + ' ms</span></div>' +
-            '<div class="kv-row"><span class="kv-key">Status</span><span class="kv-value">' + esc(d.status) + '</span></div>';
+        setCard('reqCount', m.request_count);
+        setCard('errCount', m.error_count);
+        setCard('uptime', fmtUptime(m.uptime_seconds));
+
+        const rows = [
+            ['Status', d.status || 'unknown'],
+            ['Average latency', (m.avg_latency_ms == null ? 'unavailable' : Math.round(m.avg_latency_ms) + ' ms')],
+            ['Requests', m.request_count == null ? 'unavailable' : m.request_count],
+            ['Errors', m.error_count == null ? 'unavailable' : m.error_count],
+        ];
+        document.getElementById('metricsBox').innerHTML = rows.map(([k, v]) =>
+            '<div class="gx-kv__row"><span class="gx-kv__key">' + esc(k) + '</span>' +
+            '<span class="gx-kv__value">' + esc(v) + '</span></div>'
+        ).join('');
+
+        const lat = m.avg_provider_latency || {};
+        const keys = Object.keys(lat).sort();
+        document.getElementById('providerLatency').innerHTML = keys.length
+            ? keys.map(k => '<div class="gx-kv__row"><span class="gx-kv__key">' + esc(k) + '</span>' +
+                '<span class="gx-kv__value">' + Math.round(lat[k]) + ' ms</span></div>').join('')
+            : '<div class="gx-empty">No provider has been measured yet.</div>';
     } catch (e) {
-        document.getElementById('metricsBox').innerHTML = '<div class="card-note">Could not read metrics.</div>';
+        document.getElementById('metricsBox').innerHTML = '<div class="gx-empty">Could not read metrics.</div>';
+        document.getElementById('providerLatency').innerHTML = '<div class="gx-empty">Unavailable.</div>';
+    }
+
+    // Research cycles: the real ledger, or an honest empty state.
+    try {
+        const res = await fetch('/api/admin/research', { headers: { 'Accept': 'application/json' } });
+        const d = await res.json();
+        const list = document.getElementById('cycleList');
+        const cycles = d.cycles || [];
+        document.getElementById('cycleMeta').textContent =
+            (d.verified === true ? 'chain verified' : (d.verified === false ? 'chain broken' : 'unverified'));
+        if (!d.available) {
+            list.innerHTML = '<div class="gx-empty">' + esc(d.reason || 'Ledger not available.') + '</div>';
+        } else if (!cycles.length) {
+            list.innerHTML = '<div class="gx-empty">No cycle on record yet.</div>';
+        } else {
+            list.innerHTML = cycles.slice(0, 6).map(c =>
+                '<div class="gx-list__row"><span><span class="gx-list__title">' + esc(c.cycle) + '</span>' +
+                '<span class="gx-list__sub">' + esc(c.entries) + ' entries · ' +
+                esc((c.stages || []).length) + ' stages · last ' +
+                esc(String(c.last_at || '').slice(0, 16).replace('T', ' ')) + '</span></span>' +
+                tag(d.verified === false ? 'unavailable' : 'historical', 'ledger') + '</div>'
+            ).join('');
+        }
+    } catch (e) {
+        document.getElementById('cycleList').innerHTML = '<div class="gx-empty">Could not read the ledger.</div>';
     }
 
     // Users
     try {
         const res = await fetch('/api/admin/users', { headers: { 'Accept': 'application/json' } });
-        const users = await res.json();
+        const payload = await res.json();
+        // Shape: {users: [...]}. A missing list is reported, never filled in.
+        const users = Array.isArray(payload) ? payload : (payload.users || []);
         const tbody = document.getElementById('usersTable');
-        if (!Array.isArray(users) || users.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" class="muted">No users found.</td></tr>';
-            return;
+        if (users.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5">No users found.</td></tr>';
+            document.getElementById('userCountMeta').textContent = '0';
         }
-        tbody.innerHTML = users.map(u =>
+        document.getElementById('userCountMeta').textContent = users.length + ' accounts';
+        if (users.length) tbody.innerHTML = users.map(u =>
             '<tr><td class="mono">' + esc(u.id) + '</td><td>' + esc(u.username) + '</td>' +
             '<td>' + esc(u.email) + '</td><td>' + esc(u.role) + '</td>' +
-            '<td><span class="badge ' + (u.is_active ? 'success' : 'danger') + '">' +
-            (u.is_active ? 'active' : 'inactive') + '</span></td></tr>'
+            '<td>' + tag(u.is_active ? 'live' : 'unavailable', u.is_active ? 'active' : 'inactive') + '</td></tr>'
         ).join('');
     } catch (e) {
-        document.getElementById('usersTable').innerHTML =
-            '<tr><td colspan="5" class="muted">Could not load users.</td></tr>';
+        document.getElementById('usersTable').innerHTML = '<tr><td colspan="5">Could not load users.</td></tr>';
+    }
+
+    // Recent requests
+    try {
+        const res = await fetch('/api/admin/logs?limit=8', { headers: { 'Accept': 'application/json' } });
+        const d = await res.json();
+        const logs = (d.logs || []).slice(0, 8);
+        const list = document.getElementById('logList');
+        document.getElementById('logMeta').textContent = logs.length ? 'last ' + logs.length : 'none';
+        list.innerHTML = logs.length ? logs.map(l =>
+            '<div class="gx-list__row"><span><span class="gx-list__title" style="font-size:13px;">' +
+            esc(l.method || '') + ' ' + esc(l.path || l.endpoint || '') + '</span>' +
+            '<span class="gx-list__sub">' + esc(l.username || 'anonymous') + ' · ' + esc(l.created_at || '') + '</span></span>' +
+            '<span class="gx-badge">' + esc(l.status_code == null ? '—' : l.status_code) + '</span></div>'
+        ).join('') : '<div class="gx-empty">No request logged yet.</div>';
+    } catch (e) {
+        document.getElementById('logList').innerHTML = '<div class="gx-empty">Could not read request logs.</div>';
     }
 }
 
 loadAdmin();
 setInterval(loadAdmin, 30000);
+setInterval(tickClock, 1000);
 </script>
 {% endblock %}

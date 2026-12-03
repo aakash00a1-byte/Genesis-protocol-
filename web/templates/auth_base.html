@@ -6,57 +6,134 @@
     <meta name="color-scheme" content="dark">
     <title>{% block title %}GLUTEN{% endblock %}</title>
     <meta name="robots" content="noindex">
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%236366f1'/><text x='16' y='23' font-size='20' text-anchor='middle' fill='white' font-family='system-ui'>&#9889;</text></svg>">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23A855F7'/><text x='16' y='22' font-size='15' text-anchor='middle' fill='%2308070B' font-family='monospace' font-weight='bold'>GX</text></svg>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;600;700&family=Commissioner:wght@400;500;600&family=Source+Code+Pro:wght@400;500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/stitch.css') }}">
     <style>
-        body { display: grid; place-items: center; padding: 24px; }
+        body {
+            display: grid;
+            place-items: center;
+            padding: 24px;
+            min-height: 100vh;
+        }
         .auth-card {
+            position: relative;
+            z-index: 1;
             width: 100%;
-            max-width: 400px;
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: var(--radius-xl);
-            padding: 34px 30px;
-            box-shadow: var(--shadow-lg);
+            max-width: 420px;
+            background: var(--gx-surface);
+            border: 1px solid var(--gx-outline-variant);
+            border-radius: var(--gx-radius-xl);
+            padding: 32px 28px;
+            box-shadow: 0 30px 80px -40px rgba(168, 85, 247, 0.6);
         }
         .auth-brand {
             display: flex;
             align-items: center;
             gap: 12px;
-            margin-bottom: 26px;
+            margin-bottom: 24px;
         }
-        .auth-brand .brand-mark {
-            width: 42px; height: 42px;
-            display: grid; place-items: center;
-            border-radius: 12px;
-            background: linear-gradient(135deg, var(--accent), #8b5cf6);
-            font-size: 19px;
+        .auth-brand h1 {
+            font-family: var(--gx-font-display);
+            font-size: 17px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
         }
-        .auth-brand h1 { font-size: 18px; }
-        .auth-brand p { font-size: 12.5px; color: var(--text-muted); }
-        .auth-title { font-size: 20px; margin-bottom: 6px; }
-        .auth-sub { font-size: 13.5px; color: var(--text-muted); margin-bottom: 24px; }
-        .auth-alt { margin-top: 20px; font-size: 13.5px; color: var(--text-muted); text-align: center; }
-        .auth-foot { margin-top: 26px; font-size: 12px; color: var(--text-faint); text-align: center; }
-        .auth-foot a { color: var(--text-muted); }
+        .auth-brand p {
+            font-family: var(--gx-font-mono);
+            font-size: 10.5px;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: var(--gx-on-surface-muted);
+        }
+        .auth-title {
+            font-family: var(--gx-font-display);
+            font-size: 24px;
+            font-weight: 700;
+            letter-spacing: -0.35px;
+            margin-bottom: 4px;
+        }
+        .auth-sub {
+            font-family: var(--gx-font-body);
+            font-size: 13.5px;
+            color: var(--gx-on-surface-muted);
+            margin-bottom: 22px;
+        }
+        .auth-alt {
+            margin-top: 18px;
+            font-family: var(--gx-font-body);
+            font-size: 13.5px;
+            color: var(--gx-on-surface-muted);
+            text-align: center;
+        }
+        .auth-foot {
+            margin-top: 22px;
+            padding-top: 16px;
+            border-top: 1px solid var(--gx-outline-variant);
+            font-family: var(--gx-font-mono);
+            font-size: 11px;
+            letter-spacing: 0.06em;
+            color: var(--gx-on-surface-muted);
+            text-align: center;
+        }
+        .auth-foot a { color: var(--gx-on-surface-muted); text-decoration: none; }
+        .auth-foot a:hover { color: var(--gx-primary); }
+        .form-group { margin-bottom: 14px; }
+        .form-group label {
+            display: block;
+            font-family: var(--gx-font-body);
+            font-size: 12px;
+            font-weight: 500;
+            letter-spacing: 0.2px;
+            color: var(--gx-on-surface-muted);
+            margin-bottom: 6px;
+        }
+        .form-group input {
+            width: 100%;
+            padding: 10px 12px;
+            border-radius: var(--gx-radius);
+            border: 1px solid var(--gx-outline-variant);
+            background: var(--gx-surface-container);
+            color: var(--gx-on-surface);
+            font-family: var(--gx-font-body);
+            font-size: 14px;
+        }
+        .form-group input:focus {
+            outline: none;
+            border-color: var(--gx-primary);
+            box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.18);
+        }
+        .auth-card .btn { width: 100%; }
+        .error {
+            padding: 10px 12px;
+            margin-bottom: 14px;
+            border-radius: var(--gx-radius);
+            border: 1px solid rgba(255, 84, 73, 0.4);
+            background: var(--gx-error-container);
+            color: var(--gx-on-error-container);
+            font-size: 13px;
+        }
     </style>
     {% block extra_head %}{% endblock %}
 </head>
-<body>
-    <main class="auth-card">
+<body class="gx-body">
+    <canvas class="gx-void" aria-hidden="true"></canvas>
+    <div class="gx-void-fallback" aria-hidden="true"></div>
+    <main class="auth-card" data-gx-reveal>
         <div class="auth-brand">
-            <span class="brand-mark" aria-hidden="true">⚡</span>
+            <span class="gx-mark" aria-hidden="true">GX</span>
             <div>
-                <h1>GLUTEN</h1>
-                <p>A governed AI agent</p>
+                <h1>GENESIS</h1>
+                <p>AI Sangh · science platform</p>
             </div>
         </div>
         {% block content %}{% endblock %}
-        <p class="auth-foot"><a href="/">← Back to home</a></p>
+        <p class="auth-foot"><a href="/">← Back to the overview</a></p>
     </main>
+    <script src="{{ url_for('static', filename='js/stitch.js') }}" defer></script>
     {% block scripts %}{% endblock %}
 </body>
 </html>

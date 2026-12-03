@@ -22,7 +22,7 @@ logger = get_logger("ai.autonomous_mode")
 # live probe returned 437 for 17*23. Only a bare digits-and-operators expression
 # counts, so "what is the capital of France" is unaffected.
 _ARITHMETIC_RE = re.compile(
-    r"(?:calculate|compute|evaluate|what\s+is)\s*"
+    r"(?:calculate|compute|evaluate|what\s+is|what's|whats|how\s+much\s+is)\s*"
     r"([0-9][0-9\.\s\+\-*/%()\^]*[0-9\)])",
     re.I,
 )
@@ -70,6 +70,72 @@ def _normalize_operators(text: str) -> str:
     return "".join(out)
 
 
+# Word forms of the same arithmetic ("1 plus 1", "ten minus four", "2 times 3")
+# carry no operator symbol, so the patterns above missed them and the query fell
+# through to the model. A model answering arithmetic from memory is how a live
+# probe returned 591 for 17*23; it is also how a bare sum can pick up an
+# unrelated earlier topic. Spelling out the operators keeps the calculator in
+# charge of every arithmetic shape a user actually types.
+_WORD_OPERATORS = [
+    (r"\bmultiplied\s+by\b", "*"),
+    (r"\bdivided\s+by\b", "/"),
+    (r"\bto\s+the\s+power\s+of\b", "^"),
+    (r"\bplus\b", "+"),
+    (r"\bminus\b", "-"),
+    (r"\btimes\b", "*"),
+    (r"\bover\b", "/"),
+    (r"\bmodulo\b", "%"),
+]
+
+_NUMBER_UNITS = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
+    "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+    "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+}
+_NUMBER_TENS = {
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+    "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+}
+
+# Words that carry no arithmetic meaning in a chat question. They are dropped
+# before the remainder is tested, so "1 + 1 kya hai" is arithmetic and
+# "i have 2 plus 1 apples" is not (the trailing noun survives the strip).
+_FILLER_WORDS = {
+    "what", "whats", "what's", "is", "are", "the", "answer", "result",
+    "equals", "equal", "to", "please", "pls", "kya", "hai", "hain",
+    "kitna", "kitne", "hota", "hoti", "batao", "bata", "do", "calculate",
+    "compute", "evaluate", "solve", "how", "much", "many", "value", "sum",
+}
+
+
+def _word_form_expression(query: str) -> str:
+    """Spell-out arithmetic ("1 plus 1", "ten minus four") as an expression."""
+    text = query.lower().replace("?", " ")
+    for pattern, symbol in _WORD_OPERATORS:
+        text = re.sub(pattern, f" {symbol} ", text)
+
+    def _tens(match: re.Match) -> str:
+        return f" {_NUMBER_TENS[match.group(1)] + _NUMBER_UNITS[match.group(2)]} "
+
+    tens = "|".join(_NUMBER_TENS)
+    units = "|".join(k for k, v in _NUMBER_UNITS.items() if 1 <= v <= 9)
+    text = re.sub(rf"\b({tens})\s+({units})\b", _tens, text)
+    for word, value in {**_NUMBER_TENS, **_NUMBER_UNITS}.items():
+        text = re.sub(rf"\b{word}\b", f" {value} ", text)
+
+    tokens = [t for t in text.split() if t not in _FILLER_WORDS]
+    candidate = " ".join(tokens).strip()
+    if not candidate:
+        return ""
+    candidate = candidate.rstrip("+-*/^%").strip()
+    if (re.fullmatch(r"[0-9\.\s\+\-*/%()\^]+", candidate)
+            and _BARE_OPERATOR_RE.search(candidate)
+            and candidate[0].isdigit()):
+        return candidate
+    return ""
+
+
 def extract_math_expression(query: str) -> str:
     """The plain arithmetic in a query, or "".
 
@@ -80,8 +146,14 @@ def extract_math_expression(query: str) -> str:
     match = _ARITHMETIC_RE.search(query)
     if match:
         candidate = match.group(1).strip().rstrip("+-*/^%")
-        if candidate and re.fullmatch(r"[0-9\.\s\+\-*/%()\^]+", candidate):
+        if (candidate
+                and re.fullmatch(r"[0-9\.\s\+\-*/%()\^]+", candidate)
+                and _BARE_OPERATOR_RE.search(candidate)):
             return candidate
+
+    worded = _word_form_expression(query)
+    if worded:
+        return worded
 
     stripped = query.strip()
     if (_EXPRESSION_CHARS_RE.fullmatch(stripped)
