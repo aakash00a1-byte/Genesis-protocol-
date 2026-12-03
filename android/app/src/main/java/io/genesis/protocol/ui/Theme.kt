@@ -28,17 +28,21 @@ object GenesisPalette {
     val OnSurface = Color(0xFFF5F3FF)
     val OnSurfaceMuted = Color(0xFFA79FB8)
     val SurfaceContainer = Color(0xFF1A1724)
+    val OnSurfaceContainer = Color(0xFFF5F3FF)
     val SurfaceContainerHigh = Color(0xFF242033)
+    val OnSurfaceContainerHigh = Color(0xFFF5F3FF)
 
     val Primary = Color(0xFFA855F7)
     val OnPrimary = Color(0xFF08070B)
     val PrimaryDeep = Color(0xFF7C3AED)
     val OnPrimaryDeep = Color(0xFFF5F3FF)
     val PrimaryContainer = Color(0xFF2C0051)
+    val OnPrimaryContainer = Color(0xFFF5F3FF)
 
     val Accent = Color(0xFFFFE165)
     val OnAccent = Color(0xFF08070B)
     val AccentContainer = Color(0xFF3A3000)
+    val OnAccentContainer = Color(0xFFFFE165)
 
     val Outline = Color(0xFF4D4354)
     val OutlineVariant = Color(0xFF2C263B)
@@ -49,7 +53,9 @@ object GenesisPalette {
     val OnSuccessContainer = Color(0xFF6EE7B7)
 
     val Warning = Color(0xFFFFE165)
+    val OnWarning = Color(0xFF08070B)
     val WarningContainer = Color(0xFF3A3000)
+    val OnWarningContainer = Color(0xFFFFE165)
 
     val Error = Color(0xFFFF5449)
     val OnError = Color(0xFF08070B)

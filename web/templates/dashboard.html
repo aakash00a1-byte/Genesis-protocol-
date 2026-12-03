@@ -1,105 +1,132 @@
 {% extends "base_v4.html" %}
 
-{% block title %}Dashboard — GLUTEN{% endblock %}
-{% block header_title %}Dashboard{% endblock %}
-
-{% block extra_head %}
-<style>
-.stat-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
-.stat {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 18px;
-}
-.stat-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-faint); }
-.stat-value { font-size: 24px; font-weight: 600; margin-top: 6px; font-variant-numeric: tabular-nums; }
-</style>
-{% endblock %}
+{% block title %}Dashboard — GENESIS{% endblock %}
+{% block header_title %}Mission Overview{% endblock %}
+{% block header_sub %}Genesis · Your workspace{% endblock %}
 
 {% block content %}
-<div class="stack">
-    <div class="card">
-        <div class="card-title">Welcome back, {{ session.get('username', 'there') }}</div>
-        <p class="card-note">
-            Everything on this page is read from the running service. Nothing here is a
-            placeholder.
-        </p>
-        <div style="display:flex; gap:10px; margin-top:16px; flex-wrap:wrap;">
-            <a href="/chat" class="btn btn-primary btn-sm">New chat</a>
-            <a href="/agent" class="btn btn-secondary btn-sm">Agent workspace</a>
-            <a href="/settings" class="btn btn-ghost btn-sm">Settings</a>
-        </div>
+<section class="gx-panel" data-gx-reveal style="margin-bottom:16px;">
+    <div class="gx-panel__head">
+        <span class="gx-panel__title">Welcome back, {{ session.get('username', 'there') }}</span>
+        <span class="gx-panel__meta">session active</span>
     </div>
+    <p class="gx-card__body" style="margin-bottom:12px;">
+        Everything on this page is read from the running service. Nothing here is a
+        placeholder, and nothing is counted that the runtime did not report.
+    </p>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <a href="/chat" class="gx-btn gx-btn--primary">New chat</a>
+        <a href="/agent" class="gx-btn gx-btn--ghost">Agent workspace</a>
+        <a href="/settings" class="gx-btn gx-btn--ghost">Settings</a>
+    </div>
+</section>
 
-    <div class="stat-grid">
-        <div class="stat">
-            <div class="stat-label">Status</div>
-            <div class="stat-value" id="dashStatus">—</div>
+<div class="gx-grid gx-grid--tight">
+    <article class="gx-card" data-gx-reveal>
+        <div class="gx-card__head">
+            <span class="gx-card__label">Status</span>
+            <span class="gx-badge gx-badge--live"><span class="gx-badge__dot" aria-hidden="true"></span>live</span>
         </div>
-        <div class="stat">
-            <div class="stat-label">Uptime</div>
-            <div class="stat-value" id="dashUptime">—</div>
+        <span class="gx-card__value" id="dashStatus">—</span>
+        <span class="gx-card__meta">/api/status</span>
+    </article>
+    <article class="gx-card" data-gx-reveal data-gx-delay="40">
+        <div class="gx-card__head">
+            <span class="gx-card__label">Uptime</span>
+            <span class="gx-badge gx-badge--live"><span class="gx-badge__dot" aria-hidden="true"></span>live</span>
         </div>
-        <div class="stat">
-            <div class="stat-label">Providers live</div>
-            <div class="stat-value" id="dashProviders">—</div>
+        <span class="gx-card__value" id="dashUptime">—</span>
+        <span class="gx-card__meta">/api/status</span>
+    </article>
+    <article class="gx-card" data-gx-reveal data-gx-delay="80">
+        <div class="gx-card__head">
+            <span class="gx-card__label">Providers live</span>
+            <span class="gx-badge gx-badge--live"><span class="gx-badge__dot" aria-hidden="true"></span>live</span>
         </div>
-        <div class="stat">
-            <div class="stat-label">Version</div>
-            <div class="stat-value" id="dashVersion">—</div>
+        <span class="gx-card__value gx-card__value--accent" id="dashProviders">—</span>
+        <span class="gx-card__meta">/api/identity</span>
+    </article>
+    <article class="gx-card" data-gx-reveal data-gx-delay="120">
+        <div class="gx-card__head">
+            <span class="gx-card__label">Version</span>
+            <span class="gx-badge gx-badge--live"><span class="gx-badge__dot" aria-hidden="true"></span>live</span>
         </div>
-    </div>
+        <span class="gx-card__value" id="dashVersion">—</span>
+        <span class="gx-card__meta">/api/version</span>
+    </article>
+</div>
 
-    <div class="grid grid-2">
-        <div class="card">
-            <div class="card-title">Model providers</div>
-            <div id="dashProviderList" class="card-note">Reading…</div>
+<div class="gx-workspace gx-workspace--tablet" style="margin-top:16px;">
+    <section class="gx-panel" data-gx-reveal>
+        <div class="gx-panel__head">
+            <span class="gx-panel__title">Model providers</span>
+            <span class="gx-panel__meta">configured</span>
         </div>
-        <div class="card">
-            <div class="card-title">Runtime</div>
-            <div class="kv" id="dashRuntime"><div class="card-note">Reading…</div></div>
+        <div class="gx-kv" id="dashProviderList"><div class="gx-empty">Reading…</div></div>
+    </section>
+    <section class="gx-panel" data-gx-reveal data-gx-delay="60">
+        <div class="gx-panel__head">
+            <span class="gx-panel__title">Runtime</span>
+            <span class="gx-panel__meta">measured</span>
         </div>
-    </div>
+        <div class="gx-kv" id="dashRuntime"><div class="gx-empty">Reading…</div></div>
+    </section>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-function esc(s) {
+const esc = (window.GX && GX.esc) || function (s) {
     const d = document.createElement('div');
     d.textContent = s == null ? '' : String(s);
     return d.innerHTML;
+};
+
+function row(key, value) {
+    return '<div class="gx-kv__row"><span class="gx-kv__key">' + esc(key) + '</span>' +
+        '<span class="gx-kv__value">' + value + '</span></div>';
 }
+
+function tag(kind, text) {
+    return '<span class="gx-badge gx-badge--' + kind + '">' +
+        '<span class="gx-badge__dot" aria-hidden="true"></span>' + esc(text) + '</span>';
+}
+
 (async function () {
     try {
         const s = await (await fetch('/api/status', { headers: { 'Accept': 'application/json' } })).json();
-        document.getElementById('dashStatus').textContent = s.status || '—';
+        document.getElementById('dashStatus').textContent = s.status || 'unavailable';
         const up = Math.floor((s.metrics && s.metrics.uptime_seconds) || 0);
         document.getElementById('dashUptime').textContent =
             Math.floor(up / 3600) + 'h ' + Math.floor((up % 3600) / 60) + 'm';
+        const m = s.metrics || {};
         document.getElementById('dashRuntime').innerHTML =
-            '<div class="kv-row"><span class="kv-key">Requests</span><span class="kv-value">' + esc(s.metrics && s.metrics.request_count) + '</span></div>' +
-            '<div class="kv-row"><span class="kv-key">Errors</span><span class="kv-value">' + esc(s.metrics && s.metrics.error_count) + '</span></div>' +
-            '<div class="kv-row"><span class="kv-key">Avg latency</span><span class="kv-value">' + esc(s.metrics && s.metrics.avg_latency_ms) + ' ms</span></div>';
+            row('Requests', esc(m.request_count == null ? 'unavailable' : m.request_count)) +
+            row('Errors', esc(m.error_count == null ? 'unavailable' : m.error_count)) +
+            row('Avg latency', esc(m.avg_latency_ms == null ? 'unavailable' : Math.round(m.avg_latency_ms) + ' ms'));
     } catch (e) {
-        document.getElementById('dashRuntime').innerHTML = '<div class="card-note">Could not read runtime status.</div>';
+        document.getElementById('dashRuntime').innerHTML =
+            '<div class="gx-empty">Could not read runtime status.</div>';
     }
+
     try {
         const v = await (await fetch('/api/version', { headers: { 'Accept': 'application/json' } })).json();
-        document.getElementById('dashVersion').textContent = v.version || '—';
-    } catch (e) {}
+        document.getElementById('dashVersion').textContent = v.version || 'unavailable';
+    } catch (e) { document.getElementById('dashVersion').textContent = 'unavailable'; }
+
     try {
         const id = await (await fetch('/api/identity', { headers: { 'Accept': 'application/json' } })).json();
-        const avail = (id.providers || []).filter(p => p.available);
+        const providers = id.providers || [];
+        const avail = providers.filter(p => p.available);
         document.getElementById('dashProviders').textContent = avail.length;
-        document.getElementById('dashProviderList').innerHTML = (id.providers || []).map(p =>
-            '<div class="kv-row"><span class="kv-key">' + esc(p.name) + '</span>' +
-            '<span class="kv-value"><span class="badge ' + (p.available ? 'success' : '') + '">' +
-            (p.available ? (p.model || 'available') : 'not configured') + '</span></span></div>'
-        ).join('') || 'No providers reported.';
+        document.getElementById('dashProviderList').innerHTML = providers.length
+            ? providers.map(p => row(p.name,
+                p.available ? tag('live', p.model || 'available') : tag('unavailable', 'not configured')
+            )).join('')
+            : '<div class="gx-empty">No providers reported.</div>';
     } catch (e) {
-        document.getElementById('dashProviderList').textContent = 'Could not read provider configuration.';
+        document.getElementById('dashProviderList').innerHTML =
+            '<div class="gx-empty">Could not read provider configuration.</div>';
     }
 })();
 </script>
