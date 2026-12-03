@@ -30,6 +30,9 @@ EXCLUDES=(
   '.git' '.env' '.venv' 'venv' '__pycache__' '*.pyc' '*.db'
   'node_modules' '.agents' '.openhands' '.pytest_cache' '.ruff_cache'
   '.agent_tmp' '.mypy_cache' 'workspace' 'android'
+  # Review evidence, not runtime: 2 MB of PNGs would hit the same binary
+  # pre-receive rejection as the Android fonts.
+  'docs/screenshots'
 )
 
 echo "[1/5] Cloning Space ${SPACE} ..."

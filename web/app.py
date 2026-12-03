@@ -4447,9 +4447,10 @@ def api_admin_research():
         entries = ledger.entries()
         chain = ledger.verify()
     except Exception as exc:  # noqa: BLE001 - report, do not fake
+        logger.warning("research ledger unreadable: %s", exc)
         return jsonify({
             "available": False,
-            "reason": f"research ledger unreadable: {str(exc)[:200]}",
+            "reason": f"research ledger unreadable ({type(exc).__name__}); see the server log",
             "cycles": [],
         }), 200
 

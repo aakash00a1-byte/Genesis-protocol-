@@ -183,7 +183,7 @@ class TestUnavailableBackendIsLabelled:
         import genesis_protocol.research.ledger as ledger_module
 
         def boom(*args, **kwargs):
-            raise OSError("ledger unreadable")
+            raise OSError("internal detail: /var/secret/ledger.jsonl")
 
         monkeypatch.setattr(ledger_module.ResearchLedger, "entries", boom)
         _as_role(client, "admin")
@@ -191,6 +191,9 @@ class TestUnavailableBackendIsLabelled:
         assert body["available"] is False
         assert "unreadable" in body["reason"]
         assert body["cycles"] == []
+        # the exception text stays in the log; the response names only the type
+        assert "OSError" in body["reason"]
+        assert "/var/secret" not in body["reason"]
 
 
 class TestEntityStateIsNotPublic:
