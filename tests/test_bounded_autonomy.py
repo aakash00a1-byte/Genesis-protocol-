@@ -352,6 +352,37 @@ class TestBoundedAutonomyGate:
         denied = auto.authorize("a", "loop", signature="same")
         assert denied.allowed is False and "runaway" in denied.reason and denied.runaway["kind"] == "repetition"
 
+    def test_gate_precedence_is_ordered_and_fail_closed(self):
+        # With every gate failing at once, the earliest one in the documented
+        # order must decide - not whichever happens to be evaluated last.
+        ks = LocalKillSwitch()
+        ks.engage("incident")
+        auto = _autonomy(
+            kill_switch=ks,
+            governor=_governor(99, 99, 99),   # halted: blocks standard work
+            limiter=RateLimiter(rate=0),      # denies everything
+            budgets=BudgetLedger(default_limits=BudgetLimits(cost_usd=0.0)),
+        )
+        assert "kill switch" in auto.authorize("a", "x").reason
+
+        ks.disengage(owner_approved=True, actor="owner")
+        assert "resource mode" in auto.authorize("a", "x").reason
+
+        auto.governor = _governor(10, 20, 30)
+        assert "rate limit" in auto.authorize("a", "x").reason
+
+        # Runaway is checked before the budget: a repeated step is reported as
+        # runaway even though the request budget is also exhausted on that call.
+        auto = _autonomy(
+            limiter=RateLimiter(rate=1000),
+            budgets=BudgetLedger(default_limits=BudgetLimits(
+                requests=2, cost_usd=10.0, tokens=1000, tool_calls=100, wall_seconds=1000)),
+        )
+        assert auto.authorize("a", "loop", signature="same").allowed is True
+        assert auto.authorize("a", "loop", signature="same").allowed is True
+        denied = auto.authorize("a", "loop", signature="same")
+        assert denied.allowed is False and "runaway" in denied.reason
+
     def test_degraded_mode_blocks_optional_but_allows_essential(self):
         auto = _autonomy(governor=_governor(99, 20, 30))
         assert auto.authorize("a", "x", work="optional").allowed is False
