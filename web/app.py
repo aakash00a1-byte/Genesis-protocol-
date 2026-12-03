@@ -684,9 +684,14 @@ def api_auth_logout():
 
 @app.route('/api/auth/me', methods=['GET'])
 def api_auth_me():
-    """Get current user info."""
-    if 'user_id' not in session:
-        return jsonify({'error': 'Unauthorized'}), 401
+    """Get current user info.
+
+    Accepts a Bearer token as well as a session cookie: a mobile client has no
+    cookie, so without token adoption every profile read returned 401 even
+    though the same token worked on every other route.
+    """
+    if not _authenticate_from_token():
+        return jsonify({'error': 'Unauthorized', 'login_required': True}), 401
     
     conn = get_db()
     conn.row_factory = sqlite3.Row
