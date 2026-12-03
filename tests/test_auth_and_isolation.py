@@ -215,3 +215,29 @@ class TestEntityStateIsNotPublic:
 
     def test_anonymous_cannot_write_a_memory_timeline_entry(self, client):
         assert client.post("/api/timeline/milestone", json={"title": "x"}).status_code in (401, 403)
+
+
+class TestChatHistoryShape:
+    def test_history_is_returned_under_the_key_clients_read(self, client):
+        import web.app as appmod
+
+        conn = appmod.get_db()
+        conn.execute(
+            "INSERT INTO chat_history (user_id, message, response) VALUES (?, ?, ?)",
+            (9201, "q", "a"),
+        )
+        conn.commit()
+        conn.close()
+
+        _as_role(client, "user", user_id=9201)
+        body = client.get("/api/chat/history").get_json()
+        assert "history" in body, body.keys()
+        assert body["history"][0]["message"] == "q"
+        assert "total" in body and "page" in body
+
+    def test_only_one_handler_serves_the_route(self):
+        """A duplicate route silently shadowed the real handler."""
+        import web.app as appmod
+
+        handlers = [r.endpoint for r in appmod.app.url_map.iter_rules() if str(r) == "/api/chat/history"]
+        assert len(handlers) == 1, handlers

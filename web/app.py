@@ -1893,40 +1893,6 @@ def api_agent_verify(agent_id):
     return jsonify(result.to_dict())
 
 
-@app.route('/api/chat/history', methods=['GET'])
-@login_required
-def api_chat_history():
-    """Get chat history - WEB CHANNEL ONLY."""
-    user_id = session['user_id']
-    try:
-        limit = int(request.args.get('limit', 50))
-    except (TypeError, ValueError):
-        return jsonify({'error': 'limit must be an integer'}), 400
-    if not 1 <= limit <= MAX_PAGE_SIZE:
-        return jsonify({
-            'error': f'limit must be between 1 and {MAX_PAGE_SIZE}'
-        }), 400
-
-    # Set channel isolation - WEB ONLY
-    channel_isolation = get_channel_isolation()
-    channel_isolation.set_channel(Channel.WEB)
-    
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute('''
-        SELECT message, response, model_used, created_at, 'web' as channel
-        FROM chat_history 
-        WHERE user_id = ? 
-        ORDER BY created_at DESC 
-        LIMIT ?
-    ''', (user_id, limit))
-    
-    history = [dict(row) for row in cursor.fetchall()]
-    conn.close()
-    
-    return jsonify({'history': history, 'channel': 'web'})
-
-
 @app.route('/api/admin/stats', methods=['GET'])
 @admin_required
 def api_admin_stats():
@@ -2069,9 +2035,18 @@ def dashboard():
 @app.route('/api/chat/history')
 @login_required
 def get_chat_history():
-    """Get user's chat history (JSON API)."""
-    page = int(request.args.get('page', 1))
-    per_page = int(request.args.get('per_page', 20))
+    """Get user's chat history (JSON API), paginated and bounded."""
+    # 'limit' is accepted as an alias so older clients keep working; both are
+    # validated, because an unbounded page size dumps the whole table.
+    try:
+        page = int(request.args.get('page', 1))
+        per_page = int(request.args.get('per_page', request.args.get('limit', 20)))
+    except (TypeError, ValueError):
+        return jsonify({'error': 'page and per_page must be integers'}), 400
+    if not 1 <= per_page <= MAX_PAGE_SIZE:
+        return jsonify({'error': f'per_page must be between 1 and {MAX_PAGE_SIZE}'}), 400
+    if page < 1:
+        return jsonify({'error': 'page must be at least 1'}), 400
     offset = (page - 1) * per_page
 
     conn = get_db()
@@ -2091,7 +2066,10 @@ def get_chat_history():
     conn.close()
     
     return jsonify({
-        'chats': chats,
+        # One key, and it is the one the clients read. A duplicate route used to
+        # shadow this handler, and the survivor answered 'chats', so the app's
+        # conversation list rendered empty against a working backend.
+        'history': chats,
         'page': page,
         'per_page': per_page,
         'total': total,
