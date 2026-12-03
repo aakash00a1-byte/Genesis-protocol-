@@ -267,14 +267,14 @@ class IdentityRouter:
             )
 
         lines = [
-            "**Runtime [EXPLICIT - read from live configuration, not guessed]:**",
-            f"- Entity: {runtime.get('entity', 'GLUTEN')}",
-            f"- Providers available: {', '.join(available)}",
-            f"- Chain default: {default_provider} / {default_model}",
+            "Ye runtime values live configuration se pade gaye hain, guess nahi:",
+            f"Entity: {runtime.get('entity', 'GLUTEN')}",
+            f"Providers available: {', '.join(available)}",
+            f"Chain default: {default_provider} / {default_model}",
             "",
-            "The scoring engine may pick a different *configured* provider for a "
-            "given query; the provider and model that actually answered are "
-            "reported with each response. I am not a single fixed model.",
+            "Scoring engine query ke hisaab se koi bhi configured provider chun "
+            "sakta hai, aur jo provider/model actually jawab de raha hai wo har "
+            "response ke saath report hota hai. Main ek fixed model nahi hoon.",
         ]
         return "\n".join(lines)
 
@@ -319,13 +319,10 @@ class IdentityRouter:
     def _what_tests(self, identity) -> str:
         """Build tests response."""
         tests = identity.tests
-        test_list = "\n".join([f"- {t}" for t in tests['unit'][:5]])
-        
-        return f"""**Implemented Tests ({tests['total']}):**
-{test_list}
-...
+        test_list = ", ".join(tests['unit'][:5])
 
-Status: {tests['status']}"""
+        return (f"Abhi {tests['total']} tests implemented hain. Inme se: "
+                f"{test_list}. Status: {tests['status']}.")
     
     def _get_all_capabilities_list(self) -> List[str]:
         """Get all capabilities."""
@@ -367,7 +364,7 @@ Status: {tests['status']}"""
         available, unavailable = self._runtime_tool_summary()
         runnable_skills = self._runtime_skill_summary()
 
-        report = ["**My Capabilities (checked against this deployment):**", ""]
+        report = ["Ye capabilities is deployment par check ki gayi hain:", ""]
         if available:
             report.append("Tools that work right now: " + ", ".join(available))
         if runnable_skills:

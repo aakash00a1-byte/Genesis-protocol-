@@ -9,7 +9,8 @@
 .chat-shell {
     display: flex;
     flex-direction: column;
-    height: calc(100vh - var(--header-height));
+    height: calc(100vh - 118px);
+    min-height: 60vh;
 }
 
 .chat-toolbar {
@@ -67,8 +68,9 @@
 }
 
 .msg.assistant .msg-avatar {
-    background: linear-gradient(135deg, var(--accent), #8b5cf6);
-    color: #fff;
+    background: var(--gx-primary-container);
+    border: 1px solid var(--gx-primary);
+    color: var(--gx-primary);
 }
 
 .msg.user .msg-avatar {
@@ -154,7 +156,7 @@
 }
 
 .composer {
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--gx-outline-variant);
     padding: 16px 24px 20px;
     background: var(--bg);
 }
@@ -195,8 +197,8 @@
     flex-shrink: 0;
     border: none;
     border-radius: var(--radius);
-    background: var(--accent);
-    color: #fff;
+    background: var(--gx-primary);
+    color: var(--gx-on-primary);
     font-size: 17px;
     cursor: pointer;
     transition: background var(--fast);

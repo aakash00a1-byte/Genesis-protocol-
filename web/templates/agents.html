@@ -27,17 +27,20 @@
 </style>
 {% endblock %}
 
+{% block page_intro %}
+<section class="gx-panel" data-gx-reveal style="margin-bottom:16px;">
+    <div class="gx-panel__head">
+        <span class="gx-panel__title">Skills</span>
+        <span class="gx-panel__meta">read from /api/skills</span>
+    </div>
+    <p class="gx-card__body">Every skill GLUTEN declares, with the tools it names and which of those resolve in this deployment. A declared tool that does not resolve is shown as missing rather than assumed working.</p>
+</section>
+{% endblock %}
+
 {% block content %}
 <div class="stack">
     <div class="card">
-        <div class="card-title">Skills</div>
-        <p class="card-note">
-            Every skill GLUTEN declares, with the tools it names and which of those
-            tools actually resolve in this deployment. A declared tool that does not
-            resolve is shown as missing rather than assumed working. This list is
-            read from <code>/api/skills</code>.
-        </p>
-        <div class="cat-filter" id="catFilter" style="margin-top:14px;"></div>
+        <div class="cat-filter" id="catFilter"></div>
     </div>
 
     <div class="card">

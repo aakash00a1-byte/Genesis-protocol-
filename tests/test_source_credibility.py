@@ -302,10 +302,12 @@ class TestSourcesFooter:
              "age": "2 d ago"},
         ])
         footer = agent._sources_footer()
-        assert "**Verified**" in footer
-        assert "**Promotional / Unverified**" in footer
+        assert "Verified" in footer
+        assert "Promotional / Unverified" in footer
         assert "https://www.reuters.com/a" in footer
         assert "https://www.globenewswire.com/c" in footer
+        # The client renders raw text, so the footer must carry no markdown.
+        assert "*" not in footer
 
     def test_footer_empty_without_results(self):
         assert self._agent_with([])._sources_footer() == ""
@@ -318,8 +320,9 @@ class TestSourcesFooter:
              "label": "promotional-unverified", "domain": "prnewswire.com"},
         ])
         footer = agent._sources_footer()
-        assert "**Verified**" not in footer
-        assert "**Promotional / Unverified**" in footer
+        verified_section = footer.split("Promotional / Unverified")[0]
+        assert "https://www.prnewswire.com/x" not in verified_section
+        assert "Promotional / Unverified" in footer
 
 
 class TestLiveFacts:
