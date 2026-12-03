@@ -1,83 +1,187 @@
 <style>
-.fp-wrap { display: flex; flex-direction: column; gap: 18px; }
-.fp-hero {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    padding: 24px 26px;
+.fp-wrap { display: flex; flex-direction: column; gap: 16px; }
+.fp-split { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.fp-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+@media (min-width: 1000px) {
+    .fp-split.has-side { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; }
 }
-.fp-hero h2 { font-size: 19px; margin-bottom: 6px; }
-.fp-hero p { color: var(--text-muted); font-size: 13.5px; line-height: 1.6; }
-.fp-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.fp-hero {
+    position: relative;
+    overflow: hidden;
+    background:
+        radial-gradient(ellipse 70% 120% at 12% 0%, rgba(168, 85, 247, 0.16), transparent 62%),
+        var(--gx-surface);
+    border: 1px solid var(--gx-outline-variant);
+    border-radius: var(--gx-radius-lg);
+    padding: 22px 24px;
+}
+.fp-hero::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+        linear-gradient(to right, rgba(168, 85, 247, 0.10) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(168, 85, 247, 0.10) 1px, transparent 1px);
+    background-size: 40px 40px;
+    mask-image: linear-gradient(105deg, transparent 45%, #000 100%);
+    pointer-events: none;
+}
+.fp-hero .kicker {
+    position: relative;
+    font-family: var(--gx-font-mono);
+    font-size: 10.5px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--gx-accent);
+    margin-bottom: 6px;
+}
+.fp-hero h2 {
+    position: relative;
+    font-family: var(--gx-font-display);
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.2px;
+    margin-bottom: 6px;
+}
+.fp-hero p {
+    position: relative;
+    color: var(--gx-on-surface-muted);
+    font-size: 13.5px;
+    line-height: 20px;
+    max-width: 70ch;
+}
+.fp-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fp-actions .btn,
+.fp-actions button {
+    font-family: var(--gx-font-body);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 14px;
+    border-radius: var(--gx-radius);
+    border: 1px solid var(--gx-outline-variant);
+    background: var(--gx-surface);
+    color: var(--gx-on-surface);
+    cursor: pointer;
+    transition: border-color var(--gx-motion-state), background var(--gx-motion-state);
+}
+.fp-actions .btn:hover,
+.fp-actions button:hover {
+    border-color: var(--gx-primary);
+    background: var(--gx-surface-container);
+}
 .fp-log {
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 16px;
-    font-family: var(--mono);
-    font-size: 12.5px;
-    color: var(--text-secondary);
+    background: var(--gx-background);
+    border: 1px solid var(--gx-outline-variant);
+    border-radius: var(--gx-radius-md);
+    padding: 14px 16px;
+    font-family: var(--gx-font-mono);
+    font-size: 12px;
+    color: var(--gx-on-surface-muted);
     white-space: pre-wrap;
     word-break: break-word;
-    max-height: 420px;
+    max-height: 440px;
     overflow-y: auto;
     line-height: 1.6;
 }
+.fp-log.is-live { border-color: rgba(52, 211, 153, 0.35); }
+.fp-log.is-error { border-color: rgba(255, 84, 73, 0.4); }
 .fp-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    padding: 22px;
+    background: var(--gx-surface);
+    border: 1px solid var(--gx-outline-variant);
+    border-radius: var(--gx-radius-lg);
+    padding: 18px;
 }
 .fp-card h3 {
-    font-size: 12px;
+    font-family: var(--gx-font-mono);
+    font-size: 10.5px;
     text-transform: uppercase;
-    letter-spacing: 0.07em;
-    color: var(--text-faint);
-    margin-bottom: 12px;
+    letter-spacing: 0.12em;
+    color: var(--gx-on-surface-muted);
+    margin-bottom: 10px;
 }
 .fp-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
-.fp-item { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 13px 15px; }
-.fp-item .t { font-size: 13.5px; color: var(--text); margin-bottom: 4px; }
-.fp-item .d { font-size: 12.5px; color: var(--text-muted); line-height: 1.5; }
+.fp-item {
+    border: 1px solid var(--gx-outline-variant);
+    border-radius: var(--gx-radius);
+    padding: 12px 14px;
+    background: var(--gx-surface-container);
+}
+.fp-item .t { font-family: var(--gx-font-display); font-size: 14px; color: var(--gx-on-surface); margin-bottom: 4px; }
+.fp-item .d { font-size: 12.5px; color: var(--gx-on-surface-muted); line-height: 1.5; }
 .fp-row {
     display: flex;
     justify-content: space-between;
     gap: 14px;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--border);
-    font-size: 13.5px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--gx-outline-variant);
+    font-size: 13px;
 }
 .fp-row:last-child { border-bottom: none; }
-.fp-row .k { color: var(--text-muted); }
-.fp-row .v { color: var(--text); text-align: right; font-family: var(--mono); font-size: 12.5px; }
-.fp-note { color: var(--text-muted); font-size: 12.5px; line-height: 1.65; }
+.fp-row .k { color: var(--gx-on-surface-muted); }
+.fp-row .v { color: var(--gx-on-surface); text-align: right; font-family: var(--gx-font-mono); font-size: 12px; }
+.fp-note { color: var(--gx-on-surface-muted); font-size: 12.5px; line-height: 1.65; }
+.fp-input { display: flex; gap: 8px; flex-wrap: wrap; }
+.fp-input input {
+    flex: 1;
+    min-width: 200px;
+    padding: 9px 12px;
+    border-radius: var(--gx-radius);
+    border: 1px solid var(--gx-outline-variant);
+    background: var(--gx-surface-container);
+    color: var(--gx-on-surface);
+    font-family: var(--gx-font-body);
+    font-size: 14px;
+}
+.fp-input input:focus {
+    outline: none;
+    border-color: var(--gx-primary);
+    box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.18);
+}
 </style>
 
 <div class="fp-wrap">
-    <div class="fp-hero">
-        <h2>{{ fp_icon }} {{ fp_title }}</h2>
+    <div class="fp-hero" data-gx-reveal>
+        <div class="kicker">Instrument · live data</div>
+        <h2>{{ fp_title }}</h2>
         <p>{{ fp_subtitle }}</p>
     </div>
 
+    {% set has_side = fp_extra or fp_static %}
+    <div class="fp-split{% if has_side %} has-side{% endif %}">
+    <div class="fp-col">
     {% if fp_actions %}
-    <div class="fp-actions">
+    <div class="fp-actions" data-gx-reveal data-gx-delay="40">
         {% for a in fp_actions %}
-        <button class="btn btn-secondary btn-sm" onclick="fpCall('{{ a.url }}','{{ a.method }}')">{{ a.label }}</button>
+        <button type="button" onclick="fpCall('{{ a.url }}','{{ a.method }}')">{{ a.label }}</button>
         {% endfor %}
+        <span class="gx-badge gx-badge--historical" id="fpBadge">
+            <span class="gx-badge__dot" aria-hidden="true"></span><span id="fpBadgeText">idle</span>
+        </span>
     </div>
-    <div class="fp-log" id="fp-log">Choose an action above to read live data from the running service.</div>
+    <div class="fp-log" id="fp-log" data-gx-reveal data-gx-delay="80">Choose an action above to read live data from the running service.</div>
     {% endif %}
+    </div>
 
-    {% if fp_static %}{{ fp_static|safe }}{% endif %}
-    {% if fp_extra %}{{ fp_extra|safe }}{% endif %}
+    {% if has_side %}
+    <div class="fp-col" data-gx-reveal data-gx-delay="120">
+        {% if fp_static %}{{ fp_static|safe }}{% endif %}
+        {% if fp_extra %}{{ fp_extra|safe }}{% endif %}
+    </div>
+    {% endif %}
+    </div>
 </div>
 
 <script>
 async function fpCall(url, method) {
     const log = document.getElementById('fp-log');
+    const badge = document.getElementById('fpBadge');
+    const badgeText = document.getElementById('fpBadgeText');
     if (!log) return;
+
+    log.className = 'fp-log';
     log.textContent = method + ' ' + url + ' …';
+    if (badge) { badge.className = 'gx-badge gx-badge--historical'; badgeText.textContent = 'reading'; }
+
     try {
         const opts = { method: method, headers: { 'Accept': 'application/json' } };
         if (method === 'POST') {
@@ -92,8 +196,15 @@ async function fpCall(url, method) {
             data = { status: res.status, note: 'response was not JSON' };
         }
         log.textContent = 'HTTP ' + res.status + '\n' + JSON.stringify(data, null, 2);
+        log.classList.add(res.ok ? 'is-live' : 'is-error');
+        if (badge) {
+            badge.className = 'gx-badge gx-badge--' + (res.ok ? 'live' : 'unavailable');
+            badgeText.textContent = res.ok ? 'live' : 'http ' + res.status;
+        }
     } catch (e) {
         log.textContent = 'Request failed: ' + e;
+        log.classList.add('is-error');
+        if (badge) { badge.className = 'gx-badge gx-badge--unavailable'; badgeText.textContent = 'failed'; }
     }
 }
 </script>

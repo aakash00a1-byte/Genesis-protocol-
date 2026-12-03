@@ -152,3 +152,22 @@ def test_mobile_token_for_a_deactivated_user_is_rejected(client, appmod, seeded_
 def test_mobile_token_for_an_unknown_user_is_rejected(client, appmod):
     token = appmod._issue_mobile_token(999999)
     assert client.get('/api/chat/conversations', headers=_bearer(token)).status_code == 401
+
+
+def test_me_accepts_a_mobile_token(client, appmod):
+    """The profile route must accept the same token as every other route.
+
+    It used to read only the session cookie, so a mobile client got 401 on
+    /api/auth/me while its token worked everywhere else.
+    """
+    token = appmod._issue_mobile_token(1)
+    resp = client.get("/api/auth/me", headers=_bearer(token))
+    assert resp.status_code == 200
+    body = resp.get_json()
+    user = body.get("user") or body
+    assert user.get("username")
+
+
+def test_me_rejects_a_missing_or_forged_token(client):
+    assert client.get("/api/auth/me").status_code == 401
+    assert client.get("/api/auth/me", headers=_bearer("garbage")).status_code == 401
