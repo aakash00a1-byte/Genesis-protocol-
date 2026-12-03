@@ -15,6 +15,7 @@ import io.genesis.protocol.ui.screens.AdminGateScreen
 import io.genesis.protocol.ui.GenesisTheme
 import io.genesis.protocol.ui.Route
 import io.genesis.protocol.ui.ScreenCtx
+import io.genesis.protocol.ui.WithGenesisIntro
 import io.genesis.protocol.ui.screens.WelcomeScreen
 import io.genesis.protocol.ui.adminTabs
 import io.genesis.protocol.ui.publicTabs
@@ -42,7 +43,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val store = SessionStore(this)
-        setContent { GenesisTheme { GenesisApp(store) } }
+        setContent { GenesisTheme { WithGenesisIntro { GenesisApp(store) } } }
     }
 }
 

@@ -146,7 +146,7 @@ fun GenesisTheme(content: @Composable () -> Unit) {
         ),
         content = {
             Box(modifier = Modifier.fillMaxSize().background(GenesisPalette.Background)) {
-                CinematicBackdrop()
+                ShaderHero()
                 content()
             }
         },
