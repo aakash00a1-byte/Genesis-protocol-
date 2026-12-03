@@ -40,7 +40,7 @@ import io.genesis.protocol.ui.Tone
 import io.genesis.protocol.ui.Glyph
 import kotlinx.coroutines.launch
 
-private val AUTH_MODES = listOf("Sign in", "Sign up", "Invite")
+private val AUTH_MODES = listOf("Sign In", "Create Account", "Invite")
 
 /**
  * Public welcome + auth (Stitch: public_welcome_auth).
@@ -71,7 +71,7 @@ fun WelcomeScreen(
         store.baseUrl = baseUrl
         val api = GenesisApi(baseUrl.trim().trimEnd('/'))
         scope.launch {
-            val result = if (mode == "Sign in") {
+            val result = if (mode == "Sign In") {
                 api.login(username.trim(), password)
             } else {
                 api.register(username.trim(), email.trim(), password, invite)
@@ -122,8 +122,8 @@ fun WelcomeScreen(
 
         FilterChips(AUTH_MODES, mode) { mode = it }
 
-        GenesisField("Researcher handle", username, { username = it }, "elena_vance")
-        if (mode != "Sign in") {
+        GenesisField("Username", username, { username = it }, "your_username")
+        if (mode != "Sign In") {
             GenesisField("Email", email, { email = it }, "you@lab.org", keyboardType = androidx.compose.ui.text.input.KeyboardType.Email)
         }
         GenesisField(
@@ -138,7 +138,7 @@ fun WelcomeScreen(
         if (mode == "Invite") {
             GenesisField("Invitation code", invite, { invite = it }, "GEN-XXXX")
             Text(
-                "Invite is optional: this backend accepts open signup as well, so a code is not enforced server-side.",
+                "The invitation code is optional: this backend also accepts open signup, so no code is enforced server-side.",
                 style = GenesisType.LabelSm,
                 color = GenesisPalette.OnSurfaceMuted,
             )
@@ -147,10 +147,24 @@ fun WelcomeScreen(
         error?.let { NoticeCard("SIGN-IN FAILED", it, Tone.ERROR) }
 
         PrimaryButton(
-            text = if (mode == "Sign in") "Enter Science Platform" else "Create account",
+            text = when (mode) {
+                "Sign In" -> "Sign In"
+                "Create Account" -> "Create Account"
+                else -> "Create Account with Invite"
+            },
             onClick = { submit() },
-            enabled = username.isNotBlank() && password.isNotBlank() && (mode == "Sign in" || email.isNotBlank()),
+            enabled = username.isNotBlank() && password.isNotBlank() && (mode == "Sign In" || email.isNotBlank()),
             loading = busy,
+        )
+        Text(
+            if (mode == "Sign In") "New here? Tap Create Account above."
+            else "Already registered? Tap Sign In above.",
+            style = GenesisType.LabelSm,
+            color = GenesisPalette.Primary,
+            modifier = Modifier.clickable {
+                mode = if (mode == "Sign In") "Create Account" else "Sign In"
+                error = null
+            },
         )
 
         GhostButton(if (showServer) "Hide server address" else "Server: ${baseUrl.trimEnd('/')}", { showServer = !showServer })

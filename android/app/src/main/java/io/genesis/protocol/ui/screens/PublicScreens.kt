@@ -35,6 +35,7 @@ import io.genesis.protocol.ui.GenesisScreen
 import io.genesis.protocol.ui.GenesisType
 import io.genesis.protocol.ui.GhostButton
 import io.genesis.protocol.ui.Glyph
+import io.genesis.protocol.ui.HeaderAction
 import io.genesis.protocol.ui.HeroCard
 import io.genesis.protocol.ui.IconTile
 import io.genesis.protocol.ui.InfoRow
@@ -67,6 +68,10 @@ fun HomeScreen(ctx: ScreenCtx) {
         glyph = Glyph.HOME,
         tag = "PUBLIC" to Tone.PRIMARY,
         bottom = { PublicNav(ctx, Route.Home) },
+        actions = {
+            HeaderAction(Glyph.MEMORY, "Personal memory") { ctx.onNavigate(Route.Memory) }
+            HeaderAction(Glyph.PERSON, "Profile") { ctx.onNavigate(Route.Profile) }
+        },
     ) {
         CardBox(onClick = { ctx.onNavigate(Route.Chat) }) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

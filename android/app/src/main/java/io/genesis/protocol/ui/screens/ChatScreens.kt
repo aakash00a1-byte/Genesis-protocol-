@@ -60,6 +60,27 @@ data class ChatBubble(
     val fromUser: Boolean,
     val meta: String = "",
     val failed: Boolean = false,
+    val mode: String = "",
+    val tools: List<String> = emptyList(),
+)
+
+/**
+ * The backend is asked for plain prose, but a model sometimes still emits
+ * markdown. The bubble shows raw text, so strip the markers instead of letting
+ * the user read literal asterisks.
+ */
+private fun plainText(raw: String): String = raw
+    .replace("**", "")
+    .replace("__", "")
+    .replace("`", "")
+    .lineSequence()
+    .map { it.trimStart().removePrefix("#").trimStart() }
+    .joinToString("\n")
+    .trim()
+
+/** Tools that return a live, externally sourced fact. */
+private val LIVE_TOOLS = setOf(
+    "web_search", "get_weather", "get_exchange_rate", "get_crypto_price",
 )
 
 private fun nowUtc(): String =
@@ -88,12 +109,14 @@ fun ChatScreen(ctx: ScreenCtx, admin: Boolean) {
         scope.launch {
             when (val result = ctx.api.chat(text)) {
                 is ApiResult.Ok -> bubbles += ChatBubble(
-                    text = result.value.text,
+                    text = plainText(result.value.text),
                     fromUser = false,
                     meta = listOf(result.value.provider, result.value.model)
                         .filter { it.isNotBlank() }
                         .joinToString(" · ")
                         .ifBlank { "GENESIS" },
+                    mode = result.value.mode,
+                    tools = result.value.toolsUsed,
                 )
                 is ApiResult.Failure -> bubbles += ChatBubble(result.message, fromUser = false, meta = "REQUEST FAILED", failed = true)
             }
@@ -146,6 +169,19 @@ fun ChatScreen(ctx: ScreenCtx, admin: Boolean) {
                     }
                 }
             }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Tag("ISOLATED PERSONAL MEMORY ACTIVE", Tone.SUCCESS)
+            Text(
+                if (admin) "Admin console" else "Your account only",
+                style = GenesisType.MonoSm,
+                color = GenesisPalette.Outline,
+            )
         }
 
         LazyColumn(
@@ -242,7 +278,16 @@ private fun BubbleRow(bubble: ChatBubble) {
             )
         }
         if (!bubble.fromUser && !bubble.failed) {
-            Row(Modifier.padding(top = 4.dp)) { Tag("LIVE", Tone.SUCCESS) }
+            val live = bubble.tools.firstOrNull { it in LIVE_TOOLS }
+            val label: String
+            val tone: Tone
+            when {
+                live != null -> { label = "LIVE · ${live.uppercase()}"; tone = Tone.SUCCESS }
+                bubble.tools.isNotEmpty() -> { label = "TOOL · ${bubble.tools.joinToString(", ").uppercase()}"; tone = Tone.PRIMARY }
+                bubble.mode == "autonomous" -> { label = "AGENT"; tone = Tone.ACCENT }
+                else -> { label = "MODEL"; tone = Tone.MUTED }
+            }
+            Row(Modifier.padding(top = 4.dp)) { Tag(label, tone) }
         }
     }
 }

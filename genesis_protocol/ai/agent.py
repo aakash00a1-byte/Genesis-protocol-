@@ -1040,7 +1040,7 @@ class GenesisAgent:
             items = groups.get(key) or []
             if not items:
                 continue
-            lines.append(f"**{title}**")
+            lines.append(title)
             for r in items[:5]:
                 source = r.get("publisher") or r.get("domain") or "unknown"
                 age = r.get("age") or "unknown"
@@ -1050,7 +1050,7 @@ class GenesisAgent:
                 )
         if not lines:
             return ""
-        return "\n\n---\n**Sources (labels and links come from the search tool)**\n" + "\n".join(lines)
+        return "\n\n---\nSources (labels and links come from the search tool):\n" + "\n".join(lines)
 
     def _record_tool_use(self, tool_name: str):
         """Record a tool used by the request currently being processed."""
@@ -1182,6 +1182,9 @@ class GenesisAgent:
 - No emoji unless the user used one first, and then at most one.
 - Do not add closing filler such as "Kya aur jaanna chahte ho?" or "Anything
   else?". Do not restate the question or announce what you are about to do.
+- Answer ONLY the user's latest message. Earlier turns are context, not the
+  question: never switch topic to something from an earlier message unless
+  the user refers back to it.
 - Skip introductions, jump straight to answering
 
 Answer the user's question directly."""

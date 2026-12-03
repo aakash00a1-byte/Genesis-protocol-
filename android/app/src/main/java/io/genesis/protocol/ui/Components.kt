@@ -173,6 +173,7 @@ fun GenesisHeader(
     glyph: Glyph = Glyph.CONTROL,
     tag: Pair<String, Tone>? = null,
     onBack: (() -> Unit)? = null,
+    actions: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().background(GenesisPalette.Background).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -192,6 +193,7 @@ fun GenesisHeader(
                 Text(subtitle, style = GenesisType.MonoSm, color = GenesisPalette.OnSurfaceMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        actions?.invoke()
         if (tag != null) Tag(tag.first, tag.second)
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(GenesisPalette.OutlineVariant))
@@ -206,10 +208,11 @@ fun GenesisScreen(
     onBack: (() -> Unit)? = null,
     bottom: (@Composable () -> Unit)? = null,
     scrollable: Boolean = true,
+    actions: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize().background(GenesisPalette.Background)) {
-        GenesisHeader(title, subtitle, glyph, tag, onBack)
+        GenesisHeader(title, subtitle, glyph, tag, onBack, actions)
         if (scrollable) {
             Column(
                 modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp),
@@ -222,6 +225,20 @@ fun GenesisScreen(
             ) { content() }
         }
         bottom?.invoke()
+    }
+}
+
+/** A compact top-right header action, as the Stitch screens show. */
+@Composable
+fun HeaderAction(glyph: Glyph, label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .border(1.dp, GenesisPalette.OutlineVariant, RoundedCornerShape(8.dp))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(glyphVector(glyph), contentDescription = label, tint = GenesisPalette.OnSurfaceMuted, modifier = Modifier.size(16.dp))
     }
 }
 

@@ -1013,12 +1013,12 @@ def api_chat():
     if request.is_json:
         data = request.get_json()
         message = data.get('message', '')
-        provider = data.get('provider', 'groq')
-        model = data.get('model', 'llama-3.3-70b-versatile')
+        provider = data.get('provider', 'auto')
+        model = data.get('model', '')
     else:
         message = request.form.get('message', '')
-        provider = request.form.get('provider', 'groq')
-        model = request.form.get('model', 'llama-3.3-70b-versatile')
+        provider = request.form.get('provider', 'auto')
+        model = request.form.get('model', '')
     
     if not message:
         return jsonify({'error': 'Message required'}), 400
@@ -2493,7 +2493,7 @@ def _handle_council(chat_id, arg):
     if not arg:
         _append_reply(
             chat_id,
-            "🧠 *Council mode* — kai models ek saath jawab dete hain, phir best chunte hain.\n\n"
+            "Council mode: several models answer at once and the best answer is picked.\n\n"
             "Use: /council <question>\n"
             "/council vote <question> — majority jawab\n"
             "/council synth <question> — sab jawab ek me merge",
@@ -2536,7 +2536,7 @@ def _handle_council(chat_id, arg):
         return jsonify({'ok': True, 'queued': 'council-failed'})
 
     members = ", ".join(f"{m.provider}✓" for m in result.members if m.ok)
-    header = f"🧠 *Council* ({result.strategy.value}) — {result.answered_by}"
+    header = f"Council ({result.strategy.value}) — {result.answered_by}"
     if result.consensus:
         header += f" | agreement {int(result.consensus * 100)}%"
     body = f"{header}\n_({members})_\n\n{result.answer[:3800]}"
@@ -2758,7 +2758,13 @@ def telegram_webhook():
 
     # Build reply text
     if text == '/start':
-        reply = "🤖 *Genesis Protocol* online!\n\nI'm your autonomous AI. Send me any message or question!\n\nCommands:\n/start - Welcome\n/status - Bot status\n/capabilities - Tools and permissions\n/github - GitHub connection\n/prs - Open pull requests\n/ask <question> - Ask AI\n/council <question> - Ask several models at once\n/help - All commands"
+        reply = ("Genesis Protocol online. Send me any question and I will "
+                 "answer it, or use a command:\n"
+                 "/start - welcome\n/status - runtime status\n"
+                 "/capabilities - tools and permissions\n/github - GitHub state\n"
+                 "/prs - open pull requests\n/ask <question> - ask GLUTEN\n"
+                 "/council <question> - ask several models at once\n"
+                 "/help - all commands")
     elif text == '/status':
         # Runtime facts, not a hardcoded blurb: the old text claimed
         # "Groq-powered" even when Gemini answered, which is a false claim.
@@ -2786,25 +2792,26 @@ def telegram_webhook():
         try:
             import asyncio
 
-            from genesis_protocol.ai.provider_chain import get_provider_chain
-            ai = get_provider_chain()
+            from genesis_protocol.ai.agent import get_genesis_agent
+
+            agent = get_genesis_agent()
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
-            result = loop.run_until_complete(
-                ai.call(
-                    messages=[
-                        {"role": "system", "content": "You are GLUTEN, a helpful autonomous AI. Keep responses concise and helpful."},
-                        {"role": "user", "content": question}
-                    ],
-                    user_input=question
+            try:
+                result = loop.run_until_complete(
+                    agent.process(
+                        question,
+                        chat_id=chat_id,
+                        user_id=user.get('id', 0),
+                    )
                 )
-            )
-            loop.close()
+            finally:
+                loop.close()
             if result.success and result.response:
-                reply = f"🤖 *GLUTEN AI:*\n\n{result.response.content[:4000]}"
+                reply = str(result.response)[:4000]
             else:
-                err = result.error[:500] if result.error else "Unknown error"
-                reply = f"❌ Error: {err}"
+                err = str(result.error or "no answer")[:300]
+                reply = f"Error: {err}"
         except Exception as e:
             reply = f"❌ Error: {str(e)[:500]}"
     
