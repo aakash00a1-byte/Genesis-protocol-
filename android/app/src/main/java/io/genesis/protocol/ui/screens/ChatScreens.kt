@@ -48,6 +48,7 @@ import io.genesis.protocol.ui.PublicNav
 import io.genesis.protocol.ui.Route
 import io.genesis.protocol.ui.ScreenCtx
 import io.genesis.protocol.ui.Tag
+import io.genesis.protocol.ui.plainText
 import io.genesis.protocol.ui.Tone
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -63,20 +64,6 @@ data class ChatBubble(
     val mode: String = "",
     val tools: List<String> = emptyList(),
 )
-
-/**
- * The backend is asked for plain prose, but a model sometimes still emits
- * markdown. The bubble shows raw text, so strip the markers instead of letting
- * the user read literal asterisks.
- */
-private fun plainText(raw: String): String = raw
-    .replace("**", "")
-    .replace("__", "")
-    .replace("`", "")
-    .lineSequence()
-    .map { it.trimStart().removePrefix("#").trimStart() }
-    .joinToString("\n")
-    .trim()
 
 /** Tools that return a live, externally sourced fact. */
 private val LIVE_TOOLS = setOf(

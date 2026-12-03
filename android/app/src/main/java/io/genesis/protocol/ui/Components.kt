@@ -62,6 +62,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.ImeAction
@@ -281,7 +285,23 @@ fun HeroCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(GenesisPalette.Surface, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(GenesisPalette.Surface)
+            // A violet bloom, drawn rather than shipped: the mock's imagery has
+            // no asset we may redistribute, and a gradient needs no licence.
+            .drawBehind {
+                val center = Offset(size.width * 0.86f, size.height * 0.10f)
+                val radius = size.minDimension * 0.95f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(GenesisPalette.Primary.copy(alpha = 0.20f), Color.Transparent),
+                        center = center,
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = center,
+                )
+            }
             .border(1.dp, GenesisPalette.Primary, RoundedCornerShape(16.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),

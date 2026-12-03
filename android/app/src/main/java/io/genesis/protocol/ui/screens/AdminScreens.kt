@@ -151,12 +151,33 @@ fun MissionScreen(ctx: ScreenCtx) {
             mission,
             unavailableHint = "The mission surface is owner-only. Sign in as an owner account (GLUTEN_OWNER_IDS) to read it.",
         ) { json ->
+            val byStatus = json.obj("by_status")
             if (json.length() == 0) {
                 EmptyBlock("The backend reported an empty mission state.")
             } else {
-                CardBox {
-                    Text("MISSION STATE", style = GenesisType.MonoSm, color = GenesisPalette.Accent)
-                    JsonBlock(json)
+                StatGrid(
+                    listOf(
+                        Stat("Missions", "${json.num("missions")}", "recorded"),
+                        Stat("Delegations", "${json.num("delegations")}", "handed down"),
+                    ),
+                )
+                val policy = json.str("autonomy")
+                if (policy.isNotBlank()) {
+                    NoticeCard("AUTONOMY POLICY", policy, Tone.PRIMARY)
+                }
+                SectionTitle("Scientific Objectives")
+                if (byStatus == null || byStatus.length() == 0) {
+                    EmptyBlock("No mission is recorded on this deployment yet, so there is no objective to show.")
+                } else {
+                    byStatus.keys().asSequence().sorted().forEach { id ->
+                        val status = byStatus.str(id, "-")
+                        CardBox {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(id, style = GenesisType.TitleMd, color = GenesisPalette.OnSurface, modifier = Modifier.weight(1f))
+                                Tag(status.uppercase(), provenanceTone(status))
+                            }
+                        }
+                    }
                 }
             }
         }
