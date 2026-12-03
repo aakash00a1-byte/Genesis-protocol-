@@ -15,6 +15,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;600;700&family=Commissioner:wght@400;500;600&family=Source+Code+Pro:wght@400;500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/stitch.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/cinematic.css') }}">
     {% block extra_head %}{% endblock %}
 </head>
 <body class="gx-body">
@@ -146,6 +147,7 @@
     </div>
 
     <script src="{{ url_for('static', filename='js/stitch.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/cinematic.js') }}" defer></script>
     <script>
         // --- Toast helper (never reports a success that did not happen) ---
         function showToast(message, type) {
