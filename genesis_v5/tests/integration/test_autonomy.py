@@ -226,6 +226,50 @@ def test_wall_clock_ceiling_stops_a_long_run(tmp_path) -> None:
     assert state.status is TaskStatus.INTERRUPTED
 
 
+def test_wall_clock_ceiling_trips_when_a_step_times_out_past_it(tmp_path) -> None:
+    """A step that hangs *and* outlives the ceiling ends the run as timed out.
+
+    This is the second ceiling check, inside the step-timeout handler: the
+    first iteration starts under the ceiling, then the step itself crosses it.
+    The loop must stop there (no retry) and say why.
+    """
+    now = {"t": 0.0}
+
+    def clock() -> float:
+        return now["t"]
+
+    def hang_past_the_ceiling():
+        now["t"] += 15.0  # the step alone outlives the 10s ceiling
+        time.sleep(5)
+        return _ok("too late")
+
+    kernel = _ScriptedKernel([hang_past_the_ceiling])
+    loop = AutonomousLoop(
+        kernel,
+        _enabled(
+            tmp_path,
+            max_iterations=20,
+            max_retries_per_step=5,
+            max_wall_clock_seconds=10.0,
+            step_timeout_seconds=0.2,
+        ),
+        now=clock,
+        sleep=lambda _seconds: None,
+    )
+
+    result = loop.run("a task whose first step hangs past the ceiling")
+
+    assert result.status is RunStatus.TIMED_OUT
+    assert result.ok is False
+    assert result.iterations == 1
+    assert kernel.calls == 1, "the ceiling must stop the run, not retry it"
+    assert any("timeout" in e.lower() for e in result.errors)
+    assert any("wall-clock" in e for e in result.errors)
+    state = loop.store.load(result.run_id)
+    assert state is not None
+    assert state.status is TaskStatus.INTERRUPTED
+
+
 # ----------------------------------------------------------------------
 # Recovery / resume
 # ----------------------------------------------------------------------
