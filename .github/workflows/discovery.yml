@@ -1,0 +1,58 @@
+name: Discovery Run
+
+# One bounded search per night: propose sorting networks, verify them with the
+# 0-1 principle, record every candidate in the append-only ledger. Nothing is
+# merged, deployed or claimed as a discovery - a result only counts once someone
+# outside this run reproduces it.
+on:
+  schedule:
+    - cron: '30 2 * * *'
+  workflow_dispatch:
+    inputs:
+      width:
+        description: 'Network width'
+        type: string
+        default: '16'
+      candidates:
+        description: 'Candidate cap for this run'
+        type: string
+        default: '40'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: genesis-discovery
+  cancel-in-progress: false
+
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run one bounded search
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_ID: ${{ secrets.TELEGRAM_ADMIN_ID }}
+        run: |
+          mkdir -p data/research
+          python3 scripts/discovery_run.py \
+            --width "${{ inputs.width || '16' }}" \
+            --max-candidates "${{ inputs.candidates || '40' }}" \
+            --time-budget 1500 \
+            --notify --json | tee run.json
+
+      - name: Keep the ledger
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: discovery-ledger
+          path: data/research/ledger.jsonl
+          retention-days: 90
+          if-no-files-found: warn
