@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,11 +25,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.genesis.protocol.ui.AuthScreen
 import io.genesis.protocol.ui.ChatMessage
 import io.genesis.protocol.ui.ChatScreen
+import io.genesis.protocol.ui.GenesisPalette
 import io.genesis.protocol.ui.GenesisTheme
 import io.genesis.protocol.ui.StatusScreen
 import kotlinx.coroutines.launch
@@ -159,18 +163,33 @@ private fun GenesisApp(store: SessionStore) {
                 }
             }
 
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(GenesisPalette.Border),
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.Center,
+                    .background(GenesisPalette.Background)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Tab.values().forEach { item ->
-                    TextButton(onClick = { tab = item }) {
+                    val selected = tab == item
+                    TextButton(
+                        onClick = { tab = item },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.textButtonColors(
+                            containerColor = if (selected) GenesisPalette.SurfaceHigh else Color.Transparent,
+                            contentColor = if (selected) GenesisPalette.Purple else GenesisPalette.TextMuted,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    ) {
                         Text(
                             item.label,
-                            fontWeight = if (tab == item) FontWeight.Bold else FontWeight.Normal,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         )
                     }
                 }
