@@ -330,6 +330,16 @@ stays on old code, which is how the "hello" fix appeared not to work.
 - Fix: raise the spending limit, or make the repo public (public repos get
   unlimited minutes, which is what the relay/heartbeat already assume), or
   deploy by hand.
+- **A binary file in the repo blocks every deploy.** HF's pre-receive hook
+  rejects a push that contains binaries ("Your push was rejected because it
+  contains binary files"), and the mirror copies the whole tree. Bundling three
+  `.ttf` fonts for the Android app made `deploy-space.yml` fail at the push
+  while the Space silently stayed on old code (2026-12-03). `scripts/hf_deploy.sh`
+  now excludes `android` (the Space serves the Flask app and never needed it),
+  and `tests/test_workflows_static.py::test_space_mirror_excludes_binary_trees`
+  pins that. Do not mirror a tree that carries binaries, and remember the mirror
+  never deletes: a tree dropped from `EXCLUDES` stays in the Space until it is
+  removed there by hand.
 - Manual deploy always works and is the reliable path:
   `HF_TOKEN=hf_... bash scripts/hf_deploy.sh`. It prints
   `Deployed <sha>`, then the Space rebuilds on its own (~1-2 min).
