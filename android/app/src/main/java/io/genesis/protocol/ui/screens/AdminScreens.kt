@@ -144,7 +144,7 @@ fun ControlRoomScreen(ctx: ScreenCtx) {
                         cycles.take(4).forEach { cycle ->
                             InfoRow(cycle.str("cycle", "-"),
                                 "${countOf(cycle, "entries")} entries · " +
-                                    cycle.list("stages")?.joinStrings().orEmpty())
+                                    cycle.list("stages")?.strings()?.joinToString(", ").orEmpty())
                         }
                     }
                 }
@@ -295,6 +295,7 @@ fun AutonomyLoopScreen(ctx: ScreenCtx) {
 fun ResearchMonitorScreen(ctx: ScreenCtx) {
     val research = rememberRemote("monitor-research") { ctx.api.researchStatus() }
     val datasets = rememberRemote("monitor-datasets") { ctx.api.researchDatasets() }
+    val cycles = rememberRemote("monitor-cycles") { ctx.api.adminResearch() }
     var filter by remember { mutableStateOf("All") }
     val filters = listOf("All", "Verified", "Unavailable")
 
@@ -306,6 +307,32 @@ fun ResearchMonitorScreen(ctx: ScreenCtx) {
         bottom = { AdminNav(ctx, Route.ResearchMonitor) },
     ) {
         LoadView(research) { status -> ResearchStatusCard(status) }
+
+        SectionTitle("Cycles On Record")
+        LoadView(cycles) { json ->
+            if (!json.flag("available")) {
+                CardBox(tone = Tone.ERROR) {
+                    Tag("UNAVAILABLE", Tone.ERROR)
+                    InfoRow("reason", json.str("reason", "not reported"))
+                }
+            } else {
+                val recorded = json.list("cycles")?.objects().orEmpty()
+                if (recorded.isEmpty()) {
+                    EmptyBlock("No research cycle has been recorded in the ledger yet. Nothing is shown rather than a sample cycle.")
+                } else {
+                    recorded.take(6).forEach { cycle ->
+                        CardBox {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(cycle.str("cycle", "-"), style = GenesisType.TitleMd, color = GenesisPalette.OnSurface, modifier = Modifier.weight(1f))
+                                Tag("${countOf(cycle, "entries")} ENTRIES", Tone.ACCENT)
+                            }
+                            InfoRow("stages reached", cycle.list("stages")?.strings()?.joinToString(", ").orEmpty())
+                            InfoRow("last entry", cycle.str("last_at", "-").take(19))
+                        }
+                    }
+                }
+            }
+        }
 
         SectionTitle("Integrity Ledger")
         FilterChips(filters, filter) { filter = it }
