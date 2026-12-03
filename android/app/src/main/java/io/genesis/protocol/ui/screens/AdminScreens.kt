@@ -68,6 +68,7 @@ fun ControlRoomScreen(ctx: ScreenCtx) {
     val identity = rememberRemote("control-identity") { ctx.api.identity() }
     val github = rememberRemote("control-github") { ctx.api.github() }
     val research = rememberRemote("control-research") { ctx.api.adminResearch() }
+    val status = rememberRemote("control-status") { ctx.api.serverStatus() }
 
     GenesisScreen(
         title = "Control Room",
@@ -117,6 +118,28 @@ fun ControlRoomScreen(ctx: ScreenCtx) {
                 }
                 InfoRow("repo", json.str("repo", "-"))
                 if (!connected) InfoRow("reason", json.str("reason", "not reported"))
+            }
+        }
+
+        SectionTitle("Provider Latency (Live)")
+        LoadView(status) { json ->
+            // Real numbers from /api/status. A provider the backend has not
+            // measured is absent, not shown as zero.
+            val metrics = json.obj("metrics")
+            val latency = metrics?.obj("avg_provider_latency")
+            CardBox {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("MEASURED BY THE BACKEND", style = GenesisType.MonoSm, color = GenesisPalette.Accent, modifier = Modifier.weight(1f))
+                    Tag("LIVE", Tone.SUCCESS)
+                }
+                if (latency == null || latency.length() == 0) {
+                    InfoRow("latency", "not reported by /api/status")
+                } else {
+                    latency.keys().asSequence().sorted().forEach { provider ->
+                        InfoRow(provider, "%.0f ms".format(latency.optDouble(provider)))
+                    }
+                }
+                InfoRow("errors", "${metrics?.num("error_count") ?: 0}")
             }
         }
 
