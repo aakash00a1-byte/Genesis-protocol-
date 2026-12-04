@@ -26,8 +26,18 @@ class FindingQuarantine:
     RELEASED = "released"
     ACTIVE = "active"
 
-    def __init__(self, ledger: ResearchLedger):
+    def __init__(
+        self,
+        ledger: ResearchLedger,
+        *,
+        owner_authorizer=None,
+        reviewer_verifier=None,
+    ):
         self.ledger = ledger
+        # These callbacks must be wired by the trusted application boundary.
+        # Missing callbacks deny release; request data cannot authorize itself.
+        self._owner_authorizer = owner_authorizer
+        self._reviewer_verifier = reviewer_verifier
 
     @staticmethod
     def _validate(finding_id: str, evidence_hash: str) -> None:
@@ -86,21 +96,40 @@ class FindingQuarantine:
         finding_id: str,
         *,
         new_evidence_hash: str,
+        owner_id: str,
         independent_reviewer: str,
-        owner_approved: bool = False,
-        reverified: bool = False,
     ) -> dict[str, Any]:
-        """Release only after independent re-verification and explicit owner approval."""
+        """Release only when trusted app callbacks authenticate owner and reviewer.
+
+        No caller-supplied boolean is accepted as proof. The callbacks must be
+        configured by the trusted application boundary; otherwise release is
+        refused. Reviewer verification receives both evidence digests so the
+        verifier can bind its attestation to this exact correction.
+        """
         self._validate(finding_id, new_evidence_hash)
-        if not owner_approved:
-            raise PermissionError("owner approval is required to release a finding")
-        if not reverified:
-            raise PermissionError("independent re-verification is required to release a finding")
+        if not isinstance(owner_id, str) or not owner_id.strip():
+            raise ValueError("authenticated owner identity is required")
         if not isinstance(independent_reviewer, str) or not independent_reviewer.strip():
-            raise ValueError("independent_reviewer is required")
+            raise ValueError("independent reviewer identity is required")
         if self.status(finding_id) != self.QUARANTINED:
             raise ValueError("finding is not currently quarantined")
+        if self._owner_authorizer is None or self._reviewer_verifier is None:
+            raise PermissionError(
+                "release is disabled: trusted owner authorization and reviewer verification are not configured"
+            )
         prior = self.history(finding_id)[-1]["payload"]
+        try:
+            owner_ok = self._owner_authorizer(owner_id.strip(), finding_id)
+            reviewer_ok = self._reviewer_verifier(
+                independent_reviewer.strip(), finding_id,
+                prior["evidence_hash"], new_evidence_hash,
+            )
+        except Exception as exc:
+            raise PermissionError("release authorization could not be verified") from exc
+        if owner_ok is not True:
+            raise PermissionError("authenticated owner authorization was refused")
+        if reviewer_ok is not True:
+            raise PermissionError("independent reviewer attestation was refused")
         return self.ledger.append(
             cycle_id=f"finding:{finding_id}",
             kind="finding.released",
@@ -109,8 +138,9 @@ class FindingQuarantine:
                 "prior_evidence_hash": prior["evidence_hash"],
                 "new_evidence_hash": new_evidence_hash,
                 "independent_reviewer": independent_reviewer.strip(),
-                "owner_approved": True,
-                "reverified": True,
+                "owner_id": owner_id.strip(),
+                "owner_authorized": True,
+                "independent_review_verified": True,
                 "reuse_blocked": False,
             },
         )
