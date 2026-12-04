@@ -120,14 +120,18 @@ class FindingQuarantine:
         prior = self.history(finding_id)[-1]["payload"]
         try:
             owner_ok = self._owner_authorizer(owner_id.strip(), finding_id)
+        except Exception as exc:
+            raise PermissionError("owner authorization could not be verified") from exc
+        if owner_ok is not True:
+            raise PermissionError("authenticated owner authorization was refused")
+        # Do not invoke the reviewer verifier until owner authorization passes.
+        try:
             reviewer_ok = self._reviewer_verifier(
                 independent_reviewer.strip(), finding_id,
                 prior["evidence_hash"], new_evidence_hash,
             )
         except Exception as exc:
-            raise PermissionError("release authorization could not be verified") from exc
-        if owner_ok is not True:
-            raise PermissionError("authenticated owner authorization was refused")
+            raise PermissionError("independent reviewer attestation could not be verified") from exc
         if reviewer_ok is not True:
             raise PermissionError("independent reviewer attestation was refused")
         return self.ledger.append(
