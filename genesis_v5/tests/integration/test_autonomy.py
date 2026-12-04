@@ -227,19 +227,23 @@ def test_wall_clock_ceiling_stops_a_long_run(tmp_path) -> None:
 
 
 def test_wall_clock_ceiling_trips_when_a_step_times_out_past_it(tmp_path) -> None:
-    """A step timeout that crosses the wall-clock ceiling stops without retry.
+    """A step that hangs *and* outlives the ceiling ends the run as timed out.
 
-    Stub only the timed operation: advance the injected clock and raise the
-    same TimeoutError that _run_once raises. This exercises the real loop
-    timeout handler deterministically, without a sleeping daemon thread.
+    This is the second ceiling check, inside the step-timeout handler: the
+    first iteration starts under the ceiling, then the step itself crosses it.
+    The loop must stop there (no retry) and say why.
     """
     now = {"t": 0.0}
-    timeout_calls = 0
 
     def clock() -> float:
         return now["t"]
 
-    kernel = _ScriptedKernel([])
+    def hang_past_the_ceiling():
+        now["t"] += 15.0  # the step alone outlives the 10s ceiling
+        time.sleep(5)
+        return _ok("too late")
+
+    kernel = _ScriptedKernel([hang_past_the_ceiling])
     loop = AutonomousLoop(
         kernel,
         _enabled(
@@ -253,24 +257,12 @@ def test_wall_clock_ceiling_trips_when_a_step_times_out_past_it(tmp_path) -> Non
         sleep=lambda _seconds: None,
     )
 
-    def timeout_past_ceiling(_state, *, timeout_seconds: float):
-        nonlocal timeout_calls
-        timeout_calls += 1
-        now["t"] += 15.0
-        raise TimeoutError(
-            f"iteration exceeded step timeout ({timeout_seconds:.1f}s)"
-        )
-
-    # Keep the production loop and its timeout/deadline branch under test.
-    loop._run_once = timeout_past_ceiling
-
-    result = loop.run("a task whose step timeout crosses the wall-clock ceiling")
+    result = loop.run("a task whose first step hangs past the ceiling")
 
     assert result.status is RunStatus.TIMED_OUT
     assert result.ok is False
     assert result.iterations == 1
-    assert timeout_calls == 1, "the wall-clock ceiling must prevent retries"
-    assert kernel.calls == 0
+    assert kernel.calls == 1, "the ceiling must stop the run, not retry it"
     assert any("timeout" in e.lower() for e in result.errors)
     assert any("wall-clock" in e for e in result.errors)
     state = loop.store.load(result.run_id)
