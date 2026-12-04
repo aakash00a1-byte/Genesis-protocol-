@@ -4491,12 +4491,28 @@ def _research_quarantine_for_identity(*, owner=False, reviewer=False):
     """Build a request-scoped quarantine with identities from authenticated session.
 
     Request-body identity fields are never used. The configured allowlists refer
-    to Flask users.id values, not GLUTEN_OWNER_IDS or arbitrary usernames.
+    to active Flask users.id values, not GLUTEN_OWNER_IDS or arbitrary usernames.
     """
     from genesis_protocol.research.ledger import ResearchLedger
     from genesis_protocol.research.quarantine import FindingQuarantine
 
-    user_id = str(session.get("user_id", ""))
+    raw_user_id = session.get("user_id")
+    user_id = ""
+    try:
+        candidate_id = int(raw_user_id)
+        if candidate_id > 0:
+            conn = get_db()
+            try:
+                active = conn.execute(
+                    'SELECT id FROM users WHERE id = ? AND is_active = 1',
+                    (candidate_id,),
+                ).fetchone()
+            finally:
+                conn.close()
+            if active is not None:
+                user_id = str(candidate_id)
+    except (TypeError, ValueError):
+        user_id = ""
     ledger_path = os.environ.get("GLUTEN_RESEARCH_LEDGER")
     ledger = ResearchLedger(ledger_path) if ledger_path else ResearchLedger()
     owner_ids = _research_identity_allowlist("GLUTEN_RESEARCH_OWNER_USER_IDS")
