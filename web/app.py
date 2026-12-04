@@ -4551,9 +4551,11 @@ def api_research_quarantine_attest(finding_id):
         return jsonify({'attested': True, 'finding_id': finding_id,
                         'event_hash': event['hash'], 'reuse_blocked': True}), 201
     except PermissionError as exc:
-        return jsonify({'error': str(exc)}), 403
+        logger.info("research quarantine attestation denied: %s", type(exc).__name__)
+        return jsonify({'error': 'reviewer authorization denied'}), 403
     except ValueError as exc:
-        return jsonify({'error': str(exc)}), 400
+        logger.info("research quarantine attestation rejected: %s", type(exc).__name__)
+        return jsonify({'error': 'invalid attestation request'}), 400
     except Exception as exc:  # noqa: BLE001 - fail closed; no release
         logger.warning("research quarantine attestation failed: %s", type(exc).__name__)
         return jsonify({'error': 'attestation unavailable'}), 503
@@ -4576,9 +4578,11 @@ def api_research_quarantine_release(finding_id):
         return jsonify({'released': True, 'finding_id': finding_id,
                         'event_hash': event['hash'], 'reuse_blocked': False}), 200
     except PermissionError as exc:
-        return jsonify({'error': str(exc)}), 403
+        logger.info("research quarantine release denied: %s", type(exc).__name__)
+        return jsonify({'error': 'owner authorization denied'}), 403
     except ValueError as exc:
-        return jsonify({'error': str(exc)}), 400
+        logger.info("research quarantine release rejected: %s", type(exc).__name__)
+        return jsonify({'error': 'invalid release request'}), 400
     except Exception as exc:  # noqa: BLE001 - fail closed; no release
         logger.warning("research quarantine release failed: %s", type(exc).__name__)
         return jsonify({'error': 'release unavailable'}), 503
