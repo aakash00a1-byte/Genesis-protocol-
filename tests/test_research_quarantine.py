@@ -188,3 +188,20 @@ def test_two_person_release_rejects_stale_or_wrong_evidence_attestation(tmp_path
             "f-3", new_evidence_hash="c" * 64, owner_id="owner"
         )
     assert quarantine.status("f-3") == "quarantined"
+
+
+def test_research_engine_refuses_quarantined_hypothesis_before_cycle(tmp_path):
+    from genesis_protocol.research.benchmarks import STUDIES
+    from genesis_protocol.research.engine import ResearchEngine
+    from genesis_protocol.research.sources import offline_library
+
+    study = STUDIES["free_fall_g"]
+    ledger = ResearchLedger(str(tmp_path / "hypothesis-ledger.jsonl"))
+    engine = ResearchEngine(ledger=ledger, report_dir=str(tmp_path / "reports"))
+    engine.quarantine.quarantine(f"{study.id}:h1", "hypothesis challenged", HASH_A, "reviewer")
+
+    with pytest.raises(FindingQuarantined):
+        engine.run(study, offline_library())
+
+    assert len(ledger.entries()) == 1
+    assert not (tmp_path / "reports" / f"{study.id}.md").exists()
