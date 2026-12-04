@@ -342,6 +342,7 @@ class AutonomousLoop:
                 if self._now() >= deadline:
                     status = RunStatus.TIMED_OUT
                     state.add_checkpoint(status=TaskStatus.INTERRUPTED)
+                    state.errors.append("wall-clock limit reached")
                     break
                 if retries_used < max_retries:
                     retries_used += 1
