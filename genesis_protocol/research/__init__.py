@@ -92,6 +92,7 @@ from .hypothesis import (
     HypothesisError,
 )
 from .ledger import ResearchLedger
+from .quarantine import FindingQuarantine, FindingQuarantined
 from .literature import (
     CitationError,
     LiteratureError,
@@ -127,7 +128,7 @@ __all__ = [
     "VerificationNotExecutedError", "VerificationResult",
     "StageOrderError", "VerificationRequiredError",
     "REFUTED", "SUPPORTED", "Hypothesis", "HypothesisBook", "HypothesisError",
-    "ResearchLedger",
+    "ResearchLedger", "FindingQuarantine", "FindingQuarantined",
     # engine
     "ASSUMPTION", "FACT", "HYPOTHESIS", "UNKNOWN",
     "Claim", "ClaimError", "ClaimSet",
