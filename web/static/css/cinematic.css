@@ -1,0 +1,472 @@
+/* GENESIS — the cinematic layer.
+
+   Sits on top of stitch.css and adds depth, not decoration: an aurora field
+   behind the shell, a grain that keeps the dark from looking flat, a hero that
+   reacts to the pointer, glass surfaces, and a scroll progress line. Every
+   effect is a transform or opacity on a composited layer, so the paint cost
+   stays flat, and every effect switches off under prefers-reduced-motion.
+
+   Nothing here invents data. It only changes how the real numbers arrive. */
+
+:root {
+    --cx-cyan: #22D3EE;
+    --cx-violet: #A855F7;
+    --cx-gold: #FFE165;
+    --cx-plasma: #F472B6;
+    --cx-ease: cubic-bezier(.2, 0, 0, 1);
+    --cx-ease-out: cubic-bezier(.16, 1, .3, 1);
+}
+
+/* ---------------------------------------------------------------- *
+ * Aurora: three slow fields. Blurred once, then only transformed.
+ * ---------------------------------------------------------------- */
+
+.cx-aurora {
+    position: fixed;
+    inset: -20vmax;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+    contain: strict;
+}
+
+.cx-aurora__field {
+    position: absolute;
+    width: 70vmax;
+    height: 70vmax;
+    border-radius: 50%;
+    filter: blur(90px);
+    opacity: .38;
+    mix-blend-mode: screen;
+    will-change: transform;
+}
+
+.cx-aurora__field--violet {
+    top: -18vmax;
+    left: -10vmax;
+    background: radial-gradient(circle at 50% 50%, rgba(168, 85, 247, .55), transparent 62%);
+    animation: cx-drift-a 46s var(--cx-ease) infinite alternate;
+}
+
+.cx-aurora__field--cyan {
+    bottom: -24vmax;
+    right: -12vmax;
+    background: radial-gradient(circle at 50% 50%, rgba(34, 211, 238, .38), transparent 62%);
+    animation: cx-drift-b 58s var(--cx-ease) infinite alternate;
+}
+
+.cx-aurora__field--gold {
+    top: 22vmax;
+    left: 34vmax;
+    width: 46vmax;
+    height: 46vmax;
+    background: radial-gradient(circle at 50% 50%, rgba(255, 225, 101, .18), transparent 60%);
+    animation: cx-drift-c 72s var(--cx-ease) infinite alternate;
+}
+
+@keyframes cx-drift-a {
+    from { transform: translate3d(0, 0, 0) scale(1); }
+    to { transform: translate3d(12vmax, 8vmax, 0) scale(1.18); }
+}
+
+@keyframes cx-drift-b {
+    from { transform: translate3d(0, 0, 0) scale(1.1); }
+    to { transform: translate3d(-14vmax, -10vmax, 0) scale(1); }
+}
+
+@keyframes cx-drift-c {
+    from { transform: translate3d(0, 0, 0) scale(.92); }
+    to { transform: translate3d(-8vmax, 6vmax, 0) scale(1.06); }
+}
+
+/* Grain: a single tiny SVG turbulence, so the void has texture. */
+.cx-grain {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    opacity: .16;
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='140' height='140' filter='url(%23n)' opacity='0.5'/></svg>");
+}
+
+/* Scanlines: 2px, barely there, only on pointer devices with room. */
+@media (hover: hover) and (min-width: 900px) {
+    .cx-grain::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: repeating-linear-gradient(
+            to bottom,
+            rgba(255, 255, 255, .028) 0 1px,
+            transparent 1px 3px);
+    }
+}
+
+/* ---------------------------------------------------------------- *
+ * Scroll progress: the one piece of chrome that earns its space.
+ * ---------------------------------------------------------------- */
+
+.cx-progress {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 2px;
+    width: 0;
+    z-index: 60;
+    background: linear-gradient(90deg, var(--cx-violet), var(--cx-cyan) 60%, var(--cx-gold));
+    box-shadow: 0 0 12px rgba(168, 85, 247, .8);
+    transform-origin: left center;
+    pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- *
+ * Hero: pointer tilt, animated title, orbital depth, light sweep.
+ * ---------------------------------------------------------------- */
+
+.gx-hero {
+    position: relative;
+    isolation: isolate;
+    transform-style: preserve-3d;
+    transition: transform 420ms var(--cx-ease);
+    will-change: transform;
+}
+
+[data-cx-tilt].is-tilting {
+    transform:
+        perspective(1200px)
+        rotateX(calc(var(--cx-ty, 0) * -2.2deg))
+        rotateY(calc(var(--cx-tx, 0) * 2.6deg));
+}
+
+.gx-hero__title {
+    background-image: linear-gradient(
+        100deg,
+        #F5F3FF 0%, #F5F3FF 38%,
+        #C4B5FD 50%, #A5F3FC 58%, #F5F3FF 70%, #F5F3FF 100%);
+    background-size: 260% 100%;
+    background-position: 0% 50%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: cx-title-sweep 12s var(--cx-ease) infinite;
+    filter: drop-shadow(0 0 26px rgba(168, 85, 247, .22));
+}
+
+@keyframes cx-title-sweep {
+    0%, 18% { background-position: 0% 50%; }
+    52% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+}
+
+/* A single specular pass across the hero surface. */
+.gx-hero::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    border-radius: inherit;
+    background: linear-gradient(105deg,
+        transparent 32%,
+        rgba(255, 255, 255, .07) 46%,
+        rgba(255, 255, 255, .12) 50%,
+        rgba(255, 255, 255, .05) 54%,
+        transparent 68%);
+    background-size: 240% 100%;
+    animation: cx-sheen 9s var(--cx-ease) infinite;
+    mix-blend-mode: screen;
+}
+
+@keyframes cx-sheen {
+    0%, 55% { background-position: 120% 0; }
+    85%, 100% { background-position: -40% 0; }
+}
+
+/* Orbital rings: three planes at different speeds for real parallax depth. */
+.gx-hero__orbit {
+    box-shadow: inset 0 0 120px rgba(168, 85, 247, .18);
+}
+
+.gx-hero__orbit::before,
+.gx-hero__orbit::after {
+    content: "";
+    position: absolute;
+    inset: 8%;
+    border-radius: 50%;
+    border: 1px solid rgba(168, 85, 247, .28);
+    animation: cx-orbit-spin 34s linear infinite;
+}
+
+.gx-hero__orbit::after {
+    inset: 20%;
+    border-color: rgba(34, 211, 238, .22);
+    border-style: dashed;
+    animation-duration: 22s;
+    animation-direction: reverse;
+}
+
+@keyframes cx-orbit-spin {
+    from { transform: rotate(0deg) rotateX(64deg); }
+    to { transform: rotate(360deg) rotateX(64deg); }
+}
+
+/* ---------------------------------------------------------------- *
+ * Glass: the surface language for everything that floats.
+ * ---------------------------------------------------------------- */
+
+.cx-glass {
+    position: relative;
+    background: linear-gradient(180deg, rgba(26, 23, 36, .82), rgba(18, 16, 26, .72));
+    border: 1px solid rgba(168, 85, 247, .16);
+    border-radius: 18px;
+    backdrop-filter: blur(14px) saturate(1.15);
+    -webkit-backdrop-filter: blur(14px) saturate(1.15);
+    box-shadow:
+        0 1px 0 rgba(255, 255, 255, .05) inset,
+        0 24px 60px -32px rgba(0, 0, 0, .9);
+    transition: transform 320ms var(--cx-ease), border-color 320ms var(--cx-ease),
+                box-shadow 320ms var(--cx-ease);
+}
+
+.cx-glass:hover {
+    transform: translateY(-3px);
+    border-color: rgba(168, 85, 247, .34);
+    box-shadow:
+        0 1px 0 rgba(255, 255, 255, .07) inset,
+        0 30px 70px -30px rgba(168, 85, 247, .35);
+}
+
+/* Pointer light: the highlight follows the cursor across the surface. */
+[data-cx-magnet] {
+    --cx-mx: 50%;
+    --cx-my: 50%;
+}
+
+[data-cx-magnet]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 240ms var(--cx-ease);
+    background: radial-gradient(
+        220px circle at var(--cx-mx) var(--cx-my),
+        rgba(168, 85, 247, .18),
+        transparent 62%);
+}
+
+[data-cx-magnet]:hover::after { opacity: 1; }
+
+/* ---------------------------------------------------------------- *
+ * Reveal: blur and lift, so surfaces arrive instead of appearing.
+ * ---------------------------------------------------------------- */
+
+html.cx-motion [data-cx-reveal] {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+    filter: blur(6px);
+    transition:
+        opacity 620ms var(--cx-ease-out),
+        transform 720ms var(--cx-ease-out),
+        filter 620ms var(--cx-ease-out);
+}
+
+html.cx-motion [data-cx-reveal].is-visible {
+    opacity: 1;
+    transform: none;
+    filter: none;
+}
+
+/* ---------------------------------------------------------------- *
+ * Numbers: tabular, so a live value does not jitter as it changes.
+ * ---------------------------------------------------------------- */
+
+.cx-num,
+[data-cx-count] {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+    letter-spacing: -.01em;
+}
+
+.cx-num--glow {
+    text-shadow: 0 0 22px rgba(168, 85, 247, .45);
+}
+
+/* A pulse that marks a value as live, not a decoration. */
+.cx-live-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: #6EE7B7;
+    box-shadow: 0 0 0 0 rgba(110, 231, 183, .55);
+    animation: cx-pulse 2.4s var(--cx-ease) infinite;
+}
+
+@keyframes cx-pulse {
+    0% { box-shadow: 0 0 0 0 rgba(110, 231, 183, .5); }
+    70% { box-shadow: 0 0 0 9px rgba(110, 231, 183, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(110, 231, 183, 0); }
+}
+
+/* ---------------------------------------------------------------- *
+ * Page enter: one short transition on the content column.
+ * ---------------------------------------------------------------- */
+
+html.cx-motion .gx-content > * {
+    animation: cx-enter 480ms var(--cx-ease-out) both;
+}
+
+@keyframes cx-enter {
+    from { opacity: 0; transform: translate3d(0, 10px, 0); }
+    to { opacity: 1; transform: none; }
+}
+
+/* ---------------------------------------------------------------- *
+ * Cost control: fewer layers where they would hurt.
+ * ---------------------------------------------------------------- */
+
+@media (max-width: 720px) {
+    .cx-aurora__field { filter: blur(56px); opacity: .3; }
+    .cx-aurora__field--gold { display: none; }
+    .cx-grain { opacity: .1; }
+    .cx-glass { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+    .gx-hero__title { animation-duration: 16s; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cx-aurora__field,
+    .gx-hero__title,
+    .gx-hero::after,
+    .gx-hero__orbit::before,
+    .gx-hero__orbit::after,
+    .cx-live-dot,
+    html.cx-motion .gx-content > * {
+        animation: none !important;
+    }
+    .cx-glass,
+    .cx-glass:hover,
+    [data-cx-tilt].is-tilting {
+        transform: none !important;
+    }
+    html.cx-motion [data-cx-reveal] {
+        opacity: 1;
+        filter: none;
+        transform: none;
+    }
+    .cx-progress { display: none; }
+}
+
+/* ---------------------------------------------------------------- *
+ * The core: a lit sphere behind the hero, and a floor that recedes.
+ * Drawn with gradients, so it costs no image and no download.
+ * ---------------------------------------------------------------- */
+
+.gx-hero__media::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 62%;
+    aspect-ratio: 1;
+    transform: translate(-50%, -54%);
+    border-radius: 50%;
+    background:
+        radial-gradient(circle at 38% 32%, rgba(245, 243, 255, .20), transparent 42%),
+        radial-gradient(circle at 50% 50%, rgba(168, 85, 247, .38), rgba(124, 58, 237, .10) 55%, transparent 72%);
+    filter: blur(2px);
+    box-shadow:
+        0 0 90px rgba(168, 85, 247, .38),
+        inset 0 0 70px rgba(34, 211, 238, .18);
+    animation: cx-core 14s var(--cx-ease) infinite alternate;
+    z-index: 0;
+}
+
+@keyframes cx-core {
+    from { transform: translate(-50%, -54%) scale(1); opacity: .85; }
+    to { transform: translate(-50%, -50%) scale(1.08); opacity: 1; }
+}
+
+/* A perspective floor: the horizon the observatory sits on. */
+.gx-hero__media::after {
+    content: "";
+    position: absolute;
+    left: -10%;
+    right: -10%;
+    bottom: -18%;
+    height: 62%;
+    background-image:
+        linear-gradient(rgba(168, 85, 247, .22) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(168, 85, 247, .16) 1px, transparent 1px);
+    background-size: 64px 64px, 64px 64px;
+    transform: perspective(420px) rotateX(68deg);
+    transform-origin: top center;
+    mask-image: linear-gradient(to bottom, transparent, rgba(0, 0, 0, .9) 35%, transparent 88%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, rgba(0, 0, 0, .9) 35%, transparent 88%);
+    animation: cx-floor 22s linear infinite;
+    opacity: .75;
+}
+
+@keyframes cx-floor {
+    from { background-position: 0 0, 0 0; }
+    to { background-position: 0 64px, 64px 0; }
+}
+
+/* The title gets a halo so it reads as the light source. */
+.gx-hero__body { position: relative; z-index: 3; }
+
+.gx-hero__title {
+    text-shadow: 0 0 60px rgba(168, 85, 247, .35), 0 0 18px rgba(34, 211, 238, .18);
+}
+
+/* Every card joins the glass language, not just the ones marked up. */
+.gx-card,
+.gx-panel {
+    background: linear-gradient(180deg, rgba(26, 23, 36, .80), rgba(18, 16, 26, .68)) !important;
+    border-color: rgba(168, 85, 247, .16) !important;
+    backdrop-filter: blur(12px) saturate(1.1);
+    -webkit-backdrop-filter: blur(12px) saturate(1.1);
+    transition: transform 320ms var(--cx-ease), border-color 320ms var(--cx-ease),
+                box-shadow 320ms var(--cx-ease);
+}
+
+.gx-card:hover,
+.gx-panel:hover {
+    transform: translateY(-2px);
+    border-color: rgba(168, 85, 247, .30) !important;
+    box-shadow: 0 22px 50px -30px rgba(168, 85, 247, .45);
+}
+
+/* Section titles carry a light rule instead of a plain heading. */
+.gx-section__title {
+    position: relative;
+    padding-left: 14px;
+}
+
+.gx-section__title::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 12%;
+    bottom: 12%;
+    width: 2px;
+    border-radius: 2px;
+    background: linear-gradient(180deg, var(--cx-violet), var(--cx-cyan));
+    box-shadow: 0 0 12px rgba(168, 85, 247, .8);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .gx-hero__media::before,
+    .gx-hero__media::after { animation: none !important; }
+}
+
+/* The brand mark: a real glyph now, not two letters in a box. */
+.gx-mark svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    border-radius: inherit;
+}

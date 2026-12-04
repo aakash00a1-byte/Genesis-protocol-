@@ -9,12 +9,13 @@
     <meta property="og:type" content="website">
     <meta property="og:title" content="{% block og_title %}GLUTEN{% endblock %}">
     <meta property="og:description" content="{% block og_description %}A governed AI agent. Every claim on this site is read from live runtime state.{% endblock %}">
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23A855F7'/><text x='16' y='22' font-size='15' text-anchor='middle' fill='%2308070B' font-family='monospace' font-weight='bold'>GX</text></svg>">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/genesis-mark.svg') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;600;700&family=Commissioner:wght@400;500;600&family=Source+Code+Pro:wght@400;500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/stitch.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/cinematic.css') }}">
     {% block extra_head %}{% endblock %}
 </head>
 <body class="gx-body">
@@ -28,7 +29,7 @@
             <div class="gx-topbar__id">
                 <button class="gx-iconbtn" type="button" data-gx-rail-toggle aria-expanded="false"
                         aria-controls="gxRail" aria-label="Open navigation">☰</button>
-                <span class="gx-mark" aria-hidden="true">GX</span>
+                <span class="gx-mark" aria-hidden="true"><svg viewBox="0 0 108 108" focusable="false"><rect width="108" height="108" rx="24" fill="#0A0812"/><circle cx="54" cy="54" r="44" fill="#A855F7" opacity=".22"/><circle cx="54" cy="54" r="31" fill="none" stroke="#A855F7" stroke-width="2" opacity=".65"/><path d="M68.1,39.9 A20,20 0 1,0 74,54" fill="none" stroke="#F5F3FF" stroke-width="6" stroke-linecap="round"/><path d="M60,54 H74" stroke="#F5F3FF" stroke-width="6" stroke-linecap="round"/><circle cx="54" cy="23" r="3.4" fill="#FFE165"/></svg></span>
                 <div style="min-width:0;">
                     <div class="gx-topbar__title">{% block header_title %}GLUTEN{% endblock %}</div>
                     <span class="gx-topbar__sub">{% block header_sub %}{% if is_admin %}Genesis · Admin{% else %}Genesis · Science{% endif %}{% endblock %}</span>
@@ -50,7 +51,7 @@
 
         <aside class="gx-rail" id="gxRail" aria-label="Primary">
             <a href="/" class="gx-rail__brand" aria-label="GENESIS home">
-                <span class="gx-mark" aria-hidden="true">GX</span>
+                <span class="gx-mark" aria-hidden="true"><svg viewBox="0 0 108 108" focusable="false"><rect width="108" height="108" rx="24" fill="#0A0812"/><circle cx="54" cy="54" r="44" fill="#A855F7" opacity=".22"/><circle cx="54" cy="54" r="31" fill="none" stroke="#A855F7" stroke-width="2" opacity=".65"/><path d="M68.1,39.9 A20,20 0 1,0 74,54" fill="none" stroke="#F5F3FF" stroke-width="6" stroke-linecap="round"/><path d="M60,54 H74" stroke="#F5F3FF" stroke-width="6" stroke-linecap="round"/><circle cx="54" cy="23" r="3.4" fill="#FFE165"/></svg></span>
                 <span>
                     <strong>GENESIS</strong>
                     <span>AI Sangh</span>
@@ -146,6 +147,7 @@
     </div>
 
     <script src="{{ url_for('static', filename='js/stitch.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/cinematic.js') }}" defer></script>
     <script>
         // --- Toast helper (never reports a success that did not happen) ---
         function showToast(message, type) {

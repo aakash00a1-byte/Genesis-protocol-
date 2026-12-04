@@ -2464,3 +2464,31 @@ the only expected leftovers are `README.md`, `Dockerfile`, `Dockerfile.hf`,
 `docs/screenshots` is now excluded from the mirror: HF's pre-receive hook rejects
 binary pushes (it rejected the Android `.ttf` fonts), and the review PNGs are 2 MB
 of evidence the Space never serves.
+
+## The discovery harness: a search that cannot lie (2026-12-03)
+
+`genesis_protocol/research/sorting_networks.py` + `search.py` + `scripts/discovery_run.py`
++ `.github/workflows/discovery.yml` are the first machine-settled research loop. The
+domain was chosen for one reason: a sorting network is either correct or it is not,
+and the 0-1 principle decides that in milliseconds, so "verified" never depends on a
+model's opinion.
+
+- `verify()` is bit-parallel: each wire's value over all `2**n` inputs is one big
+  integer, so a comparator is one `&` and one `|`. A width-16 network verifies in
+  about 0.5 ms, which is why a search can check thousands of candidates.
+- Comparator `(i, j)` means **i holds the minimum, j the maximum**. Getting that
+  backwards made every correct network look broken; do not "fix" it again.
+- `PROVEN_OPTIMAL` holds widths 1-17 only. Past 17 it returns `None` on purpose: a
+  record claim needs a citation, not a guess. `batcher()` uses 63 comparators at
+  width 16 where the optimum is 60 - that gap is the thing a search is meant to
+  close, and the verdict says so in words.
+- `run_campaign()` enforces a candidate cap and a wall-clock cap, records every
+  candidate (failures and counterexamples included) in the hash-chained ledger, and
+  refuses to let a generator verify its own output. `verdict()` never says
+  "discovery"; it says reproduction / not a record / nothing claimed.
+- The nightly job is free (public repo, stdlib only, no pip install) and only
+  messages Telegram when a run beats its own baseline, so a quiet night is quiet.
+
+Expected first result: `width 16 -> 63 comparators, proven optimum 60, no
+improvement`. That is the harness working. Real gains need a stronger search
+(SAT/evolution) or an object with more headroom, not a bigger budget.
