@@ -36,6 +36,7 @@ from .claims import ASSUMPTION, FACT, HYPOTHESIS, UNKNOWN, ClaimSet
 from .cycle import ResearchCycle
 from .hypothesis import HypothesisBook
 from .ledger import ResearchLedger
+from .quarantine import FindingQuarantine
 from .models import Model
 from .sources import SourceSet
 from .verification import IndependentVerifier, VerificationResult
@@ -185,6 +186,9 @@ class ResearchEngine:
         self.ledger = ledger or ResearchLedger()
         self.book = book or HypothesisBook()
         self.report_dir = Path(report_dir)
+        # The research engine is the execution boundary for every Study run.
+        # A quarantined finding must not enter a new research cycle.
+        self.quarantine = FindingQuarantine(self.ledger)
 
     # -- helpers -----------------------------------------------------------
     def _sources_for(self, study: Study, library: dict) -> SourceSet:
@@ -289,6 +293,9 @@ class ResearchEngine:
 
     # -- the loop ----------------------------------------------------------
     def run(self, study: Study, library: dict, *, verifier_name: str = "independent-verifier") -> ResearchResult:
+        # Fail closed before opening a cycle, mutating the hypothesis book, or
+        # producing measurements/reports. DiscoveryPipeline delegates here.
+        self.quarantine.assert_reusable(study.id)
         cycle = ResearchCycle(study.id, self.ledger)
         sources = self._sources_for(study, library)
         claims = ClaimSet({s.id for s in sources.all()})
