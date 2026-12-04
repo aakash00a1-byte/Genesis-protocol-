@@ -4478,6 +4478,112 @@ def api_admin_research():
     })
 
 
+def _research_identity_allowlist(env_name):
+    """Parse explicit Flask user IDs; malformed or missing config denies all."""
+    raw = os.environ.get(env_name, "")
+    values = [part.strip() for part in raw.split(",") if part.strip()]
+    if not values or any(not value.isdigit() or int(value) <= 0 for value in values):
+        return set()
+    return {str(int(value)) for value in values}
+
+
+def _research_quarantine_for_identity(*, owner=False, reviewer=False):
+    """Build a request-scoped quarantine with identities from authenticated session.
+
+    Request-body identity fields are never used. The configured allowlists refer
+    to active Flask users.id values, not GLUTEN_OWNER_IDS or arbitrary usernames.
+    """
+    from genesis_protocol.research.ledger import ResearchLedger
+    from genesis_protocol.research.quarantine import FindingQuarantine
+
+    raw_user_id = session.get("user_id")
+    user_id = ""
+    try:
+        candidate_id = int(raw_user_id)
+        if candidate_id > 0:
+            conn = get_db()
+            try:
+                active = conn.execute(
+                    'SELECT id FROM users WHERE id = ? AND is_active = 1',
+                    (candidate_id,),
+                ).fetchone()
+            finally:
+                conn.close()
+            if active is not None:
+                user_id = str(candidate_id)
+    except (TypeError, ValueError):
+        user_id = ""
+    ledger_path = os.environ.get("GLUTEN_RESEARCH_LEDGER")
+    ledger = ResearchLedger(ledger_path) if ledger_path else ResearchLedger()
+    owner_ids = _research_identity_allowlist("GLUTEN_RESEARCH_OWNER_USER_IDS")
+    reviewer_ids = _research_identity_allowlist("GLUTEN_RESEARCH_REVIEWER_USER_IDS")
+
+    def authorize_owner(candidate_id, finding_id):
+        return bool(owner and user_id and candidate_id == user_id
+                    and candidate_id in owner_ids)
+
+    def verify_reviewer(candidate_id, finding_id, prior_hash, new_hash):
+        return bool(reviewer and user_id and candidate_id == user_id
+                    and candidate_id in reviewer_ids
+                    and prior_hash and new_hash)
+
+    return FindingQuarantine(
+        ledger,
+        owner_authorizer=authorize_owner if owner else None,
+        reviewer_verifier=verify_reviewer if reviewer else None,
+    )
+
+
+@app.route('/api/admin/research/quarantine/<finding_id>/attest', methods=['POST'])
+@login_required
+def api_research_quarantine_attest(finding_id):
+    """A separately logged-in, allowlisted reviewer attests to corrected evidence."""
+    if not request.is_json or request.headers.get('X-Genesis-Research-Action') != 'attest':
+        return jsonify({'error': 'JSON and research action header required'}), 400
+    data = json_body()
+    new_hash = data.get('new_evidence_hash')
+    try:
+        quarantine = _research_quarantine_for_identity(reviewer=True)
+        event = quarantine.attest_release(
+            finding_id, new_evidence_hash=new_hash,
+            independent_reviewer=str(session.get('user_id', '')),
+        )
+        return jsonify({'attested': True, 'finding_id': finding_id,
+                        'event_hash': event['hash'], 'reuse_blocked': True}), 201
+    except PermissionError as exc:
+        return jsonify({'error': str(exc)}), 403
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    except Exception as exc:  # noqa: BLE001 - fail closed; no release
+        logger.warning("research quarantine attestation failed: %s", type(exc).__name__)
+        return jsonify({'error': 'attestation unavailable'}), 503
+
+
+@app.route('/api/admin/research/quarantine/<finding_id>/release', methods=['POST'])
+@login_required
+def api_research_quarantine_release(finding_id):
+    """The configured owner completes release after a separate reviewer attestation."""
+    if not request.is_json or request.headers.get('X-Genesis-Research-Action') != 'release':
+        return jsonify({'error': 'JSON and research action header required'}), 400
+    data = json_body()
+    new_hash = data.get('new_evidence_hash')
+    try:
+        quarantine = _research_quarantine_for_identity(owner=True)
+        event = quarantine.release_with_attestation(
+            finding_id, new_evidence_hash=new_hash,
+            owner_id=str(session.get('user_id', '')),
+        )
+        return jsonify({'released': True, 'finding_id': finding_id,
+                        'event_hash': event['hash'], 'reuse_blocked': False}), 200
+    except PermissionError as exc:
+        return jsonify({'error': str(exc)}), 403
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    except Exception as exc:  # noqa: BLE001 - fail closed; no release
+        logger.warning("research quarantine release failed: %s", type(exc).__name__)
+        return jsonify({'error': 'release unavailable'}), 503
+
+
 @app.route('/api/research/benchmark', methods=['GET'])
 @admin_required
 def api_research_benchmark():

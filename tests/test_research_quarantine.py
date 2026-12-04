@@ -122,3 +122,86 @@ def test_research_engine_refuses_quarantined_study_before_starting_cycle(tmp_pat
     # No new cycle, measurement, hypothesis or report was created by the refused run.
     assert len(ledger.entries()) == 1
     assert not (tmp_path / "reports" / f"{study.id}.md").exists()
+
+
+def test_two_person_release_requires_separate_evidence_bound_attestation(tmp_path):
+    owner_calls = []
+    reviewer_calls = []
+
+    def authorize_owner(owner_id, finding_id):
+        owner_calls.append((owner_id, finding_id))
+        return owner_id == "owner-7"
+
+    def verify_reviewer(reviewer_id, finding_id, prior_hash, new_hash):
+        reviewer_calls.append((reviewer_id, finding_id, prior_hash, new_hash))
+        return (reviewer_id == "reviewer-9" and finding_id == "f-2"
+                and prior_hash == HASH_A and new_hash == HASH_B)
+
+    quarantine = FindingQuarantine(
+        ResearchLedger(str(tmp_path / "two-person-ledger.jsonl")),
+        owner_authorizer=authorize_owner,
+        reviewer_verifier=verify_reviewer,
+    )
+    quarantine.quarantine("f-2", "challenged", HASH_A, "guardian")
+
+    with pytest.raises(PermissionError, match="separate independent reviewer"):
+        quarantine.release_with_attestation(
+            "f-2", new_evidence_hash=HASH_B, owner_id="owner-7"
+        )
+
+    attestation = quarantine.attest_release(
+        "f-2", new_evidence_hash=HASH_B, independent_reviewer="reviewer-9"
+    )
+    assert attestation["kind"] == "finding.reverification_attested"
+    assert quarantine.status("f-2") == "quarantined"
+
+    with pytest.raises(PermissionError, match="different identities"):
+        quarantine.release_with_attestation(
+            "f-2", new_evidence_hash=HASH_B, owner_id="reviewer-9"
+        )
+
+    released = quarantine.release_with_attestation(
+        "f-2", new_evidence_hash=HASH_B, owner_id="owner-7"
+    )
+    assert released["kind"] == "finding.released"
+    assert released["payload"]["independent_reviewer"] == "reviewer-9"
+    assert released["payload"]["owner_id"] == "owner-7"
+    assert quarantine.status("f-2") == "released"
+    assert quarantine.ledger.verify()["ok"] is True
+    assert len(owner_calls) == 1
+    assert len(reviewer_calls) == 1
+
+
+def test_two_person_release_rejects_stale_or_wrong_evidence_attestation(tmp_path):
+    quarantine = FindingQuarantine(
+        ResearchLedger(str(tmp_path / "stale-attestation.jsonl")),
+        owner_authorizer=lambda owner, finding: owner == "owner",
+        reviewer_verifier=lambda reviewer, finding, prior, new: reviewer == "reviewer",
+    )
+    quarantine.quarantine("f-3", "challenged", HASH_A, "guardian")
+    quarantine.attest_release(
+        "f-3", new_evidence_hash=HASH_B, independent_reviewer="reviewer"
+    )
+
+    with pytest.raises(PermissionError, match="does not match current evidence"):
+        quarantine.release_with_attestation(
+            "f-3", new_evidence_hash="c" * 64, owner_id="owner"
+        )
+    assert quarantine.status("f-3") == "quarantined"
+
+
+def test_research_engine_refuses_quarantined_hypothesis_before_cycle(tmp_path):
+    from genesis_protocol.research.benchmarks import STUDIES
+    from genesis_protocol.research.engine import ResearchEngine
+    from genesis_protocol.research.sources import offline_library
+
+    study = STUDIES["free_fall_g"]
+    ledger = ResearchLedger(str(tmp_path / "hypothesis-ledger.jsonl"))
+    engine = ResearchEngine(ledger=ledger, report_dir=str(tmp_path / "reports"))
+    engine.quarantine.quarantine(f"{study.id}:h1", "hypothesis challenged", HASH_A, "reviewer")
+
+    with pytest.raises(FindingQuarantined):
+        engine.run(study, offline_library())
+
+    assert len(ledger.entries()) == 1
+    assert not (tmp_path / "reports" / f"{study.id}.md").exists()

@@ -91,6 +91,108 @@ class FindingQuarantine:
                 f"finding {finding_id!r} is quarantined pending independent re-verification"
             )
 
+    def attest_release(
+        self,
+        finding_id: str,
+        *,
+        new_evidence_hash: str,
+        independent_reviewer: str,
+    ) -> dict[str, Any]:
+        """Record a separately authenticated review bound to the exact evidence.
+
+        The reviewer callback must be supplied by the trusted application
+        boundary and must authenticate the reviewer from its own session/token,
+        not from request-body identity claims. This method does not release.
+        """
+        self._validate(finding_id, new_evidence_hash)
+        if not isinstance(independent_reviewer, str) or not independent_reviewer.strip():
+            raise ValueError("independent reviewer identity is required")
+        if self.status(finding_id) != self.QUARANTINED:
+            raise ValueError("finding is not currently quarantined")
+        if self._reviewer_verifier is None:
+            raise PermissionError("independent reviewer authentication is not configured")
+        prior = self.history(finding_id)[-1]["payload"]
+        try:
+            reviewer_ok = self._reviewer_verifier(
+                independent_reviewer.strip(), finding_id,
+                prior["evidence_hash"], new_evidence_hash,
+            )
+        except Exception as exc:
+            raise PermissionError("independent reviewer authentication failed") from exc
+        if reviewer_ok is not True:
+            raise PermissionError("independent reviewer authentication was refused")
+        return self.ledger.append(
+            cycle_id=f"finding:{finding_id}",
+            kind="finding.reverification_attested",
+            payload={
+                "finding_id": finding_id,
+                "prior_evidence_hash": prior["evidence_hash"],
+                "new_evidence_hash": new_evidence_hash,
+                "independent_reviewer": independent_reviewer.strip(),
+                "reviewer_authenticated": True,
+                "reuse_blocked": True,
+            },
+        )
+
+    def release_with_attestation(
+        self,
+        finding_id: str,
+        *,
+        new_evidence_hash: str,
+        owner_id: str,
+    ) -> dict[str, Any]:
+        """Owner completes release only after a separate reviewer attested.
+
+        The attestation must be the latest relevant event after quarantine and
+        must match both evidence hashes. The owner and reviewer identities must
+        differ. The caller cannot nominate a reviewer at release time.
+        """
+        self._validate(finding_id, new_evidence_hash)
+        if not isinstance(owner_id, str) or not owner_id.strip():
+            raise ValueError("authenticated owner identity is required")
+        if self.status(finding_id) != self.QUARANTINED:
+            raise ValueError("finding is not currently quarantined")
+        if self._owner_authorizer is None:
+            raise PermissionError("trusted owner authorization is not configured")
+        events = self.history(finding_id)
+        quarantine_event = events[-1]
+        prior_hash = quarantine_event["payload"]["evidence_hash"]
+        attestations = [
+            entry for entry in self.ledger.entries(cycle_id=f"finding:{finding_id}")
+            if entry.get("kind") == "finding.reverification_attested"
+            and entry.get("seq", -1) > quarantine_event.get("seq", -1)
+        ]
+        if not attestations:
+            raise PermissionError("separate independent reviewer attestation is required")
+        attestation = attestations[-1]["payload"]
+        if (attestation.get("prior_evidence_hash") != prior_hash
+                or attestation.get("new_evidence_hash") != new_evidence_hash
+                or attestation.get("reviewer_authenticated") is not True):
+            raise PermissionError("reviewer attestation does not match current evidence")
+        reviewer_id = attestation.get("independent_reviewer")
+        if not isinstance(reviewer_id, str) or reviewer_id.strip() == owner_id.strip():
+            raise PermissionError("owner and independent reviewer must be different identities")
+        try:
+            owner_ok = self._owner_authorizer(owner_id.strip(), finding_id)
+        except Exception as exc:
+            raise PermissionError("owner authorization could not be verified") from exc
+        if owner_ok is not True:
+            raise PermissionError("authenticated owner authorization was refused")
+        return self.ledger.append(
+            cycle_id=f"finding:{finding_id}",
+            kind="finding.released",
+            payload={
+                "finding_id": finding_id,
+                "prior_evidence_hash": prior_hash,
+                "new_evidence_hash": new_evidence_hash,
+                "independent_reviewer": reviewer_id,
+                "owner_id": owner_id.strip(),
+                "owner_authorized": True,
+                "independent_review_verified": True,
+                "reuse_blocked": False,
+            },
+        )
+
     def release(
         self,
         finding_id: str,
