@@ -201,6 +201,10 @@ class ResearchEngine:
     def _write_report(self, study: Study, cycle: ResearchCycle, *, sources: SourceSet,
                       claims: ClaimSet, measurement: dict, verification: VerificationResult,
                       hypothesis_id: str) -> tuple[str, str]:
+        # Reports are reusable research artifacts too; re-check both stable IDs
+        # immediately before writing, not only at the start of the study.
+        self.quarantine.assert_reusable(study.id)
+        self.quarantine.assert_reusable(hypothesis_id)
         self.report_dir.mkdir(parents=True, exist_ok=True)
         body, hashed = self._render_report(study, sources, claims, measurement,
                                            verification, hypothesis_id)
@@ -296,6 +300,8 @@ class ResearchEngine:
         # Fail closed before opening a cycle, mutating the hypothesis book, or
         # producing measurements/reports. DiscoveryPipeline delegates here.
         self.quarantine.assert_reusable(study.id)
+        hypothesis_id = f"{study.id}:h1"
+        self.quarantine.assert_reusable(hypothesis_id)
         cycle = ResearchCycle(study.id, self.ledger)
         sources = self._sources_for(study, library)
         claims = ClaimSet({s.id for s in sources.all()})
@@ -314,7 +320,6 @@ class ResearchEngine:
                       summary=(f"{sources.independence_report()['independent_origins']} "
                                "independent origin(s); "
                                f"{sources.independence_report()['note']}"))
-        hypothesis_id = f"{study.id}:h1"
         self.book.add(hypothesis_id, study.hypothesis_statement,
                       study.falsifiable_test, prediction=study.quantity_name)
         self.book.start_testing(hypothesis_id)
