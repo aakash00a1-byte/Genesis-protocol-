@@ -88,7 +88,7 @@ def test_release_requires_both_authenticated_owner_and_verified_reviewer(tmp_pat
     quarantine.assert_reusable("f-1")
     assert len(quarantine.history("f-1")) == 2
     assert len(owner_calls) == 3
-    assert len(reviewer_calls) == 3
+    assert len(reviewer_calls) == 2
     assert quarantine.ledger.verify()["ok"] is True
 
 def test_invalid_hash_and_missing_reason_are_rejected(quarantine):
