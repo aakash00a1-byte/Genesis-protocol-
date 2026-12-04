@@ -33,31 +33,63 @@ def test_quarantine_is_idempotent_and_history_is_append_only(quarantine):
     assert quarantine.ledger.verify()["ok"] is True
 
 
-def test_release_requires_owner_and_independent_reverification(quarantine):
+def test_release_fails_closed_without_trusted_authorizers(tmp_path):
+    quarantine = FindingQuarantine(ResearchLedger(str(tmp_path / "ledger.jsonl")))
     quarantine.quarantine("f-1", "challenge", HASH_A, "guardian")
 
-    with pytest.raises(PermissionError, match="owner approval"):
+    with pytest.raises(PermissionError, match="trusted owner authorization"):
         quarantine.release(
-            "f-1", new_evidence_hash=HASH_B, independent_reviewer="reviewer",
-            reverified=True,
+            "f-1", new_evidence_hash=HASH_B, owner_id="owner-1",
+            independent_reviewer="reviewer-1",
         )
-    with pytest.raises(PermissionError, match="re-verification"):
+    assert quarantine.status("f-1") == "quarantined"
+
+
+def test_release_requires_both_authenticated_owner_and_verified_reviewer(tmp_path):
+    owner_calls = []
+    reviewer_calls = []
+
+    def authorize_owner(owner_id, finding_id):
+        owner_calls.append((owner_id, finding_id))
+        return owner_id == "owner-1"
+
+    def verify_reviewer(reviewer_id, finding_id, prior_hash, new_hash):
+        reviewer_calls.append((reviewer_id, finding_id, prior_hash, new_hash))
+        return reviewer_id == "reviewer-1" and prior_hash == HASH_A and new_hash == HASH_B
+
+    quarantine = FindingQuarantine(
+        ResearchLedger(str(tmp_path / "ledger.jsonl")),
+        owner_authorizer=authorize_owner,
+        reviewer_verifier=verify_reviewer,
+    )
+    quarantine.quarantine("f-1", "challenge", HASH_A, "guardian")
+
+    with pytest.raises(PermissionError, match="owner authorization"):
         quarantine.release(
-            "f-1", new_evidence_hash=HASH_B, independent_reviewer="reviewer",
-            owner_approved=True,
+            "f-1", new_evidence_hash=HASH_B, owner_id="impostor",
+            independent_reviewer="reviewer-1",
+        )
+    with pytest.raises(PermissionError, match="reviewer attestation"):
+        quarantine.release(
+            "f-1", new_evidence_hash=HASH_B, owner_id="owner-1",
+            independent_reviewer="impostor",
         )
 
     event = quarantine.release(
-        "f-1", new_evidence_hash=HASH_B, independent_reviewer="independent-reviewer",
-        owner_approved=True, reverified=True,
+        "f-1", new_evidence_hash=HASH_B, owner_id="owner-1",
+        independent_reviewer="reviewer-1",
     )
     assert event["payload"]["prior_evidence_hash"] == HASH_A
     assert event["payload"]["new_evidence_hash"] == HASH_B
+    assert event["payload"]["owner_id"] == "owner-1"
+    assert event["payload"]["owner_authorized"] is True
+    assert event["payload"]["independent_review_verified"] is True
     assert quarantine.status("f-1") == "released"
     quarantine.assert_reusable("f-1")
     assert len(quarantine.history("f-1")) == 2
+    assert len(owner_calls) == 3
+    assert len(reviewer_calls) == 2
     assert quarantine.ledger.verify()["ok"] is True
-
 
 def test_invalid_hash_and_missing_reason_are_rejected(quarantine):
     with pytest.raises(ValueError, match="SHA-256"):
@@ -69,8 +101,8 @@ def test_invalid_hash_and_missing_reason_are_rejected(quarantine):
 def test_release_cannot_happen_without_active_quarantine(quarantine):
     with pytest.raises(ValueError, match="not currently quarantined"):
         quarantine.release(
-            "f-1", new_evidence_hash=HASH_B, independent_reviewer="reviewer",
-            owner_approved=True, reverified=True,
+            "f-1", new_evidence_hash=HASH_B, owner_id="owner-1",
+            independent_reviewer="reviewer",
         )
 
 
