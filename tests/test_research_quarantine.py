@@ -72,3 +72,21 @@ def test_release_cannot_happen_without_active_quarantine(quarantine):
             "f-1", new_evidence_hash=HASH_B, independent_reviewer="reviewer",
             owner_approved=True, reverified=True,
         )
+
+
+def test_research_engine_refuses_quarantined_study_before_starting_cycle(tmp_path):
+    from genesis_protocol.research.engine import ResearchEngine
+    from genesis_protocol.research.models import Model
+    from genesis_protocol.research.sources import offline_library
+    from tests.test_research_engine import _study
+
+    ledger = ResearchLedger(str(tmp_path / "engine-ledger.jsonl"))
+    engine = ResearchEngine(ledger=ledger, report_dir=str(tmp_path / "reports"))
+    engine.quarantine.quarantine("toy", "contradictory evidence", HASH_A, "reviewer")
+
+    with pytest.raises(FindingQuarantined):
+        engine.run(_study(), offline_library())
+
+    # No new cycle, measurement, hypothesis or report was created by the refused run.
+    assert len(ledger.entries()) == 1
+    assert not (tmp_path / "reports" / "toy.md").exists()
