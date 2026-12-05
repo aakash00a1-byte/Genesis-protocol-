@@ -82,3 +82,19 @@ def test_quarantine_status_denies_authenticated_non_allowlisted_user(
 
     assert response.status_code == 403
     assert response.get_json()["error"] == "research quarantine access denied"
+
+def test_default_research_components_share_configured_ledger_path(
+    tmp_path, monkeypatch
+):
+    from genesis_protocol.research.engine import ResearchEngine
+
+    ledger_path = tmp_path / "shared-research-ledger.jsonl"
+    monkeypatch.setenv("GLUTEN_RESEARCH_LEDGER", str(ledger_path))
+
+    ledger = ResearchLedger()
+    engine = ResearchEngine()
+
+    assert ledger.path == str(ledger_path)
+    assert engine.ledger.path == str(ledger_path)
+    ledger.append("cycle-1", "test.event", {"ok": True})
+    assert engine.ledger.entries()[0]["kind"] == "test.event"
