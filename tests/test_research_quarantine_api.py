@@ -41,7 +41,7 @@ def test_quarantine_status_returns_real_ledger_for_allowlisted_user(
     ledger_path = tmp_path / "research-ledger.jsonl"
     ledger = ResearchLedger(str(ledger_path))
     FindingQuarantine(ledger).quarantine(
-        "f-1", "test challenge", "a" * 64, "test-reviewer"
+        "f-1", "sk-abcdefghijklmnopqrstuvwxyz123456", "a" * 64, "test-reviewer"
     )
     monkeypatch.setenv("GLUTEN_RESEARCH_LEDGER", str(ledger_path))
     monkeypatch.setenv("GLUTEN_RESEARCH_OWNER_USER_IDS", "7")
@@ -59,6 +59,7 @@ def test_quarantine_status_returns_real_ledger_for_allowlisted_user(
     assert payload["finding_id"] == "f-1"
     assert payload["status"] == "quarantined"
     assert len(payload["history"]) == 1
+    assert payload["history"][0]["payload"]["reason"] == "<redacted>"
     assert payload["ledger"]["ok"] is True
     assert payload["authentication"] == "flask_session_or_db_backed_bearer"
     assert payload["authorization"] == "active_flask_user_id_allowlist"
