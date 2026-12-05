@@ -4629,10 +4629,18 @@ def api_research_quarantine_status(finding_id):
         ledger_path = os.environ.get('GLUTEN_RESEARCH_LEDGER')
         ledger = ResearchLedger(ledger_path) if ledger_path else ResearchLedger()
         quarantine = FindingQuarantine(ledger)
+        # Never serve raw ledger payloads: quarantine reasons and actor fields
+        # are free text and may contain credentials. export() applies the
+        # ledger's secret redaction without changing the stored hash chain.
+        safe_history = [
+            entry for entry in ledger.export()
+            if entry.get('payload', {}).get('finding_id') == finding_id
+            and entry.get('kind') in {'finding.quarantined', 'finding.released'}
+        ]
         return jsonify({
             'finding_id': finding_id,
             'status': quarantine.status(finding_id),
-            'history': quarantine.history(finding_id),
+            'history': safe_history,
             'ledger': ledger.verify(),
             'authentication': 'flask_session_or_db_backed_bearer',
             'authorization': 'active_flask_user_id_allowlist',
