@@ -4588,6 +4588,67 @@ def api_research_quarantine_release(finding_id):
         return jsonify({'error': 'release unavailable'}), 503
 
 
+@app.route('/api/admin/research/quarantine/<finding_id>', methods=['GET'])
+@login_required
+def api_research_quarantine_status(finding_id):
+    """Read-only quarantine status for an active, explicitly allowlisted reviewer or owner.
+
+    Authentication is the application's Flask session or its DB-backed mobile
+    bearer token. This endpoint does not accept JWT role claims or identity
+    fields from the request. The configured allowlists contain active Flask
+    users.id values. It exposes the actual ledger projection, not a synthetic
+    evidence-fetch or hash-header API.
+    """
+    raw_user_id = session.get('user_id')
+    try:
+        user_id = str(int(raw_user_id))
+    except (TypeError, ValueError):
+        return jsonify({'error': 'Unauthorized'}), 401
+    conn = get_db()
+    try:
+        active = conn.execute(
+            'SELECT id FROM users WHERE id = ? AND is_active = 1',
+            (int(user_id),),
+        ).fetchone()
+    finally:
+        conn.close()
+    if active is None:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    allowed = (
+        _research_identity_allowlist('GLUTEN_RESEARCH_OWNER_USER_IDS')
+        | _research_identity_allowlist('GLUTEN_RESEARCH_REVIEWER_USER_IDS')
+    )
+    if user_id not in allowed:
+        return jsonify({'error': 'research quarantine access denied'}), 403
+
+    try:
+        from genesis_protocol.research.ledger import ResearchLedger
+        from genesis_protocol.research.quarantine import FindingQuarantine
+
+        ledger_path = os.environ.get('GLUTEN_RESEARCH_LEDGER')
+        ledger = ResearchLedger(ledger_path) if ledger_path else ResearchLedger()
+        quarantine = FindingQuarantine(ledger)
+        return jsonify({
+            'finding_id': finding_id,
+            'status': quarantine.status(finding_id),
+            'history': quarantine.history(finding_id),
+            'ledger': ledger.verify(),
+            'authentication': 'flask_session_or_db_backed_bearer',
+            'authorization': 'active_flask_user_id_allowlist',
+            'owner_allowlist_configured': bool(
+                _research_identity_allowlist('GLUTEN_RESEARCH_OWNER_USER_IDS')
+            ),
+            'reviewer_allowlist_configured': bool(
+                _research_identity_allowlist('GLUTEN_RESEARCH_REVIEWER_USER_IDS')
+            ),
+            'release_callbacks': 'request-scoped; owner/reviewer allowlists checked at action time',
+        }), 200
+    except Exception as exc:  # noqa: BLE001 - fail closed without leaking details
+        logger.warning('research quarantine status unavailable: %s', type(exc).__name__)
+        return jsonify({'error': 'quarantine status unavailable'}), 503
+
+
 @app.route('/api/research/benchmark', methods=['GET'])
 @admin_required
 def api_research_benchmark():
