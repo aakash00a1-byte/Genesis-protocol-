@@ -30,6 +30,7 @@ except ImportError:  # pragma: no cover - Windows
     fcntl = None
 
 GENESIS = "0" * 64
+DEFAULT_LEDGER_PATH = "data/research/ledger.jsonl"
 
 
 def _canonical(payload: dict) -> str:
@@ -65,9 +66,11 @@ def _redact_free_text(value):
 class ResearchLedger:
     """Append-only JSONL ledger with a hash chain."""
 
-    def __init__(self, path: str = "data/research/ledger.jsonl"):
-        self.path = path
-        directory = os.path.dirname(path)
+    def __init__(self, path: str | None = None):
+        # All research components must resolve the same configured ledger.
+        # Explicit paths still win, preserving isolated tests and tooling.
+        self.path = path or os.environ.get("GLUTEN_RESEARCH_LEDGER") or DEFAULT_LEDGER_PATH
+        directory = os.path.dirname(self.path)
         if directory:
             os.makedirs(directory, exist_ok=True)
 
@@ -95,7 +98,7 @@ class ResearchLedger:
         new entry on top of a corrupt chain would hide the gap behind a valid
         hash, which is worse than stopping. The read, the hash and the write
         happen under an exclusive lock, because two writers that both read the
-        same tail would otherwise produce two entries claiming the same ``prev``.
+        same tail would otherwise produce two entries claiming the same prev.
         """
         with self._locked():
             verdict = self.verify()
