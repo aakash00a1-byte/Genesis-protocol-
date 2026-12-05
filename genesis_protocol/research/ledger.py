@@ -117,7 +117,7 @@ class ResearchLedger:
                 "prev": prev,
             }
             entry["hash"] = _digest(prev, entry)
-            line = json.dumps(entry, sort_keys=True, default=str) + "\\n"
+            line = json.dumps(entry, sort_keys=True, default=str) + "\n"
             with open(self.path, "a") as f:
                 f.write(line)
                 f.flush()
