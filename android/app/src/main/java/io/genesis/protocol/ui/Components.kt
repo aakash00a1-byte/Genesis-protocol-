@@ -180,7 +180,7 @@ fun GenesisHeader(
     actions: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().background(GenesisPalette.Background).padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().background(GenesisPalette.Background.copy(alpha = 0.58f)).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -215,7 +215,7 @@ fun GenesisScreen(
     actions: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().background(GenesisPalette.Background)) {
+    // Transparent root lets the ShaderHero from GenesisTheme remain visible.\n    Column(Modifier.fillMaxSize()) {
         GenesisHeader(title, subtitle, glyph, tag, onBack, actions)
         if (scrollable) {
             Column(
@@ -265,7 +265,7 @@ fun CardBox(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(GenesisPalette.Surface, RoundedCornerShape(16.dp))
+            .background(GenesisPalette.Surface.copy(alpha = 0.82f), RoundedCornerShape(16.dp))
             .border(1.dp, borderColor, RoundedCornerShape(16.dp))
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
             .padding(padding),
@@ -286,7 +286,7 @@ fun HeroCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(GenesisPalette.Surface)
+             .background(GenesisPalette.Surface.copy(alpha = 0.76f))
             // A violet bloom, drawn rather than shipped: the mock's imagery has
             // no asset we may redistribute, and a gradient needs no licence.
             .drawBehind {
