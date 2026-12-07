@@ -5,6 +5,8 @@
 {% block content_class %}flush{% endblock %}
 
 {% block extra_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/control-room.css') }}">
+<script src="{{ url_for('static', filename='js/control-room.js') }}" defer></script>
 <style>
 .chat-shell {
     display: flex;
@@ -221,6 +223,8 @@
 {% endblock %}
 
 {% block content %}
+<div class="cr-top"><div><div class="cr-kicker">GENESIS // AI COLLECTIVE INTELLIGENCE</div><div class="cr-live"><i></i><span id="crLiveText">CONNECTING TO LIVE RUNTIME…</span></div></div><div class="cr-tools"><span class="cr-clock" id="crClock">--:--:--</span><button type="button" id="crSound" aria-pressed="false">♫ SFX OFF</button></div></div>
+<section class="cr-grid" aria-label="Genesis live control room"><article class="cr-glass"><div class="cr-panel"><div class="cr-title">Runtime telemetry</div><div class="cr-metric"><label>Build version</label><strong id="crVersion">—</strong><small>/api/version</small></div><div class="cr-metric"><label>Uptime</label><strong id="crUptime">—</strong><small>live runtime</small></div><div class="cr-metric"><label>Requests served</label><strong id="crRequests">—</strong><small>runtime counter</small></div><div class="cr-metric"><label>Errors</label><strong id="crErrors">—</strong><small>runtime counter</small></div></div></article><article class="cr-glass cr-core"><div class="cr-scene"><div class="cr-halo"></div><div class="cr-orbit"></div><div class="cr-orbit"></div><div class="cr-orbit"></div><div class="cr-sphere"></div><div class="cr-core-state" id="crCoreState">CORE // INITIALIZING</div><div class="cr-note">BOUNDED INTELLIGENCE · HUMAN AUTHORITY</div><div class="cr-core-name">GENESIS</div></div></article><article class="cr-glass"><div class="cr-panel"><div class="cr-title">Sangh signal</div><div class="cr-readout"><span>Available providers</span><strong id="crProviders">—</strong></div><div class="cr-readout"><span>Default route</span><strong id="crRoute">—</strong></div><div class="cr-readout"><span>Persistent memory</span><strong id="crMemory">—</strong></div><div class="cr-readout"><span>Background autonomy</span><strong id="crAutonomy">—</strong></div><div class="cr-bars" aria-hidden="true"><i style="--h:35%"></i><i style="--h:72%"></i><i style="--h:48%"></i><i style="--h:91%"></i><i style="--h:60%"></i><i style="--h:78%"></i><i style="--h:43%"></i><i style="--h:68%"></i><i style="--h:31%"></i><i style="--h:84%"></i></div><small style="color:#827891;font:8px var(--gx-font-mono)">VISUAL SIGNAL · NOT MEASURED TELEMETRY</small></div></article></section>
 <div class="chat-shell">
     <div class="chat-toolbar">
         <div class="who">
@@ -248,6 +252,7 @@
         </div>
     </div>
 </div>
+<div class="cr-foot"><span>GENESIS PROTOCOL · HUMAN-IN-CONTROL</span><span>LIVE VALUES ONLY · NO SYNTHETIC HEALTH CLAIMS</span></div>
 {% endblock %}
 
 {% block scripts %}
