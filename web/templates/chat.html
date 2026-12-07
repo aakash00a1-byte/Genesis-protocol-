@@ -5,6 +5,8 @@
 {% block content_class %}flush{% endblock %}
 
 {% block extra_head %}
+
+<script src="{{ url_for('static', filename='js/control-room.js') }}" defer></script>
 <style>
 .chat-shell {
     display: flex;
@@ -218,9 +220,29 @@
     flex-wrap: wrap;
 }
 </style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/control-room.css') }}">
 {% endblock %}
 
 {% block content %}
+<header class="cr-top">
+  <div class="cr-brand"><span class="cr-brand-mark">◉</span><span>GENESIS</span><small>AI COLLECTIVE</small></div>
+  <div class="cr-top-status"><span class="cr-kicker">2050 // CONTROL ROOM</span><span class="cr-live"><i></i><span id="crLiveText">CONNECTING TO LIVE RUNTIME…</span></span></div>
+  <nav class="cr-nav" aria-label="Control room sections"><span class="active">COMMAND</span><span>RESEARCH</span><span>DISCOVERY</span><span>SANGH</span></nav>
+  <div class="cr-tools"><span class="cr-clock" id="crClock">--:--:--</span><button type="button" id="crSound" aria-pressed="false">♫ SFX OFF</button></div>
+</header>
+<section class="cr-grid" aria-label="Genesis holographic control room">
+  <aside class="cr-side cr-left">
+    <article class="cr-glass"><div class="cr-panel"><div class="cr-title">Identity & cognition</div><div class="cr-metric"><label>Build identity</label><strong id="crVersion">—</strong><small>verified runtime version</small></div><div class="cr-readout"><span>Core state</span><strong id="crCoreState">INITIALIZING</strong></div><div class="cr-readout"><span>Uptime</span><strong id="crUptime">—</strong></div></div></article>
+    <article class="cr-glass"><div class="cr-panel"><div class="cr-title">Active research pathways</div><div class="cr-pathways"><span>HYPOTHESIS</span><b>→</b><span>MODELLING</span><b>→</b><span>VERIFICATION</span></div><div class="cr-readout"><span>Requests served</span><strong id="crRequests">—</strong></div><div class="cr-readout"><span>Runtime errors</span><strong id="crErrors">—</strong></div></div></article>
+    <article class="cr-glass cr-molecule"><div class="cr-panel"><div class="cr-title">Molecular / discovery space</div><div class="cr-molecule-art"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><small>RESEARCH VISUALIZATION · NOT LIVE EXPERIMENT DATA</small></div></article>
+  </aside>
+  <article class="cr-glass cr-core"><div class="cr-scene"><div class="cr-halo"></div><div class="cr-orbit"></div><div class="cr-orbit"></div><div class="cr-orbit"></div><div class="cr-orbit cr-orbit-extra"></div><div class="cr-sphere"></div><div class="cr-core-state">CORE // <span id="crCoreStateVisual">INITIALIZING</span></div><div class="cr-core-copy"><strong>GENESIS CORE</strong><span>COLLECTIVE INTELLIGENCE</span><small>BOUNDED · VERIFIED · HUMAN-LED</small></div><div class="cr-core-name">GENESIS</div></div></article>
+  <aside class="cr-side cr-right">
+    <article class="cr-glass"><div class="cr-panel"><div class="cr-title">AI Sangh / network</div><div class="cr-network"><i></i><i></i><i></i><i></i><i></i><i></i><svg viewBox="0 0 220 100" aria-hidden="true"><path d="M25 50L82 20L128 48L190 18M25 50L75 83L128 48L190 80M82 20L190 80M75 83L190 18"/></svg></div><div class="cr-readout"><span>Available providers</span><strong id="crProviders">—</strong></div></div></article>
+    <article class="cr-glass"><div class="cr-panel"><div class="cr-title">Collective coordination</div><div class="cr-coordination"><span>REASONING</span><b>↔</b><span>DELIBERATION</span><b>↔</b><span>CONSENSUS</span></div><div class="cr-readout"><span>Default route</span><strong id="crRoute">—</strong></div></div></article>
+    <article class="cr-glass"><div class="cr-panel"><div class="cr-title">Human authority / security</div><div class="cr-security"><span>◈</span><span>▣</span><span>⌑</span></div><div class="cr-readout"><span>Persistent memory</span><strong id="crMemory">—</strong></div><div class="cr-readout"><span>Background autonomy</span><strong id="crAutonomy">—</strong></div><small>FAIL-CLOSED · OWNER AUTHORITY · AUDITABLE</small></div></article>
+  </aside>
+</section>
 <div class="chat-shell">
     <div class="chat-toolbar">
         <div class="who">
@@ -248,6 +270,7 @@
         </div>
     </div>
 </div>
+<div class="cr-foot"><span>GENESIS PROTOCOL · HUMAN-IN-CONTROL</span><span>LIVE VALUES ONLY · NO SYNTHETIC HEALTH CLAIMS</span></div>
 {% endblock %}
 
 {% block scripts %}
