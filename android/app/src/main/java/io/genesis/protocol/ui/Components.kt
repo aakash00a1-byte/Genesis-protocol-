@@ -286,7 +286,7 @@ fun HeroCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-             .background(GenesisPalette.Surface.copy(alpha = 0.76f))
+            .background(GenesisPalette.Surface.copy(alpha = 0.76f))
             // A violet bloom, drawn rather than shipped: the mock's imagery has
             // no asset we may redistribute, and a gradient needs no licence.
             .drawBehind {
@@ -327,7 +327,7 @@ fun StatTile(stat: Stat) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(GenesisPalette.Surface, RoundedCornerShape(16.dp))
+            .background(GenesisPalette.Surface.copy(alpha = 0.82f), RoundedCornerShape(16.dp))
             .border(1.dp, if (stat.tone == Tone.MUTED) GenesisPalette.OutlineVariant else style.border, RoundedCornerShape(16.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -370,7 +370,7 @@ fun ListRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(GenesisPalette.Surface, RoundedCornerShape(16.dp))
+            .background(GenesisPalette.Surface.copy(alpha = 0.82f), RoundedCornerShape(16.dp))
             .border(1.dp, GenesisPalette.OutlineVariant, RoundedCornerShape(16.dp))
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
             .padding(12.dp),
@@ -562,7 +562,7 @@ fun EmptyBlock(text: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(GenesisPalette.Surface, RoundedCornerShape(16.dp))
+            .background(GenesisPalette.Surface.copy(alpha = 0.82f), RoundedCornerShape(16.dp))
             .border(1.dp, GenesisPalette.OutlineVariant, RoundedCornerShape(16.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
