@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,6 +55,7 @@ fun WithGenesisIntro(content: @Composable () -> Unit) {
 
 @Composable
 fun GenesisIntro(onDone: () -> Unit) {
+    val context = LocalContext.current
     var visible by remember { mutableStateOf(true) }
     val alpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
@@ -72,6 +74,7 @@ fun GenesisIntro(onDone: () -> Unit) {
     )
 
     LaunchedEffect(Unit) {
+        GenesisSoundEngine.playAwakening(context)
         delay(1500)
         visible = false
         delay(520)
