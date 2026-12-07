@@ -82,7 +82,7 @@ fun GenesisBottomBar(items: List<NavItem>, current: Route, onSelect: (Route) -> 
     Column {
         Box(Modifier.fillMaxWidth().height(1.dp).background(GenesisPalette.OutlineVariant))
         Row(
-            modifier = Modifier.fillMaxWidth().background(GenesisPalette.Surface).padding(vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().background(GenesisPalette.Surface.copy(alpha = 0.94f)).padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             items.forEach { item ->
