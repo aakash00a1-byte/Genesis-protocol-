@@ -215,7 +215,8 @@ fun GenesisScreen(
     actions: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // Transparent root lets the ShaderHero from GenesisTheme remain visible.\n    Column(Modifier.fillMaxSize()) {
+    // Transparent root lets the ShaderHero from GenesisTheme remain visible.
+    Column(Modifier.fillMaxSize()) {
         GenesisHeader(title, subtitle, glyph, tag, onBack, actions)
         if (scrollable) {
             Column(
