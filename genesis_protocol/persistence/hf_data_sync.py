@@ -51,6 +51,33 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _classify(exc: BaseException) -> str:
+    """A fixed reason for a failure. Exception text stays in the log.
+
+    The status endpoint is readable by the owner, but a raw exception message
+    can carry a URL, a path or a token fragment, so it never leaves the process
+    (CodeQL py/stack-trace-exposure).
+    """
+    if isinstance(exc, TimeoutError):
+        return "timed out"
+    if isinstance(exc, PermissionError):
+        return "permission denied"
+    name = type(exc).__name__
+    code = getattr(exc, "code", None)
+    if name == "HTTPError" and isinstance(code, int):
+        return {
+            401: "token rejected",
+            403: "token lacks write access",
+            404: "backup repo not found",
+            429: "rate limited",
+        }.get(code, f"http {code}")
+    if isinstance(exc, OSError):
+        return "network error"
+    if isinstance(exc, ValueError):
+        return "unreadable response"
+    return "unexpected error"
+
+
 @dataclass
 class DataSyncStatus:
     enabled: bool = False
@@ -223,7 +250,7 @@ class DataSync:
                     continue
                 data = self._snapshot_bytes(path)
             except Exception as exc:  # a locked or half-written file must not stop the rest
-                skipped.append(f"{rel} ({type(exc).__name__})")
+                skipped.append(f"{rel} (unreadable)")
                 continue
             if total + len(data) > self._max_total:
                 skipped.append(f"{rel} (payload cap reached)")
@@ -255,8 +282,8 @@ class DataSync:
                 logger.info("data sync pushed %s file(s)", len(payload))
                 return {"ok": True, **self._status.to_dict()}
             except Exception as exc:
-                self._status.last_error = f"push failed: {type(exc).__name__}: {exc}"[:300]
-                logger.warning("data sync push failed: %s", exc)
+                self._status.last_error = f"push failed: {_classify(exc)}"
+                logger.warning("data sync push failed: %s", exc, exc_info=True)
                 return {"ok": False, "reason": self._status.last_error, **self._status.to_dict()}
 
     # -- restore --------------------------------------------------------
@@ -282,8 +309,8 @@ class DataSync:
                 logger.info("data sync restored %s", ", ".join(restored))
             return {"ok": True, "restored": restored, **self._status.to_dict()}
         except Exception as exc:
-            self._status.last_error = f"pull failed: {type(exc).__name__}: {exc}"[:300]
-            logger.warning("data sync pull failed: %s", exc)
+            self._status.last_error = f"pull failed: {_classify(exc)}"
+            logger.warning("data sync pull failed: %s", exc, exc_info=True)
             return {"ok": False, "reason": self._status.last_error, **self._status.to_dict()}
 
     # -- background -----------------------------------------------------

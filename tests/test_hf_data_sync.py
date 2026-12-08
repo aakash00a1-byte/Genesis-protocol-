@@ -215,3 +215,35 @@ def test_snapshot_survives_a_locked_database(workspace):
 
     if "genesis.db" in payload:
         assert payload["genesis.db"].startswith(b"SQLite format 3")
+
+
+def test_failure_reason_is_classified_not_raw(workspace):
+    """Status is owner-readable, so it must not echo an exception message."""
+
+    class Leaky(FakeTransport):
+        def commit(self, files, summary):
+            raise RuntimeError("https://user:hf_secret@huggingface.co/api failed")
+
+    sync = DataSync(Leaky(), repo="owner/data", root=str(workspace))
+
+    sync.push()
+
+    status = sync.status()
+    assert status["last_error"] == "push failed: unexpected error"
+    assert "hf_secret" not in json.dumps(status)
+
+
+def test_http_status_maps_to_a_named_reason(workspace):
+    class Unauthorized(Exception):
+        code = 401
+
+    Unauthorized.__name__ = "HTTPError"
+
+    class Rejected(FakeTransport):
+        def commit(self, files, summary):
+            raise Unauthorized("401 for https://x")
+
+    sync = DataSync(Rejected(), repo="owner/data", root=str(workspace))
+    sync.push()
+
+    assert sync.status()["last_error"] == "push failed: token rejected"
