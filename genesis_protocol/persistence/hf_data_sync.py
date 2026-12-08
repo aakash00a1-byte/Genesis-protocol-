@@ -1,0 +1,326 @@
+"""Mirror the Space's ephemeral state into a private dataset repo.
+
+The Space container has no durable disk. This keeps a copy of the files that
+hold real state (users/conversations, durable memory, tasks, audit trail,
+agent identities) in a private Hugging Face dataset the owner already has, so a
+restart or a rebuild does not erase them.
+
+Rules:
+
+* **Consistent snapshots.** A live SQLite file is copied through SQLite's own
+  backup API, not `shutil.copy`, so a write in flight cannot produce a torn file.
+* **Never clobber.** Restore writes a file only when it is missing or empty
+  locally. A newer local state is never replaced by an older remote one.
+* **Never break a request.** Every public method catches its own errors and
+  records them in `status()`; nothing here raises into the web app.
+* **Bounded.** Files over `max_file_bytes` and payloads over `max_total_bytes`
+  are skipped by name, so one runaway log cannot stall a sync.
+* **Fail closed on config.** No token or no repo id means disabled, not a
+  best-effort anonymous push.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import os
+import sqlite3
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_FILES: Tuple[str, ...] = (
+    "genesis.db",
+    "data/gluten_memory.db",
+    "data/gluten_tasks.json",
+    "data/gluten_audit.jsonl",
+    "data/gluten_agents.json",
+    "data/gluten_agent_credentials.json",
+)
+
+API_ROOT = "https://huggingface.co"
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+@dataclass
+class DataSyncStatus:
+    enabled: bool = False
+    repo: str = ""
+    files: Tuple[str, ...] = DEFAULT_FILES
+    last_push: Optional[str] = None
+    last_pull: Optional[str] = None
+    last_push_files: int = 0
+    last_push_bytes: int = 0
+    last_error: Optional[str] = None
+    skipped: List[str] = field(default_factory=list)
+    running: bool = False
+
+    def to_dict(self) -> Dict:
+        return {
+            "enabled": self.enabled,
+            "repo": self.repo,
+            "files": list(self.files),
+            "last_push": self.last_push,
+            "last_pull": self.last_pull,
+            "last_push_files": self.last_push_files,
+            "last_push_bytes": self.last_push_bytes,
+            "last_error": self.last_error,
+            "skipped": list(self.skipped),
+            "background": self.running,
+        }
+
+
+class HFTransport:
+    """The only place that talks to huggingface.co."""
+
+    def __init__(self, token: str, repo: str, api_root: str = API_ROOT, timeout: int = 60):
+        self._token = token
+        self._repo = repo
+        self._api = api_root.rstrip("/")
+        self._timeout = timeout
+
+    def _headers(self, extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+        headers = {"Authorization": f"Bearer {self._token}"}
+        headers.update(extra or {})
+        return headers
+
+    def _request(self, url: str, data: Optional[bytes] = None, headers: Optional[Dict[str, str]] = None):
+        import urllib.request
+
+        req = urllib.request.Request(url, data=data, headers=self._headers(headers))
+        with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+            return resp.status, resp.read()
+
+    def commit(self, files: Dict[str, bytes], summary: str) -> Dict:
+        lines = [json.dumps({"key": "header", "value": {"summary": summary}})]
+        for path, payload in files.items():
+            lines.append(json.dumps({
+                "key": "file",
+                "value": {
+                    "path": path,
+                    "content": base64.b64encode(payload).decode("ascii"),
+                    "encoding": "base64",
+                },
+            }))
+        body = ("\n".join(lines) + "\n").encode("utf-8")
+        url = f"{self._api}/api/datasets/{self._repo}/commit/main"
+        _, raw = self._request(url, data=body, headers={"Content-Type": "application/x-ndjson"})
+        return json.loads(raw or b"{}")
+
+    def list_files(self) -> List[str]:
+        url = f"{self._api}/api/datasets/{self._repo}/tree/main?recursive=true"
+        _, raw = self._request(url)
+        entries = json.loads(raw or b"[]")
+        return [e["path"] for e in entries if e.get("type") == "file"]
+
+    def download(self, path: str) -> bytes:
+        url = f"{self._api}/datasets/{self._repo}/resolve/main/{path}"
+        _, raw = self._request(url)
+        return raw
+
+
+class DataSync:
+    """Snapshot, push and restore the files that hold real state."""
+
+    def __init__(
+        self,
+        transport: Optional[HFTransport],
+        repo: str = "",
+        root: str = ".",
+        files: Tuple[str, ...] = DEFAULT_FILES,
+        max_file_bytes: int = 64 * 1024 * 1024,
+        max_total_bytes: int = 96 * 1024 * 1024,
+    ):
+        self._transport = transport
+        self._root = Path(root)
+        self._status = DataSyncStatus(
+            enabled=transport is not None and bool(repo),
+            repo=repo,
+            files=tuple(files),
+        )
+        self._max_file = max_file_bytes
+        self._max_total = max_total_bytes
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    # -- status ---------------------------------------------------------
+    def status(self) -> Dict:
+        return self._status.to_dict()
+
+    def enabled(self) -> bool:
+        return self._status.enabled
+
+    # -- snapshot -------------------------------------------------------
+    def _sqlite_backup_bytes(self, path: Path, budget_seconds: float = 3.0) -> bytes:
+        """Copy a live database through SQLite's backup API, with a deadline.
+
+        `Connection.backup` retries on SQLITE_BUSY forever, so a writer holding
+        the database would otherwise hang the sync. The copy runs in a thread
+        with a budget; a lock that outlasts it is reported, not waited on.
+        """
+        import tempfile
+
+        with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as tmp:
+            tmp_path = tmp.name
+        outcome: Dict[str, BaseException] = {}
+        finished = threading.Event()
+
+        def copy() -> None:
+            try:
+                source = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2.0)
+                target = sqlite3.connect(tmp_path, timeout=2.0)
+                try:
+                    source.backup(target)
+                finally:
+                    target.close()
+                    source.close()
+            except BaseException as exc:  # reported to the caller below
+                outcome["error"] = exc
+            finally:
+                finished.set()
+
+        threading.Thread(target=copy, name="genesis-db-snapshot", daemon=True).start()
+        if not finished.wait(budget_seconds):
+            raise TimeoutError(f"{path.name} is locked")
+        if "error" in outcome:
+            raise outcome["error"]
+        try:
+            return Path(tmp_path).read_bytes()
+        finally:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+    def _snapshot_bytes(self, path: Path) -> bytes:
+        if path.suffix == ".db":
+            return self._sqlite_backup_bytes(path)
+        return path.read_bytes()
+
+    def snapshot(self) -> Dict[str, bytes]:
+        """Consistent copies of every file that exists, within the size caps."""
+        payload: Dict[str, bytes] = {}
+        skipped: List[str] = []
+        total = 0
+        for rel in self._status.files:
+            path = self._root / rel
+            if not path.is_file():
+                continue
+            try:
+                size = path.stat().st_size
+                if size > self._max_file:
+                    skipped.append(f"{rel} (too large: {size} bytes)")
+                    continue
+                data = self._snapshot_bytes(path)
+            except Exception as exc:  # a locked or half-written file must not stop the rest
+                skipped.append(f"{rel} ({type(exc).__name__})")
+                continue
+            if total + len(data) > self._max_total:
+                skipped.append(f"{rel} (payload cap reached)")
+                continue
+            payload[rel] = data
+            total += len(data)
+        self._status.skipped = skipped
+        return payload
+
+    # -- push -----------------------------------------------------------
+    def push(self) -> Dict:
+        if not self._status.enabled:
+            return {"ok": False, "reason": "disabled", **self._status.to_dict()}
+        with self._lock:
+            try:
+                payload = self.snapshot()
+                if not payload:
+                    self._status.last_error = "nothing to back up"
+                    return {"ok": False, "reason": "nothing to back up", **self._status.to_dict()}
+                summary = (
+                    f"genesis state: {len(payload)} file(s), "
+                    f"{sum(len(v) for v in payload.values())} bytes"
+                )
+                self._transport.commit(payload, summary)
+                self._status.last_push = _now()
+                self._status.last_push_files = len(payload)
+                self._status.last_push_bytes = sum(len(v) for v in payload.values())
+                self._status.last_error = None
+                logger.info("data sync pushed %s file(s)", len(payload))
+                return {"ok": True, **self._status.to_dict()}
+            except Exception as exc:
+                self._status.last_error = f"push failed: {type(exc).__name__}: {exc}"[:300]
+                logger.warning("data sync push failed: %s", exc)
+                return {"ok": False, "reason": self._status.last_error, **self._status.to_dict()}
+
+    # -- restore --------------------------------------------------------
+    def pull(self) -> Dict:
+        if not self._status.enabled:
+            return {"ok": False, "reason": "disabled", **self._status.to_dict()}
+        restored: List[str] = []
+        try:
+            for remote in self._transport.list_files():
+                if remote not in self._status.files:
+                    continue
+                local = self._root / remote
+                if local.exists() and local.stat().st_size > 0:
+                    continue  # never replace newer local state with an older copy
+                data = self._transport.download(remote)
+                local.parent.mkdir(parents=True, exist_ok=True)
+                tmp = local.with_suffix(local.suffix + ".restore")
+                tmp.write_bytes(data)
+                os.replace(tmp, local)
+                restored.append(remote)
+            self._status.last_pull = _now()
+            if restored:
+                logger.info("data sync restored %s", ", ".join(restored))
+            return {"ok": True, "restored": restored, **self._status.to_dict()}
+        except Exception as exc:
+            self._status.last_error = f"pull failed: {type(exc).__name__}: {exc}"[:300]
+            logger.warning("data sync pull failed: %s", exc)
+            return {"ok": False, "reason": self._status.last_error, **self._status.to_dict()}
+
+    # -- background -----------------------------------------------------
+    def start(self, interval_seconds: int = 900, restore_first: bool = True) -> bool:
+        """Restore once, then push on a timer. Returns False when disabled."""
+        if not self._status.enabled or self._thread is not None:
+            return False
+        self._status.running = True
+        self._stop.clear()
+
+        def loop() -> None:
+            if restore_first:
+                try:
+                    self.pull()
+                except Exception:  # pull() already reports; this is belt and braces
+                    pass
+            while not self._stop.is_set():
+                try:
+                    self.push()
+                except Exception:
+                    pass
+                self._stop.wait(max(30, interval_seconds))
+
+        self._thread = threading.Thread(target=loop, name="genesis-data-sync", daemon=True)
+        self._thread.start()
+        return True
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._thread = None
+        self._status.running = False
+
+
+def from_env(root: str = ".") -> DataSync:
+    """Build from the environment. Disabled unless token *and* repo are set."""
+    token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_TOKEN") or ""
+    repo = os.environ.get("GENESIS_BACKUP_REPO", "").strip()
+    if not token or not repo:
+        return DataSync(None, repo=repo, root=root)
+    return DataSync(HFTransport(token, repo), repo=repo, root=root)
