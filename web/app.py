@@ -1205,6 +1205,39 @@ def api_identity():
     return jsonify(describe_runtime())
 
 
+def _load_skills_with_tools(registry_factory, tools_for_skill, detailed=False):
+    """Load skills and their runnable tools, or report why they could not load.
+
+    A skill registry that cannot import (a missing optional dependency, a broken
+    plugin) used to raise out of the view and return a 500 HTML page, so the
+    Skills screen showed nothing and said nothing. The honest answer is an empty
+    list plus the reason, which the page can render.
+    """
+    try:
+        registry = registry_factory()
+        skills = []
+        for skill in registry.list_all_skills():
+            declared = list(skill.tools or [])
+            runnable = tools_for_skill(skill.name)
+            entry = {
+                'name': skill.name,
+                'category': skill.category.value,
+                'runnable_tools': runnable,
+                'unavailable_tools': [t for t in declared if t not in runnable],
+            }
+            if detailed:
+                entry['description'] = skill.description
+                entry['declared_tools'] = declared
+            skills.append(entry)
+        return skills, None
+    except ImportError:
+        app.logger.exception('skill registry failed to load: missing module')
+        return [], 'skill registry failed to load: a required module is not installed'
+    except Exception:  # noqa: BLE001 - the payload states the outcome, not internals
+        app.logger.exception('skill registry failed to load')
+        return [], 'skill registry failed to load; the reason is in the server log'
+
+
 @app.route('/api/capabilities', methods=['GET'])
 def api_capabilities():
     """List the agent's real capabilities and its limits."""
@@ -1214,22 +1247,13 @@ def api_capabilities():
     from genesis_protocol.skills import get_skill_registry
     from genesis_protocol.tools.skill_tools import tools_for_skill
 
-    skill_registry = get_skill_registry()
-    skills = []
-    for skill in skill_registry.list_all_skills():
-        declared = list(skill.tools or [])
-        runnable = tools_for_skill(skill.name)
-        skills.append({
-            'name': skill.name,
-            'category': skill.category.value,
-            'runnable_tools': runnable,
-            'unavailable_tools': [t for t in declared if t not in runnable],
-        })
+    skills, skill_error = _load_skills_with_tools(get_skill_registry, tools_for_skill)
     return jsonify({
         'persistent_memory': True,
         'bounded_code_execution': True,
         'durable_task_state': True,
-        'skill_execution': True,
+        'skill_execution': skill_error is None,
+        'skill_error': skill_error,
         'background_autonomy': False,
         'notes': [
             'background_autonomy is False: there is no scheduler driving tasks '
@@ -1502,20 +1526,11 @@ def api_skills_list():
     from genesis_protocol.skills import get_skill_registry
     from genesis_protocol.tools.skill_tools import tools_for_skill
 
-    registry = get_skill_registry()
-    out = []
-    for skill in registry.list_all_skills():
-        declared = list(skill.tools or [])
-        runnable = tools_for_skill(skill.name)
-        out.append({
-            'name': skill.name,
-            'category': skill.category.value,
-            'description': skill.description,
-            'declared_tools': declared,
-            'runnable_tools': runnable,
-            'unavailable_tools': [t for t in declared if t not in runnable],
-        })
-    return jsonify({'count': len(out), 'skills': out})
+    out, error = _load_skills_with_tools(get_skill_registry, tools_for_skill, detailed=True)
+    payload = {'count': len(out), 'skills': out}
+    if error:
+        payload['error'] = error
+    return jsonify(payload)
 
 
 @app.route('/api/skills/<skill_name>', methods=['GET'])
