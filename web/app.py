@@ -4815,6 +4815,65 @@ def api_sangh_deliberate():
     })
     return jsonify(payload)
 
+# ---------------------------------------------------------------------------
+# Durable state. The Space container has no durable disk, so a restart erases
+# users, memory and tasks. `genesis_protocol.persistence` mirrors those files
+# into a private dataset repo the owner already has; it is free, and it is
+# inert unless HF_TOKEN and GENESIS_BACKUP_REPO are both set.
+# ---------------------------------------------------------------------------
+
+_data_sync = None
+
+
+def _get_data_sync():
+    global _data_sync
+    if _data_sync is None:
+        from genesis_protocol.persistence import from_env
+        _data_sync = from_env()
+    return _data_sync
+
+
+def _start_data_sync():
+    """Restore once, then mirror on a timer. Never raises into startup."""
+    try:
+        sync = _get_data_sync()
+        if not sync.enabled():
+            return False
+        interval = int(os.environ.get('GENESIS_BACKUP_INTERVAL_SECONDS', '900'))
+        return sync.start(interval_seconds=interval)
+    except Exception as exc:  # a backup problem must not stop the server
+        print(f"data sync not started: {type(exc).__name__}: {exc}")
+        return False
+
+
+def _owner_only():
+    user_id = session.get('user_id')
+    if not user_id or not _is_owner(user_id):
+        return jsonify({'error': 'owner access required'}), 403
+    return None
+
+
+@app.route('/api/backup/status', methods=['GET'])
+def api_backup_status():
+    """Whether state is being mirrored, and when it last worked."""
+    denied = _owner_only()
+    if denied:
+        return denied
+    return jsonify(_get_data_sync().status())
+
+
+@app.route('/api/backup/sync', methods=['POST'])
+def api_backup_sync():
+    """Push a snapshot now instead of waiting for the timer."""
+    denied = _owner_only()
+    if denied:
+        return denied
+    result = _get_data_sync().push()
+    return jsonify(result), (200 if result.get('ok') else 503)
+
+
+_start_data_sync()
+
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))

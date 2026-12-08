@@ -1,0 +1,249 @@
+"""State that survives a Space restart, without paying for storage.
+
+The Space disk is ephemeral, so these tests pin the rules that make the mirror
+safe: consistent SQLite snapshots, no clobbering of newer local state, size
+caps, and a sync that reports failure instead of raising into a request.
+"""
+
+import json
+import os
+import sqlite3
+
+import pytest
+
+from genesis_protocol.persistence import hf_data_sync
+from genesis_protocol.persistence.hf_data_sync import DataSync, from_env
+from web.app import app
+
+
+class FakeTransport:
+    """Stands in for huggingface.co and records what would be sent."""
+
+    def __init__(self, remote=None, fail_commit=False, fail_list=False):
+        self.remote = dict(remote or {})
+        self.commits = []
+        self.fail_commit = fail_commit
+        self.fail_list = fail_list
+
+    def commit(self, files, summary):
+        if self.fail_commit:
+            raise RuntimeError("network down")
+        self.commits.append({"files": dict(files), "summary": summary})
+        self.remote.update(files)
+        return {"commitOid": "fake"}
+
+    def list_files(self):
+        if self.fail_list:
+            raise RuntimeError("tree unreadable")
+        return list(self.remote)
+
+    def download(self, path):
+        return self.remote[path]
+
+
+@pytest.fixture
+def workspace(tmp_path):
+    (tmp_path / "data").mkdir()
+    conn = sqlite3.connect(tmp_path / "genesis.db")
+    conn.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+    conn.execute("INSERT INTO users (name) VALUES ('aakash')")
+    conn.commit()
+    conn.close()
+    (tmp_path / "data" / "gluten_tasks.json").write_text(json.dumps({"t1": "done"}))
+    (tmp_path / "data" / "gluten_audit.jsonl").write_text('{"event": "boot"}\n')
+    return tmp_path
+
+
+def test_disabled_without_token_or_repo():
+    sync = DataSync(None, repo="")
+    assert sync.enabled() is False
+    assert sync.push()["ok"] is False
+    assert sync.pull()["ok"] is False
+    assert sync.start() is False
+
+
+def test_from_env_needs_both_values(monkeypatch):
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.delenv("HUGGINGFACE_TOKEN", raising=False)
+    monkeypatch.setenv("GENESIS_BACKUP_REPO", "owner/data")
+    assert from_env().enabled() is False
+
+    monkeypatch.setenv("HF_TOKEN", "hf_fake")
+    monkeypatch.delenv("GENESIS_BACKUP_REPO", raising=False)
+    assert from_env().enabled() is False
+
+    monkeypatch.setenv("GENESIS_BACKUP_REPO", "owner/data")
+    assert from_env().enabled() is True
+
+
+def test_push_sends_a_readable_sqlite_snapshot(workspace):
+    transport = FakeTransport()
+    sync = DataSync(transport, repo="owner/data", root=str(workspace))
+
+    result = sync.push()
+
+    assert result["ok"] is True
+    sent = transport.commits[0]["files"]
+    assert set(sent) == {"genesis.db", "data/gluten_tasks.json", "data/gluten_audit.jsonl"}
+
+    restored = workspace / "restored.db"
+    restored.write_bytes(sent["genesis.db"])
+    conn = sqlite3.connect(restored)
+    assert conn.execute("SELECT name FROM users").fetchall() == [("aakash",)]
+    conn.close()
+
+
+def test_push_skips_files_over_the_cap(workspace):
+    big = workspace / "data" / "gluten_audit.jsonl"
+    big.write_bytes(b"x" * 2048)
+    sync = DataSync(FakeTransport(), repo="owner/data", root=str(workspace), max_file_bytes=1024)
+
+    sync.push()
+
+    assert any("too large" in item for item in sync.status()["skipped"])
+    assert "data/gluten_audit.jsonl" not in sync.snapshot()
+
+
+def test_push_reports_a_failure_instead_of_raising(workspace):
+    sync = DataSync(FakeTransport(fail_commit=True), repo="owner/data", root=str(workspace))
+
+    result = sync.push()
+
+    assert result["ok"] is False
+    assert "push failed" in sync.status()["last_error"]
+    assert sync.status()["last_push"] is None
+
+
+def test_pull_restores_missing_files(workspace):
+    transport = FakeTransport()
+    sender = DataSync(transport, repo="owner/data", root=str(workspace))
+    sender.push()
+
+    (workspace / "genesis.db").unlink()
+    (workspace / "data" / "gluten_tasks.json").unlink()
+
+    receiver = DataSync(transport, repo="owner/data", root=str(workspace))
+    result = receiver.pull()
+
+    assert sorted(result["restored"]) == ["data/gluten_tasks.json", "genesis.db"]
+    assert json.loads((workspace / "data" / "gluten_tasks.json").read_text()) == {"t1": "done"}
+
+
+def test_pull_never_clobbers_newer_local_state(workspace):
+    transport = FakeTransport()
+    sender = DataSync(transport, repo="owner/data", root=str(workspace))
+    sender.push()
+
+    newer = workspace / "data" / "gluten_tasks.json"
+    newer.write_text(json.dumps({"t1": "newer"}))
+
+    result = DataSync(transport, repo="owner/data", root=str(workspace)).pull()
+
+    assert "data/gluten_tasks.json" not in result["restored"]
+    assert json.loads(newer.read_text()) == {"t1": "newer"}
+
+
+def test_pull_ignores_remote_files_outside_the_allowlist(workspace):
+    transport = FakeTransport({"probe/hello.txt": b"x"})
+    sync = DataSync(transport, repo="owner/data", root=str(workspace))
+
+    sync.pull()
+
+    assert not (workspace / "probe").exists()
+
+
+def test_pull_reports_a_failure_instead_of_raising(workspace):
+    sync = DataSync(FakeTransport(fail_list=True), repo="owner/data", root=str(workspace))
+
+    result = sync.pull()
+
+    assert result["ok"] is False
+    assert "pull failed" in sync.status()["last_error"]
+
+
+def test_status_never_leaks_the_token(workspace, monkeypatch):
+    monkeypatch.setenv("HF_TOKEN", "hf_supersecret")
+    monkeypatch.setenv("GENESIS_BACKUP_REPO", "owner/data")
+    sync = from_env(root=str(workspace))
+
+    assert "hf_supersecret" not in json.dumps(sync.status())
+    assert sync.status()["repo"] == "owner/data"
+
+
+def test_backup_routes_are_owner_only():
+    app.config["TESTING"] = True
+    with app.test_client() as client:
+        status = client.get("/api/backup/status")
+        sync = client.post("/api/backup/sync")
+
+    assert status.status_code == 403
+    assert status.is_json and status.get_json()["error"] == "owner access required"
+    assert sync.status_code == 403
+
+
+def test_backup_status_is_readable_and_honest():
+    from web import app as web_app
+
+    web_app._data_sync = DataSync(None, repo="")
+    body = web_app._get_data_sync().status()
+
+    assert body["enabled"] is False
+    assert body["last_push"] is None
+    assert body["last_error"] is None
+
+
+def test_start_is_idempotent_and_stops(workspace, monkeypatch):
+    sync = DataSync(FakeTransport(), repo="owner/data", root=str(workspace))
+    monkeypatch.setattr(hf_data_sync, "logger", hf_data_sync.logger)
+
+    assert sync.start(interval_seconds=30, restore_first=False) is True
+    assert sync.start(interval_seconds=30, restore_first=False) is False
+    sync.stop()
+    assert sync.status()["background"] is False
+
+
+def test_snapshot_survives_a_locked_database(workspace):
+    """A writer holding the database must not hang or break the sync."""
+    conn = sqlite3.connect(workspace / "genesis.db")
+    conn.execute("BEGIN EXCLUSIVE")
+    conn.execute("INSERT INTO users (name) VALUES ('locked')")
+    try:
+        payload = DataSync(None, repo="", root=str(workspace)).snapshot()
+    finally:
+        conn.rollback()
+        conn.close()
+
+    if "genesis.db" in payload:
+        assert payload["genesis.db"].startswith(b"SQLite format 3")
+
+
+def test_failure_reason_is_classified_not_raw(workspace):
+    """Status is owner-readable, so it must not echo an exception message."""
+
+    class Leaky(FakeTransport):
+        def commit(self, files, summary):
+            raise RuntimeError("https://user:hf_secret@huggingface.co/api failed")
+
+    sync = DataSync(Leaky(), repo="owner/data", root=str(workspace))
+
+    sync.push()
+
+    status = sync.status()
+    assert status["last_error"] == "push failed: unexpected error"
+    assert "hf_secret" not in json.dumps(status)
+
+
+def test_http_status_maps_to_a_named_reason(workspace):
+    class Unauthorized(Exception):
+        code = 401
+
+    Unauthorized.__name__ = "HTTPError"
+
+    class Rejected(FakeTransport):
+        def commit(self, files, summary):
+            raise Unauthorized("401 for https://x")
+
+    sync = DataSync(Rejected(), repo="owner/data", root=str(workspace))
+    sync.push()
+
+    assert sync.status()["last_error"] == "push failed: token rejected"
