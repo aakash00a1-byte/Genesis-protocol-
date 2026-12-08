@@ -247,3 +247,48 @@ def test_http_status_maps_to_a_named_reason(workspace):
     sync.push()
 
     assert sync.status()["last_error"] == "push failed: token rejected"
+
+
+def test_restore_runs_before_the_database_is_created():
+    """A fresh container must restore state before init_db() writes an empty file."""
+    from pathlib import Path
+
+    source = Path("web/app.py").read_text()
+    restore_at = source.index("_restore_state_on_boot()")
+    init_at = source.index("\ninit_db()")
+
+    assert restore_at < init_at
+
+
+def test_boot_restore_is_skipped_when_disabled(monkeypatch):
+    from web import app as web_app
+
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.delenv("HUGGINGFACE_TOKEN", raising=False)
+    monkeypatch.delenv("GENESIS_BACKUP_REPO", raising=False)
+    monkeypatch.setattr(web_app, "_boot_sync", None)
+
+    assert web_app._restore_state_on_boot() is None
+
+
+def test_boot_restore_pulls_once_when_enabled(monkeypatch, workspace):
+    from web import app as web_app
+
+    calls = []
+    transport = FakeTransport()
+    sender = DataSync(transport, repo="owner/data", root=str(workspace))
+    sender.push()
+    (workspace / "genesis.db").unlink()
+
+    def fake_from_env(root="."):
+        return DataSync(transport, repo="owner/data", root=str(workspace))
+
+    monkeypatch.setattr("genesis_protocol.persistence.from_env", fake_from_env)
+    monkeypatch.setattr(web_app, "_boot_sync", None)
+    monkeypatch.setattr(web_app, "_data_sync", None)
+
+    sync = web_app._restore_state_on_boot()
+
+    assert sync is not None and sync.enabled()
+    assert (workspace / "genesis.db").exists()
+    assert web_app._get_data_sync() is sync
