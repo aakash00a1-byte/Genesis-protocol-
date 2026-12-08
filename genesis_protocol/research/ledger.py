@@ -63,6 +63,21 @@ def _redact_free_text(value):
     return value
 
 
+def _redact_entry(entry: dict) -> dict:
+    """Return a served copy with every free-text field redacted.
+
+    ``cycle`` and ``kind`` are caller-supplied strings just as the payload is,
+    so they are redacted too. The chain fields (``seq``, ``at``, ``prev``,
+    ``hash``) are left untouched so the copy still verifies against storage.
+    """
+    served = dict(entry)
+    for field in ("cycle", "kind"):
+        if isinstance(served.get(field), str):
+            served[field] = _redact_text(served[field])
+    served["payload"] = _redact_free_text(served.get("payload") or {})
+    return served
+
+
 class ResearchLedger:
     """Append-only JSONL ledger with a hash chain."""
 
@@ -172,16 +187,16 @@ class ResearchLedger:
                limit: int | None = None) -> list[dict]:
         """Entries as served to a caller, with free text redacted.
 
-        Payloads hold free text (a question, an answer, an error), so a secret
-        pasted into one would otherwise be re-served by the history API. The
+        Payloads hold free text (a question, an answer, an error), and ``cycle``
+        and ``kind`` are caller-supplied strings too, so a secret pasted into any
+        of them would otherwise be re-served by a history or admin API. The
         stored record is not touched: only the copy handed out is redacted, so
         ``verify()`` still checks the original bytes and the chain is unchanged.
         """
         entries = self.entries(cycle_id=cycle_id, kind=kind)
         if limit is not None:
             entries = entries[-limit:] if limit > 0 else []
-        return [dict(entry, payload=_redact_free_text(entry.get("payload") or {}))
-                for entry in entries]
+        return [_redact_entry(entry) for entry in entries]
 
     def verify(self) -> dict:
         """Check the chain. Returns ``{"ok": bool, "broken_at": int|None}``."""

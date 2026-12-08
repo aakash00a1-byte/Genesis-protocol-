@@ -92,3 +92,23 @@ def test_the_history_route_serves_the_redacted_export():
     app_source = (pathlib.Path(__file__).resolve().parents[1] / "web" / "app.py").read_text()
     assert "sangh.history.export(" in app_source
     assert "sangh.history.ledger.entries()" not in app_source
+
+
+def test_export_redacts_cycle_and_kind_free_text(tmp_path):
+    ledger = ResearchLedger(str(tmp_path / "ledger.jsonl"))
+    ledger.append(f"cycle-{SECRET}", f"kind-{SECRET}", {"n": 1})
+
+    exported = ledger.export()[0]
+    stored = ledger.entries()[0]
+
+    assert SECRET not in exported["cycle"]
+    assert SECRET not in exported["kind"]
+    assert "<redacted>" in exported["cycle"]
+    assert SECRET in stored["cycle"]
+    assert ledger.verify()["ok"] is True
+
+
+def test_the_admin_research_route_serves_the_redacted_export():
+    app_source = (pathlib.Path(__file__).resolve().parents[1] / "web" / "app.py").read_text()
+    assert "entries = ledger.export()" in app_source
+    assert "entries = ledger.entries()" not in app_source
