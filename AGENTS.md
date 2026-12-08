@@ -2533,3 +2533,35 @@ Rule for "add 1000 capabilities": a capability is only real when a caller can
 reach it through a registered handler with a permission and a test. Generating
 entries to raise a count is fabrication, and the registry's whole point is that
 its numbers can be trusted.
+
+## State that survives a Space restart (2026-12-08)
+
+A HF Space container has **no durable disk**, and HF persistent storage is paid.
+So every restart erased `genesis.db` (users, conversations), durable memory,
+tasks, the audit trail and agent identities. `genesis_protocol/persistence/`
+fixes that for free by mirroring the six state files into the private dataset
+`GenesisNo/genesis-data` (owner's own account, no new service).
+
+- **Order matters, and it was the bug.** `_restore_state_on_boot()` must run
+  *before* `init_db()`. `init_db()` executes at import and creates `genesis.db`
+  with the schema plus the seeded admin, and `pull()` refuses to overwrite a
+  non-empty local file - so with the restore afterwards, a fresh container
+  looked "already populated" and the backup was ignored. The first version
+  shipped the push correctly and the restore never ran. A test pins the order.
+- **SQLite is copied through the backup API, in a thread with a 3s deadline.**
+  `Connection.backup` retries on `SQLITE_BUSY` forever, so an unbounded call
+  hangs the sync behind a live writer (found by the locked-database test).
+- **Restore never clobbers.** A file that exists locally and is non-empty wins.
+- **Bounded and classified.** Per-file 64 MB / per-payload 96 MB caps; a skipped
+  file is named. Failures are a fixed reason (`token rejected`, `backup repo not
+  found`, `network error`, ...) and the detail goes to the log - never into the
+  response (CodeQL `py/stack-trace-exposure`, same rule as #141).
+- **Config:** `HF_TOKEN` (or `HUGGINGFACE_TOKEN`) + `GENESIS_BACKUP_REPO` on the
+  Space. Both are set in production. `GENESIS_BACKUP_INTERVAL_SECONDS` defaults
+  to 900. Unset either secret and the feature is inert, not broken.
+- **Surfaces:** `GET /api/backup/status`, `POST /api/backup/sync` (owner-only).
+- **Verified live:** registered a user, waited one interval, saw it in the
+  dataset, restarted the Space (fresh container) and logged in as that user -
+  200. Restore works, not just push.
+- Only files that exist are backed up, so `data/gluten_audit.jsonl` and the task
+  store appear once something writes them. Do not read an absent file as a bug.
