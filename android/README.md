@@ -31,6 +31,19 @@ CI does the same on every push that touches `android/`
 repository secret is required** - that is the difference from the removed Expo
 build, which could never authenticate without `EXPO_TOKEN`.
 
+### Download and install the CI APK
+
+1. Open the successful **Android APK** workflow run in GitHub Actions.
+2. In **Artifacts**, download `genesis-debug-apk` and extract the ZIP.
+3. On the Android phone, open `app-debug.apk`; allow installs from that source
+   if Android asks, then install.
+4. Launch **Genesis** and sign in. The default server is the live HF Space.
+
+This CI artifact is a **debug APK** for sideloaded testing. It is not a
+Play-Store release and is not signed with a long-term release key. Do not
+publish it as a production release. A Play-Store/release build needs a
+separately managed signing key and an owner-approved release process.
+
 ## Server address
 
 Defaults to `https://genesisno-genesis-automaton.hf.space` and is editable on the
