@@ -2492,3 +2492,44 @@ model's opinion.
 Expected first result: `width 16 -> 63 comparators, proven optimum 60, no
 improvement`. That is the harness working. Real gains need a stronger search
 (SAT/evolution) or an object with more headroom, not a bigger budget.
+
+## Capability registry: the honest inventory (2026-11-24)
+
+Before adding a capability, read the inventory instead of guessing what exists.
+`genesis_protocol/capabilities/registry.py` projects the three sources that each
+already knew their own contents - the skill registry, the tool registry and the
+Flask route table - into one list, and computes status rather than declaring it.
+
+- Measured on `main` at the time of writing: **215 capabilities** - 30 skills,
+  31 tools, 154 API routes (method x path). 201 `working`, 14 `unavailable`.
+- **Status is computed.** A tool is `working` only when `is_available()` says it
+  can run here, which is why `kubectl`, `aws`, `gcloud`, `az`, `terraform`,
+  `pandoc`, `crontab` and `browser` show as `unavailable` on the Space: the
+  binary is absent. A skill is `unavailable` when none of the tools it declares
+  resolve, and `experimental` (not "working") when it declares none.
+- **Permission is read from the source.** The registry AST-parses `web/app.py`
+  and takes the decorator written next to the route: `@admin_required` /
+  `@owner_required` -> `owner`, `@login_required` -> `user`, none -> `public`.
+  Current split: 57 public, 86 user, 10 owner. Do not replace this with a guess
+  about wrapper objects; the decorator is the truth.
+- **Ids are stable**: `skill:github`, `tool:web_search`, `api:POST /api/chat`.
+  Adding capabilities must never rename an existing id.
+- Surfaces: `GET /api/capabilities/registry?q=&kind=&status=&category=&offset=&limit=`
+  (public, read-only, paged, hard cap 100/page) and the `/capabilities` page with
+  a sidebar entry. The page renders "not runnable here: <tools>" per row rather
+  than hiding the gap.
+- `GET /api/capabilities` and `GET /api/skills` degrade to `200` + an empty list
+  + a fixed reason when the skill registry cannot import. They never echo the
+  exception text (CodeQL `py/stack-trace-exposure`); the traceback goes to the
+  server log.
+- `requests` and `PyYAML` are declared in `requirements.txt`. Both were imported
+  at runtime and had only been arriving as transitive dependencies, so a slimmer
+  image would have 500'd crypto, live-info, railway and the devops skills.
+- Tests: `tests/test_capability_registry.py`, `tests/test_capabilities_honest.py`.
+  They pin the invariants above, including that a tool cannot be listed as
+  working unless `is_available()` agrees.
+
+Rule for "add 1000 capabilities": a capability is only real when a caller can
+reach it through a registered handler with a permission and a test. Generating
+entries to raise a count is fabrication, and the registry's whole point is that
+its numbers can be trusted.
