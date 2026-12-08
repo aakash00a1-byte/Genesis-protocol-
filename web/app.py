@@ -2191,6 +2191,29 @@ def server_error(e):
 
 
 # Initialize database on startup
+# A Space container has no durable disk, so a fresh one starts with nothing.
+# The state is restored from the backup dataset *before* init_db() creates an
+# empty database, otherwise the empty file would look like newer local state
+# and the restore would be skipped.
+_boot_sync = None
+
+
+def _restore_state_on_boot():
+    global _boot_sync
+    try:
+        from genesis_protocol.persistence import from_env
+
+        sync = from_env()
+        if sync.enabled():
+            sync.pull()
+            _boot_sync = sync
+    except Exception as exc:  # never block startup on a backup problem
+        print(f"state restore skipped: {type(exc).__name__}: {exc}")
+    return _boot_sync
+
+
+_restore_state_on_boot()
+
 init_db()
 
 
@@ -4828,6 +4851,8 @@ _data_sync = None
 def _get_data_sync():
     global _data_sync
     if _data_sync is None:
+        _data_sync = _boot_sync
+    if _data_sync is None:
         from genesis_protocol.persistence import from_env
         _data_sync = from_env()
     return _data_sync
@@ -4840,7 +4865,7 @@ def _start_data_sync():
         if not sync.enabled():
             return False
         interval = int(os.environ.get('GENESIS_BACKUP_INTERVAL_SECONDS', '900'))
-        return sync.start(interval_seconds=interval)
+        return sync.start(interval_seconds=interval, restore_first=False)
     except Exception as exc:  # a backup problem must not stop the server
         print(f"data sync not started: {type(exc).__name__}: {exc}")
         return False
