@@ -1230,8 +1230,12 @@ def _load_skills_with_tools(registry_factory, tools_for_skill, detailed=False):
                 entry['declared_tools'] = declared
             skills.append(entry)
         return skills, None
-    except Exception as exc:  # noqa: BLE001 - the reason is the payload
-        return [], f'{type(exc).__name__}: {exc}'
+    except ImportError:
+        app.logger.exception('skill registry failed to load: missing module')
+        return [], 'skill registry failed to load: a required module is not installed'
+    except Exception:  # noqa: BLE001 - the payload states the outcome, not internals
+        app.logger.exception('skill registry failed to load')
+        return [], 'skill registry failed to load; the reason is in the server log'
 
 
 @app.route('/api/capabilities', methods=['GET'])

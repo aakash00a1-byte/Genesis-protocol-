@@ -36,7 +36,10 @@ def test_capabilities_reports_a_registry_failure_instead_of_500(client, monkeypa
     body = resp.get_json()
     assert body["skills"] == []
     assert body["skill_execution"] is False
-    assert "yaml" in body["skill_error"]
+    assert body["skill_error"], "the report must state that loading failed"
+    assert "yaml" not in body["skill_error"], (
+        "exception text must not cross the HTTP boundary; it belongs in the log"
+    )
 
 
 def test_capabilities_lists_real_skills_when_the_registry_loads(client):
