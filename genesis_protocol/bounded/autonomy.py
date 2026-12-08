@@ -107,8 +107,13 @@ class BoundedAutonomy:
         tool_calls: int = 0,
     ) -> AutonomyDecision:
         """Decide whether one autonomous action may proceed (and consume if so)."""
-        # 1. kill switch
-        if self.kill_switch.is_engaged():
+        # 1. kill switch - an unreadable emergency stop is treated as engaged,
+        #    never as permission to proceed.
+        try:
+            engaged = self.kill_switch.is_engaged()
+        except Exception:
+            engaged = True
+        if engaged:
             return AutonomyDecision(False, "kill switch engaged", scope, action)
 
         # 2. resource governor

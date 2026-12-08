@@ -13,11 +13,14 @@ import pytest
 from genesis_protocol.bounded import (
     BoundedAutonomy,
     Budget,
+    BudgetCheck,
     BudgetExceeded,
     BudgetLedger,
     BudgetLimits,
     FailoverChain,
+    GovernorState,
     LocalKillSwitch,
+    RateDecision,
     RateLimiter,
     ResourceGovernor,
     ResourceReading,
@@ -382,6 +385,85 @@ class TestBoundedAutonomyGate:
         assert auto.authorize("a", "loop", signature="same").allowed is True
         denied = auto.authorize("a", "loop", signature="same")
         assert denied.allowed is False and "runaway" in denied.reason
+
+    def test_unreadable_kill_switch_fails_closed(self):
+        # The emergency stop is the highest-precedence gate: if its state cannot
+        # be read, the gate must refuse rather than crash or let work through.
+        class BrokenSwitch:
+            def is_engaged(self):
+                raise OSError("state unreadable")
+
+        ledger = BudgetLedger(default_limits=BudgetLimits())
+        auto = _autonomy(kill_switch=BrokenSwitch(), budgets=ledger)
+        denied = auto.authorize("a", "x")
+        assert denied.allowed is False and "kill switch" in denied.reason
+        assert ledger.for_scope("a").requests == 0  # refused before any consumption
+
+    def test_gates_run_in_documented_order_and_stop_at_first_refusal(self):
+        log = []
+
+        class Switch:
+            def is_engaged(self):
+                log.append("kill_switch")
+                return False
+
+        class Governor:
+            def evaluate(self):
+                log.append("governor")
+                return GovernorState(mode="normal", reasons=[], reading={})
+
+            @staticmethod
+            def permits(mode, work):
+                return True
+
+        class Limiter:
+            allowed = True
+
+            def check(self, scope):
+                log.append("rate")
+                return RateDecision(self.allowed, 0.0, 1, "ok" if self.allowed else "rate limit reached")
+
+            def allow(self, scope, consume=True):
+                log.append("rate_consume")
+                return RateDecision(True, 0.0, 0, "ok")
+
+        class Guard:
+            def record(self, action, signature, progress):
+                log.append("runaway")
+                return None
+
+        class BudgetSpy:
+            def check(self, **kw):
+                log.append("budget_check")
+                return BudgetCheck(True, "ok", [], {"requests": 0})
+
+            def consume(self, **kw):
+                log.append("budget_consume")
+
+            def remaining(self):
+                return {"requests": 0}
+
+        class Ledger:
+            def for_scope(self, scope):
+                log.append("budget")
+                return BudgetSpy()
+
+        def build(limiter):
+            auto = BoundedAutonomy(budgets=Ledger(), limiter=limiter, governor=Governor(),
+                                   kill_switch=Switch())
+            auto._guards["a"] = Guard()
+            return auto
+
+        assert build(Limiter()).authorize("a", "x").allowed is True
+        assert log == ["kill_switch", "governor", "rate", "runaway", "budget",
+                       "budget_check", "budget_consume", "rate_consume"]
+
+        # A refusal short-circuits: no later gate is consulted or consumed.
+        log.clear()
+        denying = Limiter()
+        denying.allowed = False
+        assert build(denying).authorize("a", "x").allowed is False
+        assert log == ["kill_switch", "governor", "rate"]
 
     def test_degraded_mode_blocks_optional_but_allows_essential(self):
         auto = _autonomy(governor=_governor(99, 20, 30))
