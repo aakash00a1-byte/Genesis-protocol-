@@ -329,7 +329,13 @@ class AutonomousLoop:
             state.add_checkpoint(status=TaskStatus.RUNNING)
 
             try:
-                response = self._run_once(state, timeout_seconds=step_timeout)
+                # The wall-clock ceiling bounds a single step too: with a
+                # step_timeout larger than the time left, a step could run
+                # past its deadline and still be reported as work done.
+                budget_left = deadline - self._now()
+                response = self._run_once(
+                    state, timeout_seconds=min(step_timeout, max(0.001, budget_left))
+                )
             except TimeoutError as exc:
                 state.errors.append(str(exc))
                 self.kernel.audit.record(

@@ -270,6 +270,58 @@ def test_wall_clock_ceiling_trips_when_a_step_times_out_past_it(tmp_path) -> Non
     assert state.status is TaskStatus.INTERRUPTED
 
 
+def test_wall_clock_ceiling_bounds_a_single_step(tmp_path) -> None:
+    """A step may not be given more time than the ceiling has left.
+
+    ``step_timeout_seconds`` is an independent bound, so with it larger than the
+    wall clock a step could run past the ceiling and be reported as work done.
+    The per-step timeout must be clamped to the remaining wall-clock allowance.
+    """
+    now = {"t": 0.0}
+    kernel = _ScriptedKernel([_ok("done")])
+    loop = AutonomousLoop(
+        kernel,
+        _enabled(
+            tmp_path,
+            max_wall_clock_seconds=10.0,
+            step_timeout_seconds=60.0,
+        ),
+        now=lambda: now["t"],
+        sleep=lambda _seconds: None,
+    )
+
+    seen: list[float] = []
+    original = loop._run_once
+
+    def _spy(state, *, timeout_seconds):
+        seen.append(timeout_seconds)
+        return original(state, timeout_seconds=timeout_seconds)
+
+    loop._run_once = _spy
+    result = loop.run("a task whose step timeout is longer than its ceiling")
+
+    assert result.status is RunStatus.SUCCEEDED
+    assert seen == [10.0], "the step timeout must be clamped to the ceiling"
+
+
+def test_wall_clock_ceiling_trips_before_the_first_step(tmp_path) -> None:
+    """No wall-clock allowance means no iteration runs at all."""
+    kernel = _ScriptedKernel([_ok("never runs")])
+    loop = AutonomousLoop(
+        kernel,
+        _enabled(tmp_path, max_wall_clock_seconds=0.0, step_timeout_seconds=60.0),
+        now=lambda: 0.0,
+        sleep=lambda _seconds: None,
+    )
+
+    result = loop.run("a task with no time allowance")
+
+    assert result.status is RunStatus.TIMED_OUT
+    assert result.ok is False
+    assert kernel.calls == 0, "the ceiling must stop the run before any step"
+    assert any("wall-clock" in e for e in result.errors)
+
+
 # ----------------------------------------------------------------------
 # Recovery / resume
 # ----------------------------------------------------------------------
