@@ -1238,6 +1238,35 @@ def _load_skills_with_tools(registry_factory, tools_for_skill, detailed=False):
         return [], 'skill registry failed to load; the reason is in the server log'
 
 
+@app.route('/api/capabilities/registry', methods=['GET'])
+def api_capability_registry():
+    """The whole capability list, paged and filterable.
+
+    Read-only and secret-free: it names what exists and whether it can run
+    here. It never runs anything and never returns a credential.
+    """
+    from genesis_protocol.capabilities import build_registry
+
+    registry = build_registry()
+    try:
+        offset = int(request.args.get('offset', 0))
+        limit = int(request.args.get('limit', 25))
+    except ValueError:
+        return jsonify({'error': 'offset and limit must be integers'}), 400
+
+    payload = registry.page(
+        query=request.args.get('q', ''),
+        kind=request.args.get('kind', ''),
+        status=request.args.get('status', ''),
+        category=request.args.get('category', ''),
+        offset=offset,
+        limit=limit,
+    )
+    payload['facets'] = registry.facets()
+    payload['duplicates'] = registry.duplicates
+    return jsonify(payload)
+
+
 @app.route('/api/capabilities', methods=['GET'])
 def api_capabilities():
     """List the agent's real capabilities and its limits."""
@@ -4384,6 +4413,7 @@ def api_investigation_defence():
 # ---------------------------------------------------------------------------
 
 _FEATURE_PAGES = [
+    ('/capabilities', 'capabilities.html'),
     ('/agents', 'agents.html'),
     ('/models', 'models.html'),
     ('/knowledge', 'knowledge.html'),
