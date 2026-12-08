@@ -1205,6 +1205,68 @@ def api_identity():
     return jsonify(describe_runtime())
 
 
+def _load_skills_with_tools(registry_factory, tools_for_skill, detailed=False):
+    """Load skills and their runnable tools, or report why they could not load.
+
+    A skill registry that cannot import (a missing optional dependency, a broken
+    plugin) used to raise out of the view and return a 500 HTML page, so the
+    Skills screen showed nothing and said nothing. The honest answer is an empty
+    list plus the reason, which the page can render.
+    """
+    try:
+        registry = registry_factory()
+        skills = []
+        for skill in registry.list_all_skills():
+            declared = list(skill.tools or [])
+            runnable = tools_for_skill(skill.name)
+            entry = {
+                'name': skill.name,
+                'category': skill.category.value,
+                'runnable_tools': runnable,
+                'unavailable_tools': [t for t in declared if t not in runnable],
+            }
+            if detailed:
+                entry['description'] = skill.description
+                entry['declared_tools'] = declared
+            skills.append(entry)
+        return skills, None
+    except ImportError:
+        app.logger.exception('skill registry failed to load: missing module')
+        return [], 'skill registry failed to load: a required module is not installed'
+    except Exception:  # noqa: BLE001 - the payload states the outcome, not internals
+        app.logger.exception('skill registry failed to load')
+        return [], 'skill registry failed to load; the reason is in the server log'
+
+
+@app.route('/api/capabilities/registry', methods=['GET'])
+def api_capability_registry():
+    """The whole capability list, paged and filterable.
+
+    Read-only and secret-free: it names what exists and whether it can run
+    here. It never runs anything and never returns a credential.
+    """
+    from genesis_protocol.capabilities import build_registry
+
+    registry = build_registry()
+    try:
+        offset = int(request.args.get('offset', 0))
+        limit = int(request.args.get('limit', 25))
+    except ValueError:
+        return jsonify({'error': 'offset and limit must be integers'}), 400
+
+    payload = registry.page(
+        query=request.args.get('q', ''),
+        kind=request.args.get('kind', ''),
+        status=request.args.get('status', ''),
+        category=request.args.get('category', ''),
+        offset=offset,
+        limit=limit,
+    )
+    payload['facets'] = registry.facets()
+    payload['duplicates'] = registry.duplicates
+    return jsonify(payload)
+
+
 @app.route('/api/capabilities', methods=['GET'])
 def api_capabilities():
     """List the agent's real capabilities and its limits."""
@@ -1214,22 +1276,13 @@ def api_capabilities():
     from genesis_protocol.skills import get_skill_registry
     from genesis_protocol.tools.skill_tools import tools_for_skill
 
-    skill_registry = get_skill_registry()
-    skills = []
-    for skill in skill_registry.list_all_skills():
-        declared = list(skill.tools or [])
-        runnable = tools_for_skill(skill.name)
-        skills.append({
-            'name': skill.name,
-            'category': skill.category.value,
-            'runnable_tools': runnable,
-            'unavailable_tools': [t for t in declared if t not in runnable],
-        })
+    skills, skill_error = _load_skills_with_tools(get_skill_registry, tools_for_skill)
     return jsonify({
         'persistent_memory': True,
         'bounded_code_execution': True,
         'durable_task_state': True,
-        'skill_execution': True,
+        'skill_execution': skill_error is None,
+        'skill_error': skill_error,
         'background_autonomy': False,
         'notes': [
             'background_autonomy is False: there is no scheduler driving tasks '
@@ -1502,20 +1555,11 @@ def api_skills_list():
     from genesis_protocol.skills import get_skill_registry
     from genesis_protocol.tools.skill_tools import tools_for_skill
 
-    registry = get_skill_registry()
-    out = []
-    for skill in registry.list_all_skills():
-        declared = list(skill.tools or [])
-        runnable = tools_for_skill(skill.name)
-        out.append({
-            'name': skill.name,
-            'category': skill.category.value,
-            'description': skill.description,
-            'declared_tools': declared,
-            'runnable_tools': runnable,
-            'unavailable_tools': [t for t in declared if t not in runnable],
-        })
-    return jsonify({'count': len(out), 'skills': out})
+    out, error = _load_skills_with_tools(get_skill_registry, tools_for_skill, detailed=True)
+    payload = {'count': len(out), 'skills': out}
+    if error:
+        payload['error'] = error
+    return jsonify(payload)
 
 
 @app.route('/api/skills/<skill_name>', methods=['GET'])
@@ -2147,6 +2191,29 @@ def server_error(e):
 
 
 # Initialize database on startup
+# A Space container has no durable disk, so a fresh one starts with nothing.
+# The state is restored from the backup dataset *before* init_db() creates an
+# empty database, otherwise the empty file would look like newer local state
+# and the restore would be skipped.
+_boot_sync = None
+
+
+def _restore_state_on_boot():
+    global _boot_sync
+    try:
+        from genesis_protocol.persistence import from_env
+
+        sync = from_env()
+        if sync.enabled():
+            sync.pull()
+            _boot_sync = sync
+    except Exception as exc:  # never block startup on a backup problem
+        print(f"state restore skipped: {type(exc).__name__}: {exc}")
+    return _boot_sync
+
+
+_restore_state_on_boot()
+
 init_db()
 
 
@@ -4369,6 +4436,7 @@ def api_investigation_defence():
 # ---------------------------------------------------------------------------
 
 _FEATURE_PAGES = [
+    ('/capabilities', 'capabilities.html'),
     ('/agents', 'agents.html'),
     ('/models', 'models.html'),
     ('/knowledge', 'knowledge.html'),
@@ -4769,6 +4837,67 @@ def api_sangh_deliberate():
                  'executed for this answer, so it is a candidate, not a result'),
     })
     return jsonify(payload)
+
+# ---------------------------------------------------------------------------
+# Durable state. The Space container has no durable disk, so a restart erases
+# users, memory and tasks. `genesis_protocol.persistence` mirrors those files
+# into a private dataset repo the owner already has; it is free, and it is
+# inert unless HF_TOKEN and GENESIS_BACKUP_REPO are both set.
+# ---------------------------------------------------------------------------
+
+_data_sync = None
+
+
+def _get_data_sync():
+    global _data_sync
+    if _data_sync is None:
+        _data_sync = _boot_sync
+    if _data_sync is None:
+        from genesis_protocol.persistence import from_env
+        _data_sync = from_env()
+    return _data_sync
+
+
+def _start_data_sync():
+    """Restore once, then mirror on a timer. Never raises into startup."""
+    try:
+        sync = _get_data_sync()
+        if not sync.enabled():
+            return False
+        interval = int(os.environ.get('GENESIS_BACKUP_INTERVAL_SECONDS', '900'))
+        return sync.start(interval_seconds=interval, restore_first=False)
+    except Exception as exc:  # a backup problem must not stop the server
+        print(f"data sync not started: {type(exc).__name__}: {exc}")
+        return False
+
+
+def _owner_only():
+    user_id = session.get('user_id')
+    if not user_id or not _is_owner(user_id):
+        return jsonify({'error': 'owner access required'}), 403
+    return None
+
+
+@app.route('/api/backup/status', methods=['GET'])
+def api_backup_status():
+    """Whether state is being mirrored, and when it last worked."""
+    denied = _owner_only()
+    if denied:
+        return denied
+    return jsonify(_get_data_sync().status())
+
+
+@app.route('/api/backup/sync', methods=['POST'])
+def api_backup_sync():
+    """Push a snapshot now instead of waiting for the timer."""
+    denied = _owner_only()
+    if denied:
+        return denied
+    result = _get_data_sync().push()
+    return jsonify(result), (200 if result.get('ok') else 503)
+
+
+_start_data_sync()
 
 
 if __name__ == '__main__':

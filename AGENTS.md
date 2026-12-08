@@ -2492,3 +2492,76 @@ model's opinion.
 Expected first result: `width 16 -> 63 comparators, proven optimum 60, no
 improvement`. That is the harness working. Real gains need a stronger search
 (SAT/evolution) or an object with more headroom, not a bigger budget.
+
+## Capability registry: the honest inventory (2026-11-24)
+
+Before adding a capability, read the inventory instead of guessing what exists.
+`genesis_protocol/capabilities/registry.py` projects the three sources that each
+already knew their own contents - the skill registry, the tool registry and the
+Flask route table - into one list, and computes status rather than declaring it.
+
+- Measured on `main` at the time of writing: **215 capabilities** - 30 skills,
+  31 tools, 154 API routes (method x path). 201 `working`, 14 `unavailable`.
+- **Status is computed.** A tool is `working` only when `is_available()` says it
+  can run here, which is why `kubectl`, `aws`, `gcloud`, `az`, `terraform`,
+  `pandoc`, `crontab` and `browser` show as `unavailable` on the Space: the
+  binary is absent. A skill is `unavailable` when none of the tools it declares
+  resolve, and `experimental` (not "working") when it declares none.
+- **Permission is read from the source.** The registry AST-parses `web/app.py`
+  and takes the decorator written next to the route: `@admin_required` /
+  `@owner_required` -> `owner`, `@login_required` -> `user`, none -> `public`.
+  Current split: 57 public, 86 user, 10 owner. Do not replace this with a guess
+  about wrapper objects; the decorator is the truth.
+- **Ids are stable**: `skill:github`, `tool:web_search`, `api:POST /api/chat`.
+  Adding capabilities must never rename an existing id.
+- Surfaces: `GET /api/capabilities/registry?q=&kind=&status=&category=&offset=&limit=`
+  (public, read-only, paged, hard cap 100/page) and the `/capabilities` page with
+  a sidebar entry. The page renders "not runnable here: <tools>" per row rather
+  than hiding the gap.
+- `GET /api/capabilities` and `GET /api/skills` degrade to `200` + an empty list
+  + a fixed reason when the skill registry cannot import. They never echo the
+  exception text (CodeQL `py/stack-trace-exposure`); the traceback goes to the
+  server log.
+- `requests` and `PyYAML` are declared in `requirements.txt`. Both were imported
+  at runtime and had only been arriving as transitive dependencies, so a slimmer
+  image would have 500'd crypto, live-info, railway and the devops skills.
+- Tests: `tests/test_capability_registry.py`, `tests/test_capabilities_honest.py`.
+  They pin the invariants above, including that a tool cannot be listed as
+  working unless `is_available()` agrees.
+
+Rule for "add 1000 capabilities": a capability is only real when a caller can
+reach it through a registered handler with a permission and a test. Generating
+entries to raise a count is fabrication, and the registry's whole point is that
+its numbers can be trusted.
+
+## State that survives a Space restart (2026-12-08)
+
+A HF Space container has **no durable disk**, and HF persistent storage is paid.
+So every restart erased `genesis.db` (users, conversations), durable memory,
+tasks, the audit trail and agent identities. `genesis_protocol/persistence/`
+fixes that for free by mirroring the six state files into the private dataset
+`GenesisNo/genesis-data` (owner's own account, no new service).
+
+- **Order matters, and it was the bug.** `_restore_state_on_boot()` must run
+  *before* `init_db()`. `init_db()` executes at import and creates `genesis.db`
+  with the schema plus the seeded admin, and `pull()` refuses to overwrite a
+  non-empty local file - so with the restore afterwards, a fresh container
+  looked "already populated" and the backup was ignored. The first version
+  shipped the push correctly and the restore never ran. A test pins the order.
+- **SQLite is copied through the backup API, in a thread with a 3s deadline.**
+  `Connection.backup` retries on `SQLITE_BUSY` forever, so an unbounded call
+  hangs the sync behind a live writer (found by the locked-database test).
+- **Restore never clobbers.** A file that exists locally and is non-empty wins.
+- **Bounded and classified.** Per-file 64 MB / per-payload 96 MB caps; a skipped
+  file is named. Failures are a fixed reason (`token rejected`, `backup repo not
+  found`, `network error`, ...) and the detail goes to the log - never into the
+  response (CodeQL `py/stack-trace-exposure`, same rule as #141).
+- **Config:** `HF_TOKEN` (or `HUGGINGFACE_TOKEN`) + `GENESIS_BACKUP_REPO` on the
+  Space. Both are set in production. `GENESIS_BACKUP_INTERVAL_SECONDS` defaults
+  to 900. Unset either secret and the feature is inert, not broken.
+- **Surfaces:** `GET /api/backup/status`, `POST /api/backup/sync` (owner-only).
+- **Verified live:** registered a user, waited one interval, saw it in the
+  dataset, restarted the Space (fresh container) and logged in as that user -
+  200. Restore works, not just push.
+- Only files that exist are backed up, so `data/gluten_audit.jsonl` and the task
+  store appear once something writes them. Do not read an absent file as a bug.
