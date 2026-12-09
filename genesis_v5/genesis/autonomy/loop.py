@@ -326,7 +326,7 @@ class AutonomousLoop:
                 event_type="autonomy.recon",
                 actor=state.actor,
                 action="autonomy.recon",
-                status="success",
+                status="failure" if "_wall_clock" in recon else "success",
                 details={"run_id": state.run_id, "outcomes": recon},
             )
 
