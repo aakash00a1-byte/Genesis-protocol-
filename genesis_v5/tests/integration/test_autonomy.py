@@ -398,6 +398,11 @@ def test_wall_clock_ceiling_bounds_reconnaissance(tmp_path) -> None:
     assert calls == ["file.list"], "no later recon tool may start after the deadline"
     assert kernel.calls == 0, "the main task must not start after recon uses the budget"
     assert result.recon["_wall_clock"]["status"] == "timed_out"
+    recon_events = [
+        event for event in kernel.audit.events()
+        if event["event_type"] == "autonomy.recon"
+    ]
+    assert recon_events[0]["status"] == "failure"
 
 
 # ----------------------------------------------------------------------
