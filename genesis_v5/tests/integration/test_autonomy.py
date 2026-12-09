@@ -369,6 +369,37 @@ def test_wall_clock_ceiling_rejects_a_fast_result_returned_after_deadline(tmp_pa
     assert any("wall-clock" in error for error in result.errors)
 
 
+def test_wall_clock_ceiling_rejects_a_result_returned_exactly_at_the_deadline(tmp_path) -> None:
+    """The ceiling is inclusive: a step finishing exactly at the deadline is late.
+
+    The contract is ``>=``, not ``>``. An off-by-one here would accept work that
+    consumed the last permitted instant and report it as a success, so pin the
+    boundary directly rather than only through the step-timeout path.
+    """
+    now = {"t": 0.0}
+
+    def finish_at_the_deadline():
+        now["t"] = 10.0
+        return _ok("exactly on time?")
+
+    kernel = _ScriptedKernel([finish_at_the_deadline])
+    loop = AutonomousLoop(
+        kernel,
+        _enabled(tmp_path, max_wall_clock_seconds=10.0, step_timeout_seconds=60.0),
+        recon=[],
+        now=lambda: now["t"],
+        sleep=lambda _seconds: None,
+    )
+
+    result = loop.run("a task whose step finishes exactly at the ceiling")
+
+    assert result.status is RunStatus.TIMED_OUT
+    assert result.ok is False
+    assert result.result is None
+    assert kernel.calls == 1
+    assert any("wall-clock" in error for error in result.errors)
+
+
 def test_wall_clock_ceiling_bounds_reconnaissance(tmp_path) -> None:
     """A slow recon tool consumes the same deadline and stops later recon/tasks."""
     now = {"t": 0.0}
