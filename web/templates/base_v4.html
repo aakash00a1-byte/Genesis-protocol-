@@ -18,14 +18,16 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;600;700&family=Commissioner:wght@400;500;600&family=Source+Code+Pro:wght@400;500&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;600;700&family=Chakra+Petch:wght@400;600&family=Commissioner:wght@400;500;600&family=Orbitron:wght@500;700&family=Source+Code+Pro:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v=asset_version) }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/views.css', v=asset_version) }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/stitch.css', v=asset_version) }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/cinematic.css', v=asset_version) }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/alien.css', v=asset_version) }}">
     {% block extra_head %}{% endblock %}
 </head>
 <body class="gx-body">
+    <canvas id="alienSky" aria-hidden="true"></canvas>
     <canvas class="gx-void" aria-hidden="true"></canvas>
     <div class="gx-void-fallback" aria-hidden="true"></div>
     <div class="gx-scrim" id="gxScrim"></div>
@@ -233,6 +235,7 @@
     </script>
 
     <script src="{{ url_for('static', filename='js/holo.js', v=asset_version) }}"></script>
+    <script src="{{ url_for('static', filename='js/alien.js', v=asset_version) }}"></script>
     <script>
         // Page transition, click ripple and the sidebar indicator. All three are
         // decoration, so they switch off entirely under prefers-reduced-motion.
