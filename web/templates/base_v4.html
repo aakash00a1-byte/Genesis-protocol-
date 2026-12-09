@@ -67,7 +67,14 @@
                 </span>
             </a>
 
+            <div class="gx-rail__search">
+                <input id="navSearch" class="gx-nav__search" type="search" placeholder="Search navigation"
+                       aria-label="Search navigation" autocomplete="off" spellcheck="false">
+                <kbd class="gx-nav__kbd" aria-hidden="true">/</kbd>
+            </div>
+
             <nav class="gx-nav">
+                <p class="gx-nav__empty" id="navEmpty" hidden>Kuch nahi mila</p>
                 <div class="gx-nav__section">
                     <div class="gx-nav__label">Science</div>
                     <a href="/" class="gx-nav__link {% if request.path == '/' %}is-active{% endif %}">
@@ -236,6 +243,7 @@
 
     <script src="{{ url_for('static', filename='js/holo.js', v=asset_version) }}"></script>
     <script src="{{ url_for('static', filename='js/alien.js', v=asset_version) }}"></script>
+    <script src="{{ url_for('static', filename='js/nav-search.js', v=asset_version) }}"></script>
     <script>
         // Page transition, click ripple and the sidebar indicator. All three are
         // decoration, so they switch off entirely under prefers-reduced-motion.
