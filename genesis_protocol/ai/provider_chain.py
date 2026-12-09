@@ -276,9 +276,15 @@ class ProviderChain:
         
         self._log_request(user_input or "", target_provider, target_model, "failed", total_latency, errors=errors)
         
+        # A provider can drop out between the availability snapshot and the loop
+        # (a credential reload), leaving nothing to report. Never hand the user a
+        # bare "All providers failed: " with no cause.
+        error = (f"All providers failed: {'; '.join(errors)}" if errors
+                 else "All providers failed: no provider was usable (unconfigured or skipped)")
+
         return AICallResult(
             success=False,
-            error=f"All providers failed: {'; '.join(errors)}",
+            error=error,
             attempts=attempts,
             total_latency_ms=total_latency,
             failure_kind=(FAILURE_TOO_LARGE if (size_skips and not attempts)
