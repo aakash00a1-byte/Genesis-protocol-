@@ -2,15 +2,13 @@
 {% block title %}Memory — GLUTEN{% endblock %}
 {% block header_title %}Memory{% endblock %}
 {% block content %}
-<div class="vx-head">
-    <div>
-        <div class="vx-eyebrow">Science · durable store</div>
-        <h1>What GLUTEN remembers</h1>
-        <p>Storage is opt-in and scoped to your account. Credential-shaped content is refused, and nothing here
-           is ever promoted to "verified" without owner approval.</p>
-    </div>
-</div>
-
+{% set holo_scene = 'lattice' %}
+{% set holo_eyebrow = 'Science · durable store' %}
+{% set holo_title = 'What GLUTEN remembers' %}
+{% set holo_desc = "Storage is opt-in and scoped to your account. Credential-shaped content is refused, and nothing here is ever promoted to verified without owner approval." %}
+{% set holo_label = 'Matlab' %}
+{% set holo_meaning = 'Jo GLUTEN yaad rakhta hai — tumhari permission se, tumhare account tak.' %}
+{% include "_holo_hero.html" %}
 <div class="vx-card" style="margin-bottom:18px">
     <h3>Remember something</h3>
     <p style="margin-bottom:10px">Stored as unverified until reviewed. Do not paste passwords or keys.</p>
@@ -25,7 +23,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/views.js') }}"></script>
+<script src="{{ url_for('static', filename='js/views.js', v=asset_version) }}"></script>
 <script>
 (function () {
     var list = document.getElementById('memList');

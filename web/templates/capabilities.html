@@ -2,15 +2,13 @@
 {% block title %}Capabilities — GLUTEN{% endblock %}
 {% block header_title %}Capabilities{% endblock %}
 {% block content %}
-<div class="vx-head">
-    <div>
-        <div class="vx-eyebrow">Instruments · what is real</div>
-        <h1>Capability report</h1>
-        <p>Read from the live runtime. A capability that is off is shown off — there is no background scheduler
-           driving tasks, and that is stated rather than implied.</p>
-    </div>
-</div>
-
+{% set holo_scene = 'rings' %}
+{% set holo_eyebrow = 'Instruments · what is real' %}
+{% set holo_title = 'Capability report' %}
+{% set holo_desc = "Read from the live runtime. A capability that is off is shown off — there is no background scheduler driving tasks, and that is stated rather than implied." %}
+{% set holo_label = 'Matlab' %}
+{% set holo_meaning = 'Sach me kya kar sakta hai — jo band hai, band hi dikhega.' %}
+{% include "_holo_hero.html" %}
 <div class="vx-grid vx-grid--stats" id="cStats" style="margin-bottom:18px"></div>
 <div class="vx-rows" id="cFlags" style="margin-bottom:18px"></div>
 <div class="vx-card">
@@ -20,7 +18,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/views.js') }}"></script>
+<script src="{{ url_for('static', filename='js/views.js', v=asset_version) }}"></script>
 <script>
 (function () {
     var flags = document.getElementById('cFlags');

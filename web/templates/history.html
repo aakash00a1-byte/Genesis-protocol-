@@ -2,14 +2,13 @@
 {% block title %}History — GLUTEN{% endblock %}
 {% block header_title %}History{% endblock %}
 {% block content %}
-<div class="vx-head">
-    <div>
-        <div class="vx-eyebrow">Science · your transcripts</div>
-        <h1>Conversation history</h1>
-        <p>Only your own conversations, scoped by account. Pick one to read the full exchange without leaving the page.</p>
-    </div>
-</div>
-
+{% set holo_scene = 'timeline' %}
+{% set holo_eyebrow = 'Science · your transcripts' %}
+{% set holo_title = 'Conversation history' %}
+{% set holo_desc = "Only your own conversations, scoped by account. Pick one to read the full exchange without leaving the page." %}
+{% set holo_label = 'Matlab' %}
+{% set holo_meaning = 'Tumhari purani baatein — sirf tumhe dikhti hain.' %}
+{% include "_holo_hero.html" %}
 <div style="display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:18px;align-items:start" class="vx-enter">
     <div class="vx-rows" id="hList" style="max-height:70vh;overflow:auto"></div>
     <div class="vx-card" id="hDetail">
@@ -19,7 +18,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/views.js') }}"></script>
+<script src="{{ url_for('static', filename='js/views.js', v=asset_version) }}"></script>
 <script>
 (function () {
     var list = document.getElementById('hList');
