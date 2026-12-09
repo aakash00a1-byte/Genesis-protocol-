@@ -14,6 +14,7 @@ import pytest
 from genesis.autonomy.guard import ForbiddenActionError
 from genesis.autonomy.loop import AutonomousLoop, RunStatus
 from genesis.autonomy.state import TaskStatus
+from genesis.core import ToolStatus
 from genesis.bootstrap import build
 from genesis.config.settings import AutonomyConfig, Env, GenesisConfig
 from genesis.kernel.kernel import KernelRequest
