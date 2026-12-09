@@ -144,15 +144,18 @@ class LLMCouncil:
         """Ask one member. A failure is recorded, never raised."""
         member = CouncilMember(provider=provider, model=model)
         obj = self._chain._providers.get(provider)
-        if obj is None or not obj.is_configured():
-            member.error = "not configured"
-            return member
-        if not obj.should_use():
-            member.error = "circuit open"
-            return member
 
         start = time.monotonic()
         try:
+            # The pre-flight checks live inside the try so a provider whose
+            # config or circuit check raises is recorded, not raised: one
+            # member failing must never fail the deliberation.
+            if obj is None or not obj.is_configured():
+                member.error = "not configured"
+                return member
+            if not obj.should_use():
+                member.error = "circuit open"
+                return member
             model_to_use = self._chain._map_model_to_provider(model, provider, obj)
             response = await obj.generate(
                 AIRequest(messages=messages, model=model_to_use, temperature=temperature, max_tokens=max_tokens)
