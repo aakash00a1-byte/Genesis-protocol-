@@ -2,168 +2,60 @@
 {% block title %}Capabilities — GLUTEN{% endblock %}
 {% block header_title %}Capabilities{% endblock %}
 {% block content %}
-<style>
-    .cap-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
-    .cap-bar .input { flex: 1 1 260px; min-width: 220px; }
-    .cap-counts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-    .cap-counts .badge { font-variant-numeric: tabular-nums; }
-    .cap-list { display: flex; flex-direction: column; gap: 8px; }
-    .cap-row {
-        display: grid; gap: 4px 12px;
-        grid-template-columns: minmax(0, 1fr) auto;
-        padding: 12px 14px;
-        background: var(--gx-surface);
-        border: 1px solid var(--gx-outline-variant);
-        border-radius: var(--gx-radius-md, 10px);
-    }
-    .cap-row__id { font-family: var(--gx-font-mono); font-size: 11px; color: var(--gx-on-surface-muted); }
-    .cap-row__name { font-weight: 600; font-size: 14px; word-break: break-word; }
-    .cap-row__desc { font-size: 12.5px; color: var(--gx-on-surface-muted); grid-column: 1 / -1; }
-    .cap-row__meta { display: flex; flex-wrap: wrap; gap: 6px; grid-column: 1 / -1; align-items: center; }
-    .cap-row__missing { font-size: 12px; color: var(--gx-on-surface-muted); grid-column: 1 / -1; }
-    .cap-empty { padding: 26px; text-align: center; color: var(--gx-on-surface-muted); font-size: 13.5px; }
-    .cap-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; gap: 10px; }
-</style>
-
-<div class="cap-bar">
-    <input id="cap-q" class="input" type="search" placeholder="Search capabilities — name, description or id" aria-label="Search capabilities">
-    <select id="cap-kind" class="input" aria-label="Filter by kind" style="flex: 0 0 150px">
-        <option value="">All kinds</option>
-        <option value="skill">Skills</option>
-        <option value="tool">Tools</option>
-        <option value="api">API</option>
-    </select>
-    <select id="cap-status" class="input" aria-label="Filter by status" style="flex: 0 0 170px">
-        <option value="">Any status</option>
-        <option value="working">Working</option>
-        <option value="unavailable">Unavailable</option>
-        <option value="experimental">Experimental</option>
-    </select>
+<div class="vx-head">
+    <div>
+        <div class="vx-eyebrow">Instruments · what is real</div>
+        <h1>Capability report</h1>
+        <p>Read from the live runtime. A capability that is off is shown off — there is no background scheduler
+           driving tasks, and that is stated rather than implied.</p>
+    </div>
 </div>
 
-<div class="cap-counts" id="cap-counts" aria-live="polite"></div>
-<div class="cap-list" id="cap-list" aria-live="polite"></div>
-
-<div class="cap-foot">
-    <span class="card-note" id="cap-total"></span>
-    <span>
-        <button class="btn btn-secondary btn-sm" id="cap-prev" disabled>Previous</button>
-        <button class="btn btn-secondary btn-sm" id="cap-next" disabled>Next</button>
-    </span>
+<div class="vx-grid vx-grid--stats" id="cStats" style="margin-bottom:18px"></div>
+<div class="vx-rows" id="cFlags" style="margin-bottom:18px"></div>
+<div class="vx-card">
+    <h3>Notes</h3>
+    <ul id="cNotes" style="margin:10px 0 0;padding-left:18px;font-size:13px;color:var(--muted,#94a3b8)"></ul>
 </div>
+{% endblock %}
 
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/views.js') }}"></script>
 <script>
 (function () {
-    const PAGE = 25;
-    const state = { q: '', kind: '', status: '', offset: 0 };
-    const list = document.getElementById('cap-list');
-    const counts = document.getElementById('cap-counts');
-    const total = document.getElementById('cap-total');
-    const prev = document.getElementById('cap-prev');
-    const next = document.getElementById('cap-next');
+    var flags = document.getElementById('cFlags');
+    var stats = document.getElementById('cStats');
 
-    const STATUS_BADGE = {
-        working: 'success',
-        unavailable: 'danger',
-        experimental: 'warning',
-        restricted: 'warning'
-    };
-
-    function el(tag, cls, text) {
-        const node = document.createElement(tag);
-        if (cls) node.className = cls;
-        if (text !== undefined) node.textContent = text;
-        return node;
+    function tile(label, value) {
+        var card = vx.el('div', 'vx-card vx-stat');
+        var num = vx.el('div', 'vx-stat__num', '0');
+        card.appendChild(num);
+        card.appendChild(vx.el('div', 'vx-stat__label', label));
+        stats.appendChild(card);
+        vx.countUp(num, value);
     }
 
-    function row(item) {
-        const box = el('div', 'cap-row');
-        const head = el('div');
-        head.appendChild(el('div', 'cap-row__name', item.name));
-        head.appendChild(el('div', 'cap-row__id', item.capability_id));
-        box.appendChild(head);
+    vx.skeletons(flags, 4);
+    vx.fetch('/api/capabilities').then(function (d) {
+        tile('providers', (d.providers_available || []).length);
+        tile('skills', (d.skills || []).length);
+        tile('tools', Object.keys(d.tools || {}).length);
 
-        const meta = el('div', 'cap-row__meta');
-        meta.appendChild(el('span', 'badge ' + (STATUS_BADGE[item.status] || 'accent'), item.status));
-        meta.appendChild(el('span', 'badge accent', item.kind));
-        meta.appendChild(el('span', 'badge', item.permission));
-        if (item.category && item.category !== item.kind) {
-            meta.appendChild(el('span', 'badge', item.category));
-        }
-        box.appendChild(meta);
-
-        box.appendChild(el('div', 'cap-row__desc', item.description));
-        if (item.missing && item.missing.length) {
-            box.appendChild(el('div', 'cap-row__missing',
-                'Not runnable here: ' + item.missing.join(', ')));
-        }
-        return box;
-    }
-
-    function renderCounts(facets) {
-        counts.textContent = '';
-        const kinds = facets.kinds || {};
-        const statuses = facets.statuses || {};
-        Object.keys(kinds).forEach(function (k) {
-            counts.appendChild(el('span', 'badge accent', k + ': ' + kinds[k]));
+        var bools = Object.keys(d).filter(function (k) { return typeof d[k] === 'boolean'; });
+        flags.innerHTML = '';
+        bools.forEach(function (k) {
+            var row = vx.el('div', 'vx-row');
+            var left = vx.el('div');
+            left.appendChild(vx.el('code', '', k.replace(/_/g, ' ')));
+            row.appendChild(left);
+            row.appendChild(vx.el('span', 'vx-tag ' + (d[k] ? 'vx-tag--ok' : 'vx-tag--miss'), d[k] ? 'on' : 'off'));
+            flags.appendChild(row);
         });
-        Object.keys(statuses).forEach(function (s) {
-            counts.appendChild(el('span', 'badge ' + (STATUS_BADGE[s] || ''), s + ': ' + statuses[s]));
-        });
-    }
 
-    function load() {
-        const params = new URLSearchParams({
-            q: state.q, kind: state.kind, status: state.status,
-            offset: state.offset, limit: PAGE
-        });
-        fetch('/api/capabilities/registry?' + params.toString())
-            .then(function (r) {
-                if (!r.ok) throw new Error('HTTP ' + r.status);
-                return r.json();
-            })
-            .then(function (data) {
-                list.textContent = '';
-                renderCounts(data.facets || {});
-                if (!data.items.length) {
-                    list.appendChild(el('div', 'cap-empty',
-                        state.q ? 'Nothing matches that search.' : 'No capability in this filter.'));
-                }
-                data.items.forEach(function (item) { list.appendChild(row(item)); });
-                const shown = data.offset + data.items.length;
-                total.textContent = data.total + ' matching · showing ' +
-                    (data.items.length ? (data.offset + 1) + '–' + shown : 0);
-                prev.disabled = data.offset <= 0;
-                next.disabled = !data.has_more;
-            })
-            .catch(function (err) {
-                list.textContent = '';
-                list.appendChild(el('div', 'cap-empty',
-                    'The capability registry could not be read (' + err.message + ').'));
-            });
-    }
-
-    let timer = null;
-    document.getElementById('cap-q').addEventListener('input', function (e) {
-        state.q = e.target.value;
-        state.offset = 0;
-        clearTimeout(timer);
-        timer = setTimeout(load, 180);
-    });
-    document.getElementById('cap-kind').addEventListener('change', function (e) {
-        state.kind = e.target.value; state.offset = 0; load();
-    });
-    document.getElementById('cap-status').addEventListener('change', function (e) {
-        state.status = e.target.value; state.offset = 0; load();
-    });
-    prev.addEventListener('click', function () {
-        state.offset = Math.max(0, state.offset - PAGE); load();
-    });
-    next.addEventListener('click', function () {
-        state.offset += PAGE; load();
-    });
-
-    load();
+        var notes = document.getElementById('cNotes');
+        (d.notes || []).forEach(function (n) { notes.appendChild(vx.el('li', '', n)); });
+        if (!notes.children.length) notes.appendChild(vx.el('li', '', 'no notes reported'));
+    }).catch(function (err) { vx.empty(flags, 'Could not read capabilities', err.message); });
 })();
 </script>
 {% endblock %}

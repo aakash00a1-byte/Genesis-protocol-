@@ -2,12 +2,103 @@
 {% block title %}Memory — GLUTEN{% endblock %}
 {% block header_title %}Memory{% endblock %}
 {% block content %}
-{% set fp_icon = "💾" %}
-{% set fp_title = "Memory Fabric" %}
-{% set fp_subtitle = "Stored memories by rank. Secrets are redacted before anything is written." %}
-{% set fp_actions = [
-    {'label':'Importance','url':'/api/memory/importance','method':'GET'},
-    {'label':'Preservation Status','url':'/api/preservation/status','method':'GET'}
-] %}
-{% include "feature_panel.html" %}
+<div class="vx-head">
+    <div>
+        <div class="vx-eyebrow">Science · durable store</div>
+        <h1>What GLUTEN remembers</h1>
+        <p>Storage is opt-in and scoped to your account. Credential-shaped content is refused, and nothing here
+           is ever promoted to "verified" without owner approval.</p>
+    </div>
+</div>
+
+<div class="vx-card" style="margin-bottom:18px">
+    <h3>Remember something</h3>
+    <p style="margin-bottom:10px">Stored as unverified until reviewed. Do not paste passwords or keys.</p>
+    <textarea class="input" id="memText" rows="3" placeholder="e.g. I prefer Hinglish replies" style="width:100%;margin-bottom:10px"></textarea>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <button class="btn btn-primary btn-sm" id="memAdd">Remember</button>
+        <div class="vx-search" style="max-width:280px"><input class="input" id="memQ" placeholder="Filter…"></div>
+    </div>
+</div>
+
+<div class="vx-rows" id="memList"></div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/views.js') }}"></script>
+<script>
+(function () {
+    var list = document.getElementById('memList');
+    var items = [];
+
+    function render(q) {
+        list.innerHTML = '';
+        var shown = items.filter(function (m) {
+            return !q || (m.content || '').toLowerCase().indexOf(q) !== -1;
+        });
+        if (!shown.length) {
+            vx.empty(list, 'Nothing stored yet', 'Add a fact above; it is opt-in and per-account.');
+            return;
+        }
+        shown.forEach(function (m) {
+            var row = vx.el('div', 'vx-row');
+            var left = vx.el('div');
+            left.appendChild(vx.el('div', '', m.content || m.key || '(empty)'));
+            var meta = vx.el('div');
+            meta.style.cssText = 'margin-top:6px;display:flex;gap:6px;flex-wrap:wrap';
+            meta.appendChild(vx.el('span', 'vx-tag', m.verification || 'unverified'));
+            if (m.source) meta.appendChild(vx.el('span', 'vx-tag', m.source));
+            if (m.created_at) meta.appendChild(vx.el('span', 'vx-tag', String(m.created_at).slice(0, 16)));
+            left.appendChild(meta);
+            row.appendChild(left);
+
+            var del = vx.el('button', 'btn btn-secondary btn-sm', 'Delete');
+            del.addEventListener('click', function () {
+                del.disabled = true;
+                vx.fetch('/api/memory/' + encodeURIComponent(m.id), { method: 'DELETE' })
+                    .then(function () {
+                        items = items.filter(function (x) { return x.id !== m.id; });
+                        vx.toast('Memory revoked');
+                        render(document.getElementById('memQ').value.toLowerCase().trim());
+                    })
+                    .catch(function (err) { del.disabled = false; vx.toast(err.message, 'error'); });
+            });
+            row.appendChild(del);
+            list.appendChild(row);
+        });
+    }
+
+    function load() {
+        vx.skeletons(list, 3);
+        vx.fetch('/api/memory').then(function (d) {
+            items = d.memories || [];
+            render(document.getElementById('memQ').value.toLowerCase().trim());
+        }).catch(function (err) { vx.empty(list, 'Could not read memory', err.message); });
+    }
+
+    document.getElementById('memQ').addEventListener('input', function () {
+        render(this.value.toLowerCase().trim());
+    });
+
+    document.getElementById('memAdd').addEventListener('click', function () {
+        var box = document.getElementById('memText');
+        var content = box.value.trim();
+        if (!content) { vx.toast('Type something first', 'error'); return; }
+        this.disabled = true;
+        var btn = this;
+        vx.fetch('/api/memory', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ content: content, approved: true }),
+        }).then(function () {
+            box.value = '';
+            vx.toast('Stored as unverified');
+            load();
+        }).catch(function (err) { vx.toast(err.message, 'error'); })
+          .then(function () { btn.disabled = false; });
+    });
+
+    load();
+})();
+</script>
 {% endblock %}

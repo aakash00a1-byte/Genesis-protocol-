@@ -1,99 +1,81 @@
 {% extends "base_v4.html" %}
-
 {% block title %}Skills — GLUTEN{% endblock %}
 {% block header_title %}Skills{% endblock %}
-
-{% block extra_head %}
-<style>
-.skill-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
-.skill {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    padding: 14px 16px;
-    background: var(--surface);
-}
-.skill-top { display: flex; align-items: center; gap: 10px; }
-.skill-name { font-size: 13.5px; color: var(--text); font-family: var(--mono); }
-.skill-desc { font-size: 12.5px; color: var(--text-muted); margin-top: 6px; line-height: 1.55; }
-.tool-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.chip {
-    font-size: 11px; font-family: var(--mono);
-    padding: 2px 8px; border-radius: 999px;
-    border: 1px solid var(--border); color: var(--text-secondary);
-    background: var(--surface-2);
-}
-.chip.missing { border-color: rgba(248,113,113,0.35); color: var(--danger); }
-.cat-filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
-</style>
-{% endblock %}
-
-{% block page_intro %}
-<section class="gx-panel" data-gx-reveal style="margin-bottom:16px;">
-    <div class="gx-panel__head">
-        <span class="gx-panel__title">Skills</span>
-        <span class="gx-panel__meta">read from /api/skills</span>
-    </div>
-    <p class="gx-card__body">Every skill GLUTEN declares, with the tools it names and which of those resolve in this deployment. A declared tool that does not resolve is shown as missing rather than assumed working.</p>
-</section>
-{% endblock %}
-
 {% block content %}
-<div class="stack">
-    <div class="card">
-        <div class="cat-filter" id="catFilter"></div>
+<div class="vx-head">
+    <div>
+        <div class="vx-eyebrow">Instruments · capability bundles</div>
+        <h1>Skill registry</h1>
+        <p>A skill is a capability bundle that declares the tools it needs. Open one to see which of those tools
+           can actually run here; a tool without a backing binary is shown as missing, never assumed.</p>
     </div>
-
-    <div class="card">
-        <div class="skill-grid" id="skillGrid">
-            <div class="card-note">Reading skills…</div>
-        </div>
+    <div class="vx-search" style="max-width:320px">
+        <input class="input" id="sQ" placeholder="Filter skills…" autocomplete="off">
     </div>
 </div>
+<div id="sCount" style="margin-bottom:12px;color:var(--muted,#94a3b8);font-size:12px">loading…</div>
+<div id="sList"></div>
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/views.js') }}"></script>
 <script>
-function esc(s) {
-    const d = document.createElement('div');
-    d.textContent = s == null ? '' : String(s);
-    return d.innerHTML;
-}
-let ALL = [];
+(function () {
+    var list = document.getElementById('sList');
+    var skills = [];
 
-function render() {
-    const grid = document.getElementById('skillGrid');
-    if (!ALL.length) {
-        grid.innerHTML = '<div class="card-note">No skills reported.</div>';
-        return;
+    function matches(s, q) {
+        if (!q) return true;
+        var hay = (s.name + ' ' + (s.category || '') + ' ' + (s.description || '') + ' ' +
+            (s.runnable_tools || []).join(' ')).toLowerCase();
+        return hay.indexOf(q) !== -1;
     }
-    grid.innerHTML = ALL.map(function (s) {
-        const runnable = new Set(s.runnable_tools || []);
-        const chips = (s.declared_tools || []).map(function (t) {
-            return '<span class="chip' + (runnable.has(t) ? '' : ' missing') + '">' + esc(t) + '</span>';
-        }).join('') || '<span class="chip">no declared tools</span>';
-        const missing = (s.unavailable_tools || []).length;
-        return '<div class="skill"><div class="skill-top">' +
-               '<span class="skill-name">' + esc(s.name) + '</span>' +
-               '<span class="badge' + (missing ? ' warning' : ' success') + '" style="margin-left:auto;">' +
-               esc(s.category) + '</span></div>' +
-               '<div class="skill-desc">' + esc(s.description) + '</div>' +
-               '<div class="tool-chips">' + chips + '</div></div>';
-    }).join('');
-}
 
-(async function () {
-    try {
-        const d = await (await fetch('/api/skills', { headers: { 'Accept': 'application/json' } })).json();
-        ALL = d.skills || [];
-        const cats = Array.from(new Set(ALL.map(s => s.category))).sort();
-        document.getElementById('catFilter').innerHTML =
-            '<span class="badge accent">' + ALL.length + ' skills</span>' +
-            cats.map(c => '<span class="badge">' + esc(c) + '</span>').join('');
-        render();
-    } catch (e) {
-        document.getElementById('skillGrid').innerHTML =
-            '<div class="card-note">Could not read skills.</div>';
+    function render(q) {
+        list.innerHTML = '';
+        var shown = skills.filter(function (s) { return matches(s, q); });
+        document.getElementById('sCount').textContent = shown.length + ' of ' + skills.length + ' skills';
+        if (!shown.length) { vx.empty(list, 'No skill matches', 'Clear the filter to see all.'); return; }
+        shown.forEach(function (s) {
+            var acc = vx.el('div', 'vx-acc');
+            var head = vx.el('button', 'vx-acc__head');
+            head.type = 'button';
+            head.appendChild(vx.el('span', 'vx-dot vx-dot--on'));
+            var name = vx.el('strong', '', s.name);
+            name.style.flex = '1';
+            head.appendChild(name);
+            head.appendChild(vx.el('span', 'vx-tag', s.category || 'general'));
+            var tools = (s.runnable_tools || []).length;
+            head.appendChild(vx.el('span', 'vx-tag ' + (tools ? 'vx-tag--ok' : 'vx-tag--miss'), tools + ' tools'));
+            acc.appendChild(head);
+
+            var body = vx.el('div', 'vx-acc__body');
+            var inner = vx.el('div', 'vx-acc__inner');
+            if (s.description) {
+                var desc = vx.el('p', '', s.description);
+                desc.style.cssText = 'margin:0 0 10px;font-size:13px;color:var(--muted,#94a3b8)';
+                inner.appendChild(desc);
+            }
+            var chips = vx.el('div', 'vx-chips');
+            (s.runnable_tools || []).forEach(function (t) { chips.appendChild(vx.el('span', 'vx-tag vx-tag--ok', t)); });
+            (s.unavailable_tools || []).forEach(function (t) { chips.appendChild(vx.el('span', 'vx-tag vx-tag--miss', t)); });
+            if (!chips.children.length) chips.appendChild(vx.el('span', 'vx-tag', 'declares no tools'));
+            inner.appendChild(chips);
+            body.appendChild(inner);
+            acc.appendChild(body);
+
+            head.addEventListener('click', function () { acc.classList.toggle('is-open'); });
+            list.appendChild(acc);
+        });
     }
+
+    document.getElementById('sQ').addEventListener('input', function () { render(this.value.toLowerCase().trim()); });
+
+    vx.skeletons(list, 4);
+    vx.fetch('/api/skills').then(function (d) {
+        skills = d.skills || [];
+        render('');
+    }).catch(function (err) { vx.empty(list, 'Could not read the skill registry', err.message); });
 })();
 </script>
 {% endblock %}

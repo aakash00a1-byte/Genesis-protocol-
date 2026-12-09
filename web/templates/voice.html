@@ -2,17 +2,119 @@
 {% block title %}Voice — GLUTEN{% endblock %}
 {% block header_title %}Voice{% endblock %}
 {% block content %}
-{% set fp_icon = "🎤" %}
-{% set fp_title = "Voice" %}
-{% set fp_subtitle = "Voice input is not wired to a speech backend in this build." %}
-{% set fp_static %}
-<div class="fp-card">
-    <h3>Status</h3>
-    <div class="fp-row"><span class="k">Speech to text</span><span class="v">not configured</span></div>
-    <div class="fp-row"><span class="k">Text to speech</span><span class="v">not configured</span></div>
-    <div class="fp-row"><span class="k">Browser mic button</span><span class="v">available in Chat</span></div>
-    <p class="fp-note">The chat pages have a microphone button, but it only works if the browser provides speech recognition. No server side speech provider is configured, so nothing is sent anywhere. Rather than show a fake waveform, this page says so.</p>
+<div class="vx-head">
+    <div>
+        <div class="vx-eyebrow">Instruments · speech</div>
+        <h1>Talk to GLUTEN</h1>
+        <p>Speech runs in your browser, so no audio is uploaded to a server. Your words are transcribed locally,
+           sent as text, and the reply can be read back aloud.</p>
+    </div>
 </div>
-{% endset %}
-{% include "feature_panel.html" %}
+
+<div class="vx-card vx-enter" style="text-align:center;padding:36px 20px">
+    <button id="vMic" class="btn btn-primary" style="font-size:16px;padding:16px 30px;border-radius:999px">
+        🎙 Start talking
+    </button>
+    <div id="vState" style="margin-top:14px;font-size:13px;color:var(--muted,#94a3b8)">Idle</div>
+    <div id="vWave" style="display:flex;gap:4px;justify-content:center;margin-top:18px;height:34px;align-items:flex-end"></div>
+</div>
+
+<div class="vx-card" style="margin-top:18px">
+    <h3>Transcript</h3>
+    <div id="vLog" style="margin-top:10px;display:flex;flex-direction:column;gap:10px"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/views.js') }}"></script>
+<script>
+(function () {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    var mic = document.getElementById('vMic');
+    var state = document.getElementById('vState');
+    var log = document.getElementById('vLog');
+    var wave = document.getElementById('vWave');
+    var rec = null;
+
+    // A static bar strip reads as "listening" without faking audio levels.
+    for (var i = 0; i < 14; i++) {
+        var bar = document.createElement('span');
+        bar.style.cssText = 'width:3px;height:8px;background:var(--accent);border-radius:2px;opacity:.35';
+        wave.appendChild(bar);
+    }
+    function animateWave(on) {
+        Array.prototype.forEach.call(wave.children, function (bar, i) {
+            bar.style.animation = on ? 'vx-pulse 900ms ease-in-out infinite ' + (i * 60) + 'ms' : 'none';
+            bar.style.height = on ? (10 + (i % 5) * 5) + 'px' : '8px';
+            bar.style.opacity = on ? '.9' : '.35';
+        });
+    }
+
+    function bubble(role, text) {
+        var b = vx.el('div', '', text);
+        b.style.cssText = 'padding:10px 14px;border-radius:12px;font-size:14px;max-width:80%;' +
+            (role === 'you' ? 'align-self:flex-end;background:var(--accent-soft);border:1px solid var(--accent-border)'
+                            : 'align-self:flex-start;background:rgba(255,255,255,0.04);border:1px solid var(--border)');
+        log.appendChild(b);
+        log.scrollTop = log.scrollHeight;
+        return b;
+    }
+
+    function speak(text) {
+        if (!('speechSynthesis' in window) || !text) return;
+        var u = new SpeechSynthesisUtterance(text.slice(0, 400));
+        u.lang = 'en-IN';
+        window.speechSynthesis.speak(u);
+    }
+
+    function ask(text) {
+        bubble('you', text);
+        var pending = bubble('gluten', '…');
+        vx.fetch('/api/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ message: text, autonomous: false }),
+        }).then(function (d) {
+            var reply = d.response || d.message || 'No reply returned.';
+            pending.textContent = reply;
+            speak(reply);
+        }).catch(function (err) {
+            pending.textContent = 'Could not answer: ' + err.message;
+        });
+    }
+
+    if (!SR) {
+        mic.disabled = true;
+        state.textContent = 'This browser has no speech recognition. Chrome or Edge on Android works; the Console still takes typed input.';
+        return;
+    }
+
+    mic.addEventListener('click', function () {
+        if (rec) { rec.stop(); return; }
+        rec = new SR();
+        rec.lang = 'en-IN';
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+        rec.onstart = function () {
+            mic.textContent = '⏹ Stop';
+            state.textContent = 'Listening…';
+            animateWave(true);
+        };
+        rec.onresult = function (e) {
+            var said = e.results[0][0].transcript;
+            state.textContent = 'Heard: ' + said;
+            ask(said);
+        };
+        rec.onerror = function (e) {
+            state.textContent = 'Microphone error: ' + e.error;
+        };
+        rec.onend = function () {
+            rec = null;
+            mic.textContent = '🎙 Start talking';
+            animateWave(false);
+        };
+        try { rec.start(); } catch (err) { state.textContent = String(err.message); }
+    });
+})();
+</script>
 {% endblock %}
