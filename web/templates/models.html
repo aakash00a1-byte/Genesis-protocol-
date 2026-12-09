@@ -2,18 +2,79 @@
 {% block title %}Models — GLUTEN{% endblock %}
 {% block header_title %}Models{% endblock %}
 {% block content %}
-{% set fp_icon = "🧠" %}
-{% set fp_title = "Model Providers" %}
-{% set fp_subtitle = "Providers GLUTEN can reach, and their live health. An unconfigured provider is skipped, never faked." %}
-{% set fp_actions = [
-    {'label':'Diagnostics','url':'/api/diagnostics','method':'GET'},
-    {'label':'Status','url':'/api/status','method':'GET'}
-] %}
-{% set fp_extra %}
-<div class="fp-card">
-    <h3>Provider Chain</h3>
-    <p class="fp-note">A request is scored against the configured providers and routed to the best healthy one. If the first fails, the chain falls back to the next. With no key configured, the offline mock answers.</p>
+<div class="vx-head">
+    <div>
+        <div class="vx-eyebrow">Instruments · routing</div>
+        <h1>Model roster</h1>
+        <p>Every provider the chain can reach, read live from runtime configuration. A grey dot means no
+           credential is configured, so the chain never calls it.</p>
+    </div>
+    <div class="vx-chips" id="mFilter">
+        <button class="vx-chip is-on" data-f="all">All</button>
+        <button class="vx-chip" data-f="on">Available</button>
+        <button class="vx-chip" data-f="off">No key</button>
+    </div>
 </div>
-{% endset %}
-{% include "feature_panel.html" %}
+
+<div class="vx-card" style="margin-bottom:16px;display:flex;gap:28px;align-items:baseline;flex-wrap:wrap">
+    <div class="vx-stat"><div class="vx-stat__num" id="mOn">0</div><div class="vx-stat__label">available</div></div>
+    <div class="vx-stat"><div class="vx-stat__num" id="mTotal">0</div><div class="vx-stat__label">configured</div></div>
+    <div class="vx-stat"><div class="vx-stat__num" id="mDefault" style="font-size:16px">—</div><div class="vx-stat__label">chain default</div></div>
+</div>
+
+<div class="vx-grid vx-grid--models vx-stagger" id="mGrid"></div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/views.js') }}"></script>
+<script>
+(function () {
+    var grid = document.getElementById('mGrid');
+    var filter = 'all';
+    var providers = [];
+
+    function render() {
+        grid.innerHTML = '';
+        var shown = providers.filter(function (p) {
+            if (filter === 'on') return p.available;
+            if (filter === 'off') return !p.available;
+            return true;
+        });
+        if (!shown.length) { vx.empty(grid, 'Nothing to show', 'No provider matches this filter.'); return; }
+        shown.forEach(function (p) {
+            var card = vx.el('div', 'vx-card');
+            var top = vx.el('div');
+            top.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:8px';
+            top.appendChild(vx.el('span', 'vx-dot ' + (p.available ? 'vx-dot--on' : 'vx-dot--off')));
+            var name = vx.el('strong', '', p.name);
+            name.style.cssText = 'font-size:15px;text-transform:capitalize';
+            top.appendChild(name);
+            card.appendChild(top);
+            card.appendChild(vx.el('p', '', p.available ? (p.model || 'model not reported') : (p.reason || 'not configured')));
+            card.appendChild(vx.el('span', 'vx-tag ' + (p.available ? 'vx-tag--ok' : 'vx-tag--miss'),
+                p.available ? 'in chain' : 'skipped'));
+            grid.appendChild(card);
+        });
+    }
+
+    document.getElementById('mFilter').addEventListener('click', function (e) {
+        var b = e.target.closest('.vx-chip');
+        if (!b) return;
+        Array.prototype.forEach.call(this.querySelectorAll('.vx-chip'), function (c) {
+            c.classList.toggle('is-on', c === b);
+        });
+        filter = b.dataset.f;
+        render();
+    });
+
+    vx.skeletons(grid, 6, 'vx-card');
+    vx.fetch('/api/identity').then(function (d) {
+        providers = d.providers || [];
+        vx.countUp(document.getElementById('mOn'), providers.filter(function (p) { return p.available; }).length);
+        vx.countUp(document.getElementById('mTotal'), providers.length);
+        document.getElementById('mDefault').textContent = (d.default_provider || '—') + ' · ' + (d.default_model || '');
+        render();
+    }).catch(function (err) { vx.empty(grid, 'Could not read the roster', err.message); });
+})();
+</script>
 {% endblock %}

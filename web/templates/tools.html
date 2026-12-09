@@ -2,18 +2,87 @@
 {% block title %}Tools — GLUTEN{% endblock %}
 {% block header_title %}Tools{% endblock %}
 {% block content %}
-{% set fp_icon = "🔧" %}
-{% set fp_title = "Tool Capabilities" %}
-{% set fp_subtitle = "What GLUTEN can do. Every tool call passes the authority gate before it runs." %}
-{% set fp_actions = [
-    {'label':'Capabilities','url':'/api/entity','method':'GET'},
-    {'label':'Garden Status','url':'/api/garden/status','method':'GET'}
-] %}
-{% set fp_extra %}
-<div class="fp-card">
-    <h3>Authority Gate</h3>
-    <p class="fp-note">A tool request is checked against policy, then permission, then the sandbox, and only then executed. The result is audited. Some tools are forbidden outright on the agent path, and a role can never widen that list.</p>
+<div class="vx-head">
+    <div>
+        <div class="vx-eyebrow">Instruments · authority gate</div>
+        <h1>Tool inventory</h1>
+        <p>Read from the live capability report. A tool listed as unavailable is advertised by the registry but
+           cannot run here, usually because the backing binary is not installed.</p>
+    </div>
+    <div class="vx-chips" id="tFilter">
+        <button class="vx-chip is-on" data-f="all">All</button>
+        <button class="vx-chip" data-f="on">Runnable</button>
+        <button class="vx-chip" data-f="off">Missing</button>
+    </div>
 </div>
-{% endset %}
-{% include "feature_panel.html" %}
+
+<div class="vx-grid vx-grid--stats" id="tStats" style="margin-bottom:18px"></div>
+<div class="vx-rows" id="tRows"></div>
+<div class="vx-card" style="margin-top:18px">
+    <h3>Execution limits</h3>
+    <p id="tLimits">—</p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/views.js') }}"></script>
+<script>
+(function () {
+    var rows = document.getElementById('tRows');
+    var tools = [];
+    var filter = 'all';
+
+    function render() {
+        rows.innerHTML = '';
+        var shown = tools.filter(function (t) {
+            if (filter === 'on') return t.ok;
+            if (filter === 'off') return !t.ok;
+            return true;
+        });
+        if (!shown.length) { vx.empty(rows, 'No tool matches', 'Try another filter.'); return; }
+        shown.forEach(function (t) {
+            var row = vx.el('div', 'vx-row');
+            var left = vx.el('div');
+            left.appendChild(vx.el('code', '', t.name));
+            row.appendChild(left);
+            row.appendChild(vx.el('span', 'vx-tag ' + (t.ok ? 'vx-tag--ok' : 'vx-tag--miss'),
+                t.ok ? 'runnable' : 'missing'));
+            rows.appendChild(row);
+        });
+    }
+
+    document.getElementById('tFilter').addEventListener('click', function (e) {
+        var b = e.target.closest('.vx-chip');
+        if (!b) return;
+        Array.prototype.forEach.call(this.querySelectorAll('.vx-chip'), function (c) {
+            c.classList.toggle('is-on', c === b);
+        });
+        filter = b.dataset.f;
+        render();
+    });
+
+    vx.skeletons(rows, 5);
+    vx.fetch('/api/capabilities').then(function (d) {
+        var raw = d.tools || {};
+        tools = Array.isArray(raw)
+            ? raw.map(function (t) { return { name: t.name || String(t), ok: t.available !== false }; })
+            : Object.keys(raw).map(function (k) { return { name: k, ok: !!raw[k] }; });
+        var on = tools.filter(function (t) { return t.ok; }).length;
+        var stats = document.getElementById('tStats');
+        [['tools', tools.length], ['runnable', on], ['missing', tools.length - on]].forEach(function (pair) {
+            var card = vx.el('div', 'vx-card vx-stat');
+            var num = vx.el('div', 'vx-stat__num', '0');
+            card.appendChild(num);
+            card.appendChild(vx.el('div', 'vx-stat__label', pair[0]));
+            stats.appendChild(card);
+            vx.countUp(num, pair[1]);
+        });
+        var limits = d.limits || {};
+        document.getElementById('tLimits').textContent = Object.keys(limits).length
+            ? Object.keys(limits).map(function (k) { return k + ': ' + limits[k]; }).join(' · ')
+            : 'no limits reported';
+        render();
+    }).catch(function (err) { vx.empty(rows, 'Could not read the tool list', err.message); });
+})();
+</script>
 {% endblock %}

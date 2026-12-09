@@ -2,30 +2,68 @@
 {% block title %}Prompts — GLUTEN{% endblock %}
 {% block header_title %}Prompts{% endblock %}
 {% block content %}
-{% set fp_icon = "📝" %}
-{% set fp_title = "Commands and Persona" %}
-{% set fp_subtitle = "The instructions that shape GLUTEN, and the commands it understands." %}
-{% set fp_static %}
-<div class="fp-card">
-    <h3>Persona Directives</h3>
-    <div class="fp-row"><span class="k">Identity</span><span class="v">GLUTEN, nickname Gluten</span></div>
-    <div class="fp-row"><span class="k">Lineage</span><span class="v">GENESIS → GLUTTONY → GLUTEN</span></div>
-    <div class="fp-row"><span class="k">Default language</span><span class="v">Hinglish</span></div>
-    <div class="fp-row"><span class="k">Never says</span><span class="v">"I am an AI"</span></div>
+<div class="vx-head">
+    <div>
+        <div class="vx-eyebrow">System · persona and commands</div>
+        <h1>Prompt surface</h1>
+        <p>The system prompt is not editable from the browser — a page that could rewrite it would be a way to
+           change the agent's rules without review. This page shows what is live and the commands that exist.</p>
+    </div>
 </div>
-<div class="fp-card">
-    <h3>Chat Commands</h3>
-    <div class="fp-row"><span class="k">/ask &lt;question&gt;</span><span class="v">ask the provider chain</span></div>
-    <div class="fp-row"><span class="k">/council &lt;question&gt;</span><span class="v">ask several models, then reconcile</span></div>
-    <div class="fp-row"><span class="k">/status</span><span class="v">report current state</span></div>
-    <div class="fp-row"><span class="k">/do &lt;instruction&gt;</span><span class="v">queue a work order for the agent</span></div>
-    <div class="fp-row"><span class="k">/tasks</span><span class="v">list your work orders</span></div>
-    <div class="fp-row"><span class="k">/cancel &lt;id&gt;</span><span class="v">cancel a work order</span></div>
-    <div class="fp-row"><span class="k">/updates</span><span class="v">list pending agent proposals</span></div>
-    <div class="fp-row"><span class="k">/approve &lt;id&gt;</span><span class="v">merge and deploy an approved change</span></div>
-    <div class="fp-row"><span class="k">/reject &lt;id&gt; [reason]</span><span class="v">reject a proposal</span></div>
+
+<div class="vx-grid vx-grid--stats" id="pStats" style="margin-bottom:18px"></div>
+
+<div class="vx-card" style="margin-bottom:18px">
+    <h3>Live identity</h3>
+    <p id="pIdentity">—</p>
 </div>
-{% endset %}
-{% set fp_actions = [ {'label':'Identity Context','url':'/api/entity','method':'GET'} ] %}
-{% include "feature_panel.html" %}
+
+<div class="vx-rows" id="pCmds"></div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/views.js') }}"></script>
+<script>
+(function () {
+    var cmds = [
+        ['/status', 'runtime status, read from the live provider chain'],
+        ['/capabilities', 'what the agent can actually do here'],
+        ['/council <question>', 'ask several models at once and reconcile'],
+        ['/do <instruction>', 'park a work order for the improvement loop'],
+        ['/updates', 'pending change proposals'],
+        ['/approve <id>', 'owner only: merge an approved proposal'],
+        ['/reject <id>', 'owner only: discard a proposal']
+    ];
+
+    var rows = document.getElementById('pCmds');
+    cmds.forEach(function (c) {
+        var row = vx.el('div', 'vx-row');
+        var left = vx.el('div');
+        left.appendChild(vx.el('code', '', c[0]));
+        var hint = vx.el('div', '', c[1]);
+        hint.style.cssText = 'font-size:12px;color:var(--muted,#94a3b8);margin-top:4px';
+        left.appendChild(hint);
+        row.appendChild(left);
+        row.appendChild(vx.el('span', 'vx-tag', 'telegram'));
+        rows.appendChild(row);
+    });
+
+    vx.fetch('/api/identity').then(function (d) {
+        var stats = document.getElementById('pStats');
+        [['entity', d.entity || 'GLUTEN'], ['provider', d.default_provider || '—'], ['model', d.default_model || '—']]
+            .forEach(function (pair) {
+                var card = vx.el('div', 'vx-card vx-stat');
+                var v = vx.el('div', 'vx-stat__num', pair[1]);
+                v.style.fontSize = '15px';
+                card.appendChild(v);
+                card.appendChild(vx.el('div', 'vx-stat__label', pair[0]));
+                stats.appendChild(card);
+            });
+        document.getElementById('pIdentity').textContent =
+            (d.identity_source || 'runtime') + ' · owner configured: ' + (d.owner_configured ? 'yes' : 'no');
+    }).catch(function (err) {
+        document.getElementById('pIdentity').textContent = 'Could not read identity: ' + err.message;
+    });
+})();
+</script>
 {% endblock %}

@@ -2,12 +2,50 @@
 {% block title %}Files — GLUTEN{% endblock %}
 {% block header_title %}Files{% endblock %}
 {% block content %}
-{% set fp_icon = "📁" %}
-{% set fp_title = "Archive and Snapshots" %}
-{% set fp_subtitle = "Conversations, journals, lessons, and milestones kept on disk." %}
-{% set fp_actions = [
-    {'label':'Archive','url':'/api/archive','method':'GET'},
-    {'label':'Snapshot','url':'/api/snapshot','method':'GET'}
-] %}
-{% include "feature_panel.html" %}
+<div class="vx-head">
+    <div>
+        <div class="vx-eyebrow">Instruments · workspace</div>
+        <h1>Files</h1>
+        <p>Reading a file is a restricted tool: the policy layer reserves it for the owner, and every call is
+           audited. This page reports that state instead of offering an upload that has no backend.</p>
+    </div>
+</div>
+
+<div class="vx-card vx-enter" style="margin-bottom:18px">
+    <h3>Owner-only by design</h3>
+    <p>There is no upload endpoint on this deployment, so this page cannot accept a file. Ask for a file to be
+       read in the Console; the request is refused unless the caller is the configured owner.</p>
+</div>
+
+<div class="vx-rows" id="fRows"></div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/views.js') }}"></script>
+<script>
+(function () {
+    var rows = document.getElementById('fRows');
+    vx.skeletons(rows, 3);
+    vx.fetch('/api/capabilities').then(function (d) {
+        var tools = d.tools || {};
+        var names = Object.keys(tools).filter(function (k) {
+            return /file|read|write|upload/i.test(k);
+        });
+        rows.innerHTML = '';
+        if (!names.length) {
+            vx.empty(rows, 'No file tool is registered', 'Nothing here can read or write a file.');
+            return;
+        }
+        names.forEach(function (n) {
+            var row = vx.el('div', 'vx-row');
+            var left = vx.el('div');
+            left.appendChild(vx.el('code', '', n));
+            row.appendChild(left);
+            row.appendChild(vx.el('span', 'vx-tag ' + (tools[n] ? 'vx-tag--ok' : 'vx-tag--miss'),
+                tools[n] ? 'available' : 'unavailable'));
+            rows.appendChild(row);
+        });
+    }).catch(function (err) { vx.empty(rows, 'Could not read the tool list', err.message); });
+})();
+</script>
 {% endblock %}

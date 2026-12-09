@@ -2,20 +2,84 @@
 {% block title %}Knowledge — GLUTEN{% endblock %}
 {% block header_title %}Knowledge{% endblock %}
 {% block content %}
-{% set fp_icon = "📚" %}
-{% set fp_title = "Knowledge Graph" %}
-{% set fp_subtitle = "Nodes and edges GLUTEN has learned. Search runs over the same store." %}
-{% set fp_actions = [ {'label':'Graph','url':'/api/knowledge','method':'GET'} ] %}
-{% set fp_extra %}
-<div class="fp-card">
-    <h3>Search</h3>
-    <div class="fp-actions">
-        <input class="input" id="kg-q" placeholder="Search knowledge…"
-               onkeydown="if(event.key==='Enter'){fpCall('/api/knowledge/search?q=' + encodeURIComponent(this.value), 'GET');}">
-        <button class="btn btn-secondary btn-sm"
-                onclick="fpCall('/api/knowledge/search?q=' + encodeURIComponent(document.getElementById('kg-q').value), 'GET')">Search</button>
+<div class="vx-head">
+    <div>
+        <div class="vx-eyebrow">Science · graph</div>
+        <h1>Knowledge graph</h1>
+        <p>Nodes and edges GLUTEN has stored. Search runs over the same graph, so a result here is a node you
+           can also reach from chat.</p>
+    </div>
+    <div class="vx-search" style="max-width:340px">
+        <input class="input" id="kQ" placeholder="Search the graph…" autocomplete="off">
     </div>
 </div>
-{% endset %}
-{% include "feature_panel.html" %}
+
+<div class="vx-grid vx-grid--stats" id="kStats" style="margin-bottom:18px"></div>
+<div class="vx-rows" id="kResults"></div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/views.js') }}"></script>
+<script>
+(function () {
+    var results = document.getElementById('kResults');
+    var timer = null;
+
+    function tile(label, value) {
+        var card = vx.el('div', 'vx-card vx-stat');
+        var num = vx.el('div', 'vx-stat__num', '0');
+        card.appendChild(num);
+        card.appendChild(vx.el('div', 'vx-stat__label', label));
+        document.getElementById('kStats').appendChild(card);
+        vx.countUp(num, value);
+    }
+
+    function render(items) {
+        results.innerHTML = '';
+        if (!items.length) { vx.empty(results, 'No node matches', 'Try a shorter word.'); return; }
+        items.forEach(function (n) {
+            var row = vx.el('div', 'vx-row');
+            var left = vx.el('div');
+            var label = n.label || n.name || n.id || JSON.stringify(n).slice(0, 80);
+            left.appendChild(vx.el('div', '', label));
+            if (n.type) {
+                var m = vx.el('div', '', n.type);
+                m.style.cssText = 'font-size:11px;color:var(--muted,#94a3b8);margin-top:4px';
+                left.appendChild(m);
+            }
+            row.appendChild(left);
+            row.appendChild(vx.el('span', 'vx-tag', n.id ? String(n.id).slice(0, 10) : 'node'));
+            results.appendChild(row);
+        });
+    }
+
+    function search(q) {
+        if (!q) { vx.empty(results, 'Type to search', 'Results appear as you type.'); return; }
+        vx.skeletons(results, 3);
+        vx.fetch('/api/knowledge/search?q=' + encodeURIComponent(q))
+            .then(function (d) { render(d.results || []); })
+            .catch(function (err) { vx.empty(results, 'Search failed', err.message); });
+    }
+
+    document.getElementById('kQ').addEventListener('input', function () {
+        var q = this.value.trim();
+        clearTimeout(timer);
+        timer = setTimeout(function () { search(q); }, 320);
+    });
+
+    vx.fetch('/api/knowledge').then(function (d) {
+        var nodes = d.nodes || [];
+        var edges = d.edges || [];
+        tile('nodes', nodes.length);
+        tile('edges', edges.length);
+        var st = d.stats || {};
+        if (st && typeof st === 'object') {
+            Object.keys(st).slice(0, 2).forEach(function (k) {
+                if (typeof st[k] === 'number') tile(k.replace(/_/g, ' '), st[k]);
+            });
+        }
+        vx.empty(results, 'Type to search', 'Results appear as you type.');
+    }).catch(function (err) { vx.empty(results, 'Could not read the graph', err.message); });
+})();
+</script>
 {% endblock %}

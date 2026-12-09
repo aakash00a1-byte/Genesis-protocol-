@@ -2,13 +2,71 @@
 {% block title %}History — GLUTEN{% endblock %}
 {% block header_title %}History{% endblock %}
 {% block content %}
-{% set fp_icon = "📜" %}
-{% set fp_title = "History" %}
-{% set fp_subtitle = "Timeline events, past conversations, and the archive." %}
-{% set fp_actions = [
-    {'label':'Timeline','url':'/api/timeline','method':'GET'},
-    {'label':'Conversations','url':'/api/chat/conversations','method':'GET'},
-    {'label':'Archive','url':'/api/archive','method':'GET'}
-] %}
-{% include "feature_panel.html" %}
+<div class="vx-head">
+    <div>
+        <div class="vx-eyebrow">Science · your transcripts</div>
+        <h1>Conversation history</h1>
+        <p>Only your own conversations, scoped by account. Pick one to read the full exchange without leaving the page.</p>
+    </div>
+</div>
+
+<div style="display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:18px;align-items:start" class="vx-enter">
+    <div class="vx-rows" id="hList" style="max-height:70vh;overflow:auto"></div>
+    <div class="vx-card" id="hDetail">
+        <div class="vx-empty"><strong>Nothing selected</strong><span>Choose a conversation on the left.</span></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/views.js') }}"></script>
+<script>
+(function () {
+    var list = document.getElementById('hList');
+    var detail = document.getElementById('hDetail');
+
+    function showDetail(item) {
+        detail.innerHTML = '';
+        var q = vx.el('div', '', item.message || '(no prompt stored)');
+        q.style.cssText = 'font-size:14px;margin-bottom:10px;color:#e2e8f0;white-space:pre-wrap';
+        var a = vx.el('div', '', item.response || '(no reply stored)');
+        a.style.cssText = 'font-size:14px;white-space:pre-wrap;border-left:2px solid var(--accent);padding-left:12px';
+        var meta = vx.el('div', 'vx-chips');
+        meta.style.marginTop = '14px';
+        if (item.provider) meta.appendChild(vx.el('span', 'vx-tag', item.provider));
+        if (item.model_used) meta.appendChild(vx.el('span', 'vx-tag', item.model_used));
+        if (item.created_at) meta.appendChild(vx.el('span', 'vx-tag', String(item.created_at).slice(0, 16)));
+        detail.appendChild(q);
+        detail.appendChild(a);
+        detail.appendChild(meta);
+    }
+
+    vx.skeletons(list, 5);
+    vx.fetch('/api/chat/conversations').then(function (d) {
+        var items = d.conversations || [];
+        list.innerHTML = '';
+        if (!items.length) { vx.empty(list, 'No conversations yet', 'Start one from Console.'); return; }
+        items.forEach(function (it) {
+            var row = vx.el('button', 'vx-row vx-row--btn');
+            row.type = 'button';
+            var left = vx.el('div');
+            var title = vx.el('div', '', (it.title || it.message || 'untitled').slice(0, 60));
+            title.style.cssText = 'font-size:13px;color:#e2e8f0';
+            left.appendChild(title);
+            var when = vx.el('div', '', String(it.created_at || '').slice(0, 16));
+            when.style.cssText = 'font-size:11px;color:var(--muted,#94a3b8);margin-top:4px';
+            left.appendChild(when);
+            row.appendChild(left);
+            row.appendChild(vx.el('span', 'vx-tag', it.provider || '—'));
+            row.addEventListener('click', function () {
+                Array.prototype.forEach.call(list.children, function (c) { c.style.background = ''; });
+                row.style.background = 'rgba(99,102,241,0.12)';
+                showDetail(it);
+            });
+            list.appendChild(row);
+        });
+        showDetail(items[0]);
+    }).catch(function (err) { vx.empty(list, 'Could not read history', err.message); });
+})();
+</script>
 {% endblock %}
