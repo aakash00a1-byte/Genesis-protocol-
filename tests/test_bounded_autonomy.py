@@ -399,6 +399,20 @@ class TestBoundedAutonomyGate:
         assert denied.allowed is False and "kill switch" in denied.reason
         assert ledger.for_scope("a").requests == 0  # refused before any consumption
 
+    def test_unreadable_governor_fails_closed(self):
+        # The resource gate reads external state; if that read raises, work must
+        # be refused - not crash the gate and not slip through to later gates.
+        class BrokenGovernor:
+            def evaluate(self):
+                raise OSError("resource snapshot unreadable")
+
+        ledger = BudgetLedger(default_limits=BudgetLimits())
+        auto = _autonomy(governor=BrokenGovernor(), budgets=ledger,
+                         limiter=RateLimiter(rate=1000))
+        denied = auto.authorize("a", "x")
+        assert denied.allowed is False and "resource mode unavailable" in denied.reason
+        assert ledger.for_scope("a").requests == 0  # refused before any consumption
+
     def test_unknown_kill_switch_state_fails_closed(self):
         # A broken adapter may return None instead of raising. Unknown is not
         # proof that the emergency stop is clear.

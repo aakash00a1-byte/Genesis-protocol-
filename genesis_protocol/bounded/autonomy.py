@@ -118,9 +118,14 @@ class BoundedAutonomy:
         if engaged is not False:
             return AutonomyDecision(False, "kill switch engaged", scope, action)
 
-        # 2. resource governor
-        state = self.governor.evaluate()
-        if not self.governor.permits(state.mode, work):
+        # 2. resource governor - like the kill switch, an unreadable state must
+        #    deny work rather than crash the gate or let it through.
+        try:
+            state = self.governor.evaluate()
+            permitted = self.governor.permits(state.mode, work)
+        except Exception:
+            return AutonomyDecision(False, "resource mode unavailable", scope, action)
+        if not permitted:
             return AutonomyDecision(False, f"resource mode '{state.mode}' blocks '{work}' work",
                                     scope, action, mode=state.mode)
 
