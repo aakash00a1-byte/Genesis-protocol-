@@ -92,6 +92,28 @@ app = Flask(__name__,
             template_folder='templates',
             static_folder='static')
 
+
+def _asset_version():
+    """Fingerprint for static assets, so a deploy is never served stale.
+
+    Flask revalidates static files, but a browser can still reuse a
+    same-session copy of a stylesheet it already has, which shows an old layout
+    after a redesign. A version query makes each deploy a new URL.
+    """
+    newest = 0
+    for root, _dirs, files in os.walk(app.static_folder):
+        for name in files:
+            try:
+                newest = max(newest, int(os.path.getmtime(os.path.join(root, name))))
+            except OSError:
+                continue
+    return str(newest)
+
+
+@app.context_processor
+def _inject_asset_version():
+    return {'asset_version': _asset_version()}
+
 # A known secret key makes session cookies and mobile bearer tokens forgeable by
 # anyone. Production must supply a strong SECRET_KEY; a missing or public value
 # aborts startup instead of silently signing with a guessable key.

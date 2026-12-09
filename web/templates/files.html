@@ -2,15 +2,13 @@
 {% block title %}Files — GLUTEN{% endblock %}
 {% block header_title %}Files{% endblock %}
 {% block content %}
-<div class="vx-head">
-    <div>
-        <div class="vx-eyebrow">Instruments · workspace</div>
-        <h1>Files</h1>
-        <p>Reading a file is a restricted tool: the policy layer reserves it for the owner, and every call is
-           audited. This page reports that state instead of offering an upload that has no backend.</p>
-    </div>
-</div>
-
+{% set holo_scene = 'cube' %}
+{% set holo_eyebrow = 'Instruments · workspace' %}
+{% set holo_title = 'Files' %}
+{% set holo_desc = "Reading a file is a restricted tool: the policy layer reserves it for the owner, and every call is audited. This page reports that state instead of offering an upload that has no backend." %}
+{% set holo_label = 'Matlab' %}
+{% set holo_meaning = 'File padhna owner-only hai — isliye yahan upload nahi hai.' %}
+{% include "_holo_hero.html" %}
 <div class="vx-card vx-enter" style="margin-bottom:18px">
     <h3>Owner-only by design</h3>
     <p>There is no upload endpoint on this deployment, so this page cannot accept a file. Ask for a file to be
@@ -21,7 +19,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/views.js') }}"></script>
+<script src="{{ url_for('static', filename='js/views.js', v=asset_version) }}"></script>
 <script>
 (function () {
     var rows = document.getElementById('fRows');

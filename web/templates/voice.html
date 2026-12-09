@@ -2,18 +2,16 @@
 {% block title %}Voice — GLUTEN{% endblock %}
 {% block header_title %}Voice{% endblock %}
 {% block content %}
-<div class="vx-head">
-    <div>
-        <div class="vx-eyebrow">Instruments · speech</div>
-        <h1>Talk to GLUTEN</h1>
-        <p>Speech runs in your browser, so no audio is uploaded to a server. Your words are transcribed locally,
-           sent as text, and the reply can be read back aloud.</p>
-    </div>
-</div>
-
+{% set holo_scene = 'wave' %}
+{% set holo_eyebrow = 'Instruments · speech' %}
+{% set holo_title = 'Talk to GLUTEN' %}
+{% set holo_desc = "Speech runs in your browser, so no audio is uploaded to a server. Your words are transcribed locally, sent as text, and the reply can be read back aloud." %}
+{% set holo_label = 'Matlab' %}
+{% set holo_meaning = 'Bolo, aur GLUTEN bol ke jawab de — awaaz browser me hi rehti hai.' %}
+{% include "_holo_hero.html" %}
 <div class="vx-card vx-enter" style="text-align:center;padding:36px 20px">
     <button id="vMic" class="btn btn-primary" style="font-size:16px;padding:16px 30px;border-radius:999px">
-        🎙 Start talking
+        Start talking
     </button>
     <div id="vState" style="margin-top:14px;font-size:13px;color:var(--muted,#94a3b8)">Idle</div>
     <div id="vWave" style="display:flex;gap:4px;justify-content:center;margin-top:18px;height:34px;align-items:flex-end"></div>
@@ -26,7 +24,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/views.js') }}"></script>
+<script src="{{ url_for('static', filename='js/views.js', v=asset_version) }}"></script>
 <script>
 (function () {
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -110,7 +108,7 @@
         };
         rec.onend = function () {
             rec = null;
-            mic.textContent = '🎙 Start talking';
+            mic.textContent = 'Start talking';
             animateWave(false);
         };
         try { rec.start(); } catch (err) { state.textContent = String(err.message); }

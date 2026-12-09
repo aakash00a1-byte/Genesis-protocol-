@@ -2,15 +2,13 @@
 {% block title %}Prompts — GLUTEN{% endblock %}
 {% block header_title %}Prompts{% endblock %}
 {% block content %}
-<div class="vx-head">
-    <div>
-        <div class="vx-eyebrow">System · persona and commands</div>
-        <h1>Prompt surface</h1>
-        <p>The system prompt is not editable from the browser — a page that could rewrite it would be a way to
-           change the agent's rules without review. This page shows what is live and the commands that exist.</p>
-    </div>
-</div>
-
+{% set holo_scene = 'stream' %}
+{% set holo_eyebrow = 'System · persona and commands' %}
+{% set holo_title = 'Prompt surface' %}
+{% set holo_desc = "The system prompt is not editable from the browser — a page that could rewrite it would be a way to change the agent rules without review. This shows what is live and which commands exist." %}
+{% set holo_label = 'Matlab' %}
+{% set holo_meaning = 'GLUTEN ke rules aur commands — yahan se badle nahi jaate.' %}
+{% include "_holo_hero.html" %}
 <div class="vx-grid vx-grid--stats" id="pStats" style="margin-bottom:18px"></div>
 
 <div class="vx-card" style="margin-bottom:18px">
@@ -22,7 +20,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/views.js') }}"></script>
+<script src="{{ url_for('static', filename='js/views.js', v=asset_version) }}"></script>
 <script>
 (function () {
     var cmds = [
