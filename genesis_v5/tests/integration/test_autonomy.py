@@ -17,6 +17,7 @@ from genesis.autonomy.state import TaskStatus
 from genesis.bootstrap import build
 from genesis.config.settings import AutonomyConfig, Env, GenesisConfig
 from genesis.kernel.kernel import KernelRequest
+from genesis.tools.gateway import ToolRequest
 from genesis.security.audit import AuditLogger
 
 
@@ -320,6 +321,37 @@ def test_wall_clock_ceiling_trips_before_the_first_step(tmp_path) -> None:
     assert result.ok is False
     assert kernel.calls == 0, "the ceiling must stop the run before any step"
     assert any("wall-clock" in e for e in result.errors)
+
+
+def test_wall_clock_ceiling_bounds_reconnaissance(tmp_path) -> None:
+    """A slow recon tool consumes the same deadline and stops later recon/tasks."""
+    now = {"t": 0.0}
+    first = ToolRequest(tool="file.list", args={})
+    second = ToolRequest(tool="git.status", args={})
+    kernel = _ScriptedKernel([_ok("must not run")])
+    calls = []
+
+    def execute_tool(request):
+        calls.append(request.tool)
+        now["t"] += 11.0
+        return SimpleNamespace(status=ToolStatus.SUCCESS)
+
+    kernel.execute_tool = execute_tool
+    loop = AutonomousLoop(
+        kernel,
+        _enabled(tmp_path, max_wall_clock_seconds=10.0, step_timeout_seconds=60.0),
+        recon=[first, second],
+        now=lambda: now["t"],
+        sleep=lambda _seconds: None,
+    )
+
+    result = loop.run("a task whose reconnaissance outlives its ceiling")
+
+    assert result.status is RunStatus.TIMED_OUT
+    assert result.ok is False
+    assert calls == ["file.list"], "no later recon tool may start after the deadline"
+    assert kernel.calls == 0, "the main task must not start after recon uses the budget"
+    assert result.recon["_wall_clock"]["status"] == "timed_out"
 
 
 # ----------------------------------------------------------------------
