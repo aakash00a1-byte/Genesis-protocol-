@@ -113,7 +113,9 @@ class BoundedAutonomy:
             engaged = self.kill_switch.is_engaged()
         except Exception:
             engaged = True
-        if engaged:
+        # Only an explicit False means the emergency stop is clear. None,
+        # malformed values, and truthy values all deny work.
+        if engaged is not False:
             return AutonomyDecision(False, "kill switch engaged", scope, action)
 
         # 2. resource governor
