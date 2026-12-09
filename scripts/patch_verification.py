@@ -176,15 +176,42 @@ def remove_scratch_worktree(worktree: str, repo_root: str) -> None:
         pass
 
 
+def normalise_patch(patch: str) -> str:
+    """Trim trailing blank lines.
+
+    A patch whose last line is a stray blank applies with a "new blank line at
+    EOF" warning, and some git versions refuse it outright. The blank line
+    carries no content, so drop it rather than fail an otherwise good patch.
+    """
+    return patch.rstrip("\n") + "\n" if patch.strip() else patch
+
+
+# ``--3way`` merges against the blobs named in the patch's index lines, so a
+# patch cut from an older main still lands when the context moved but the
+# change itself does not conflict. This is the common case: the agent works for
+# half an hour while other merges reach main.
+_APPLY_STRATEGIES = (
+    ("git apply --index", ["git", "apply", "--index", "--whitespace=nowarn", "-"]),
+    ("git apply --3way", ["git", "apply", "--index", "--3way", "--whitespace=nowarn", "-"]),
+)
+
+
+def apply_patch(worktree: str, patch: str) -> tuple[bool, str]:
+    """Apply a patch, falling back to a three-way merge. Returns (ok, detail)."""
+    text = normalise_patch(patch)
+    errors: list[str] = []
+    for label, argv in _APPLY_STRATEGIES:
+        proc = subprocess.run(
+            argv, input=text, capture_output=True, text=True, cwd=worktree
+        )
+        if proc.returncode == 0:
+            return True, label
+        errors.append(f"{label}: {(proc.stderr or '').strip()[:160]}")
+    return False, " | ".join(errors)
+
+
 def _apply_patch(worktree: str, patch: str) -> tuple[bool, str]:
-    proc = subprocess.run(
-        ["git", "apply", "--index", "-"],
-        input=patch,
-        capture_output=True,
-        text=True,
-        cwd=worktree,
-    )
-    return proc.returncode == 0, (proc.stderr or "").strip()
+    return apply_patch(worktree, patch)
 
 
 def _changed_contents(worktree: str, changed_paths: list[str]) -> dict[str, str]:

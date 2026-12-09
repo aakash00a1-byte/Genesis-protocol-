@@ -274,3 +274,48 @@ body::after {
 @media (max-width: 760px) {
   .vx-telemetry { display: none; }
 }
+
+/* ---------- sidebar search ---------- */
+.gx-rail__search { position: relative; margin: 0 14px 12px; }
+.gx-nav__search {
+  width: 100%;
+  padding: 9px 26px 9px 10px;
+  background: rgba(8, 12, 20, 0.9);
+  border: 1px solid rgba(70, 224, 255, 0.22);
+  border-radius: 2px;
+  color: #d6fff1;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  outline: none;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.gx-nav__search::placeholder { color: rgba(124, 255, 203, 0.45); }
+.gx-nav__search:focus {
+  border-color: rgba(124, 255, 203, 0.6);
+  box-shadow: 0 0 0 1px rgba(124, 255, 203, 0.22), 0 0 18px -6px rgba(70, 224, 255, 0.8);
+}
+.gx-nav__search::-webkit-search-cancel-button { -webkit-appearance: none; }
+.gx-nav__kbd {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 1px 5px;
+  border: 1px solid rgba(124, 255, 203, 0.25);
+  border-radius: 2px;
+  color: rgba(124, 255, 203, 0.55);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  pointer-events: none;
+}
+.gx-nav__link[hidden], .gx-nav__section[hidden] { display: none !important; }
+.gx-nav__empty {
+  margin: 4px 14px 10px;
+  color: rgba(214, 255, 247, 0.45);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
