@@ -348,9 +348,21 @@ class AutonomousLoop:
                 # step_timeout larger than the time left, a step could run
                 # past its deadline and still be reported as work done.
                 budget_left = deadline - self._now()
+                if budget_left <= 0:
+                    status = RunStatus.TIMED_OUT
+                    state.add_checkpoint(status=TaskStatus.INTERRUPTED)
+                    state.errors.append("wall-clock limit reached")
+                    break
                 response = self._run_once(
-                    state, timeout_seconds=min(step_timeout, max(0.001, budget_left))
+                    state, timeout_seconds=min(step_timeout, budget_left)
                 )
+                # A fast-returning worker can still finish just after the
+                # deadline; do not accept its result as success in that race.
+                if self._now() >= deadline:
+                    status = RunStatus.TIMED_OUT
+                    state.add_checkpoint(status=TaskStatus.INTERRUPTED)
+                    state.errors.append("wall-clock limit reached")
+                    break
             except TimeoutError as exc:
                 state.errors.append(str(exc))
                 self.kernel.audit.record(
