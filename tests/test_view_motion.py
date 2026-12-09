@@ -110,3 +110,39 @@ def test_scripts_only_reference_mount_points_that_exist():
         used = set(re.findall(r"getElementById\('([\w-]+)'\)", source))
         missing = used - ids
         assert not missing, f"{name} scripts reference missing ids: {sorted(missing)}"
+
+
+ALIEN_CSS = STATIC / "css" / "alien.css"
+ALIEN_JS = STATIC / "js" / "alien.js"
+
+
+def test_alien_skin_ships_hud_pieces():
+    css = ALIEN_CSS.read_text()
+    for token in ("#alienSky", ".vx-telemetry", "#alienBoot", "#alienReticle", "alien-scan", "clip-path"):
+        assert token in css, f"{token} missing from alien.css"
+    assert "prefers-reduced-motion" in css
+    reduced = css.split("prefers-reduced-motion: reduce")[-1]
+    for token in ("#alienBoot", "#alienReticle"):
+        assert token in reduced, f"{token} must be off under reduced motion"
+
+
+def test_alien_layer_respects_the_device():
+    js = ALIEN_JS.read_text()
+    assert "(pointer: fine)" in js, "the reticle must never appear on a touch device"
+    assert "document.hidden" in js, "the sky must stop drawing in a hidden tab"
+    assert "prefers-reduced-motion" in js
+    assert "sessionStorage" in js, "the boot sequence must run once per session"
+
+
+def test_holo_scenes_are_framed_by_hud_chrome():
+    js = (STATIC / "js" / "holo.js").read_text()
+    assert "function hud(" in js, "scenes need the instrument overlay"
+    assert js.count("hud(ctx, box.w, box.h") == 1, "the overlay is drawn once per frame"
+
+
+def test_base_loads_the_alien_layer(client):
+    html = client.get("/models").data.decode()
+    assert "css/alien.css" in html
+    assert "js/alien.js" in html
+    assert 'id="alienSky"' in html
+    assert "Orbitron" in html

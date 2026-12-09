@@ -11,6 +11,7 @@
   var PURPLE = '168,85,247';
   var CYAN = '34,211,238';
   var GOLD = '255,225,101';
+  var XEN = '124,255,203';
   var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function rgba(c, a) { return 'rgba(' + c + ',' + a + ')'; }
@@ -23,6 +24,55 @@
       t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
+  }
+
+
+  /* Instrument chrome drawn over every scene: brackets, ticks, a rotating
+   * dashed ring and a scan line. It is what makes the hero read as a HUD
+   * rather than a decorative gradient. */
+  function hud(c, w, h, t) {
+    var pad = 14, arm = 20;
+    c.strokeStyle = rgba(CYAN, 0.30);
+    c.lineWidth = 1;
+    [[pad, pad, 1, 1], [w - pad, pad, -1, 1], [pad, h - pad, 1, -1], [w - pad, h - pad, -1, -1]]
+      .forEach(function (p) {
+        c.beginPath();
+        c.moveTo(p[0] + arm * p[2], p[1]);
+        c.lineTo(p[0], p[1]);
+        c.lineTo(p[0], p[1] + arm * p[3]);
+        c.stroke();
+      });
+
+    var cx = w / 2, cy = h / 2, r = Math.min(w, h) * 0.46;
+    for (var i = 0; i < 60; i++) {
+      var a = (i / 60) * Math.PI * 2;
+      var long = i % 5 === 0;
+      c.beginPath();
+      c.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+      c.lineTo(cx + Math.cos(a) * (r + (long ? 7 : 3)), cy + Math.sin(a) * (r + (long ? 7 : 3)));
+      c.strokeStyle = rgba(long ? XEN : CYAN, long ? 0.45 : 0.18);
+      c.stroke();
+    }
+
+    c.save();
+    c.translate(cx, cy);
+    c.rotate(t * 0.25);
+    c.setLineDash([6, 14]);
+    c.beginPath();
+    c.arc(0, 0, Math.min(w, h) * 0.40, 0, Math.PI * 2);
+    c.strokeStyle = rgba(XEN, 0.35);
+    c.lineWidth = 1;
+    c.stroke();
+    c.setLineDash([]);
+    c.restore();
+
+    var sy = ((t * 34) % (h + 40)) - 20;
+    var g = c.createLinearGradient(0, sy, w, sy);
+    g.addColorStop(0, rgba(CYAN, 0));
+    g.addColorStop(0.5, rgba(XEN, 0.22));
+    g.addColorStop(1, rgba(CYAN, 0));
+    c.strokeStyle = g;
+    c.beginPath(); c.moveTo(0, sy); c.lineTo(w, sy); c.stroke();
   }
 
   var scenes = {
@@ -271,15 +321,20 @@
     var box = size();
     window.addEventListener('resize', function () { box = size(); });
 
-    if (reduced) { draw(ctx, box.w, box.h, 0); return null; }
+    function paint(time) {
+      ctx.clearRect(0, 0, box.w, box.h);
+      draw(ctx, box.w, box.h, time);
+      hud(ctx, box.w, box.h, time);
+    }
+
+    if (reduced) { paint(0); return null; }
 
     var last = 0;
     function frame(now) {
       if (document.hidden) { requestAnimationFrame(frame); return; }
       if (now - last < 33) { requestAnimationFrame(frame); return; }
       last = now;
-      ctx.clearRect(0, 0, box.w, box.h);
-      draw(ctx, box.w, box.h, now / 1000);
+      paint(now / 1000);
       requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
