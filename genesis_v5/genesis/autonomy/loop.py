@@ -387,7 +387,11 @@ class AutonomousLoop:
                 state.errors.append(f"{type(exc).__name__}: {exc}")
                 if retries_used < max_retries:
                     retries_used += 1
-                    self._sleep(self._backoff(retries_used))
+                    if not self._retry_sleep(retries_used, deadline):
+                        status = RunStatus.TIMED_OUT
+                        state.add_checkpoint(status=TaskStatus.INTERRUPTED)
+                        state.errors.append("wall-clock limit reached")
+                        break
                     continue
                 status = RunStatus.FAILED
                 state.add_checkpoint(status=TaskStatus.FAILED)
@@ -420,7 +424,11 @@ class AutonomousLoop:
                         )
                         if retries_used < max_retries:
                             retries_used += 1
-                            self._sleep(self._backoff(retries_used))
+                            if not self._retry_sleep(retries_used, deadline):
+                                status = RunStatus.TIMED_OUT
+                                state.add_checkpoint(status=TaskStatus.INTERRUPTED)
+                                state.errors.append("wall-clock limit reached")
+                                break
                             continue
                         status = RunStatus.FAILED
                         state.add_checkpoint(status=TaskStatus.FAILED)
@@ -446,7 +454,11 @@ class AutonomousLoop:
             state.errors.extend(errors or ["iteration produced no result"])
             if retries_used < max_retries:
                 retries_used += 1
-                self._sleep(self._backoff(retries_used))
+                if not self._retry_sleep(retries_used, deadline):
+                    status = RunStatus.TIMED_OUT
+                    state.add_checkpoint(status=TaskStatus.INTERRUPTED)
+                    state.errors.append("wall-clock limit reached")
+                    break
                 continue
             status = RunStatus.FAILED
             state.add_checkpoint(status=TaskStatus.FAILED)
@@ -461,6 +473,18 @@ class AutonomousLoop:
     def _backoff(self, attempt: int) -> float:
         base = 0.05
         return base * (2 ** max(0, attempt - 1))
+
+    def _retry_sleep(self, attempt: int, deadline: float) -> bool:
+        """Sleep before a retry without crossing the wall-clock ceiling.
+
+        Returns False when no allowance is left, so the caller stops as
+        timed out instead of sleeping past the deadline.
+        """
+        remaining = deadline - self._now()
+        if remaining <= 0:
+            return False
+        self._sleep(min(self._backoff(attempt), remaining))
+        return True
 
     def _result_from_state(
         self,
