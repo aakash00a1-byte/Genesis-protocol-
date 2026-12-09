@@ -1,0 +1,11 @@
+{# Hero for a view: a named holographic scene plus the option's meaning.
+   Expects: holo_scene, holo_eyebrow, holo_title, holo_meaning, holo_label. #}
+<div class="vx-hero" data-scene="{{ holo_scene }}">
+    <canvas aria-hidden="true"></canvas>
+    <div class="vx-hero__text">
+        <div class="vx-eyebrow">{{ holo_eyebrow }}</div>
+        <h1>{{ holo_title }}</h1>
+        <p>{{ holo_desc }}</p>
+        <div class="vx-hero__meaning"><b>{{ holo_label }}</b><span>{{ holo_meaning }}</span></div>
+    </div>
+</div>

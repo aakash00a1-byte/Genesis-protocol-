@@ -2,20 +2,21 @@
 {% block title %}Tools — GLUTEN{% endblock %}
 {% block header_title %}Tools{% endblock %}
 {% block content %}
-<div class="vx-head">
-    <div>
-        <div class="vx-eyebrow">Instruments · authority gate</div>
-        <h1>Tool inventory</h1>
-        <p>Read from the live capability report. A tool listed as unavailable is advertised by the registry but
-           cannot run here, usually because the backing binary is not installed.</p>
-    </div>
+{% set holo_scene = 'grid' %}
+{% set holo_eyebrow = 'Instruments · authority gate' %}
+{% set holo_title = 'Tool inventory' %}
+{% set holo_desc = "Read from the live capability report. A tool listed as unavailable is advertised by the registry but cannot run here, usually because the backing binary is not installed." %}
+{% set holo_label = 'Matlab' %}
+{% set holo_meaning = 'Jo kaam GLUTEN kar sakta hai — har call pehle permission gate se guzarta hai.' %}
+{% include "_holo_hero.html" %}
+
+<div class="vx-toolbar">
     <div class="vx-chips" id="tFilter">
         <button class="vx-chip is-on" data-f="all">All</button>
         <button class="vx-chip" data-f="on">Runnable</button>
         <button class="vx-chip" data-f="off">Missing</button>
     </div>
 </div>
-
 <div class="vx-grid vx-grid--stats" id="tStats" style="margin-bottom:18px"></div>
 <div class="vx-rows" id="tRows"></div>
 <div class="vx-card" style="margin-top:18px">
@@ -25,7 +26,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/views.js') }}"></script>
+<script src="{{ url_for('static', filename='js/views.js', v=asset_version) }}"></script>
 <script>
 (function () {
     var rows = document.getElementById('tRows');
