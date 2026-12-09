@@ -14,9 +14,11 @@ import pytest
 from genesis.autonomy.guard import ForbiddenActionError
 from genesis.autonomy.loop import AutonomousLoop, RunStatus
 from genesis.autonomy.state import TaskStatus
+from genesis.core import ToolStatus
 from genesis.bootstrap import build
 from genesis.config.settings import AutonomyConfig, Env, GenesisConfig
 from genesis.kernel.kernel import KernelRequest
+from genesis.tools.gateway import ToolRequest
 from genesis.security.audit import AuditLogger
 
 
@@ -268,6 +270,139 @@ def test_wall_clock_ceiling_trips_when_a_step_times_out_past_it(tmp_path) -> Non
     state = loop.store.load(result.run_id)
     assert state is not None
     assert state.status is TaskStatus.INTERRUPTED
+
+
+def test_wall_clock_ceiling_bounds_a_single_step(tmp_path) -> None:
+    """A step may not be given more time than the ceiling has left.
+
+    ``step_timeout_seconds`` is an independent bound, so with it larger than the
+    wall clock a step could run past the ceiling and be reported as work done.
+    The per-step timeout must be clamped to the remaining wall-clock allowance.
+    """
+    now = {"t": 0.0}
+    kernel = _ScriptedKernel([_ok("done")])
+    loop = AutonomousLoop(
+        kernel,
+        _enabled(
+            tmp_path,
+            max_wall_clock_seconds=10.0,
+            step_timeout_seconds=60.0,
+        ),
+        now=lambda: now["t"],
+        sleep=lambda _seconds: None,
+    )
+
+    seen: list[float] = []
+    original = loop._run_once
+
+    def _spy(state, *, timeout_seconds):
+        seen.append(timeout_seconds)
+        return original(state, timeout_seconds=timeout_seconds)
+
+    loop._run_once = _spy
+    result = loop.run("a task whose step timeout is longer than its ceiling")
+
+    assert result.status is RunStatus.SUCCEEDED
+    assert seen == [10.0], "the step timeout must be clamped to the ceiling"
+
+
+def test_wall_clock_ceiling_trips_before_the_first_step(tmp_path) -> None:
+    """No wall-clock allowance means no iteration runs at all."""
+    kernel = _ScriptedKernel([_ok("never runs")])
+    loop = AutonomousLoop(
+        kernel,
+        _enabled(tmp_path, max_wall_clock_seconds=0.0, step_timeout_seconds=60.0),
+        now=lambda: 0.0,
+        sleep=lambda _seconds: None,
+    )
+
+    result = loop.run("a task with no time allowance")
+
+    assert result.status is RunStatus.TIMED_OUT
+    assert result.ok is False
+    assert kernel.calls == 0, "the ceiling must stop the run before any step"
+    assert any("wall-clock" in e for e in result.errors)
+
+
+def test_wall_clock_ceiling_rechecked_before_starting_step(tmp_path) -> None:
+    """The deadline is checked again after bookkeeping, immediately before work."""
+    ticks = iter([0.0, 0.0, 11.0])
+    kernel = _ScriptedKernel([_ok("must not run")])
+    loop = AutonomousLoop(
+        kernel,
+        _enabled(tmp_path, max_wall_clock_seconds=10.0, step_timeout_seconds=60.0),
+        recon=[],
+        now=lambda: next(ticks),
+        sleep=lambda _seconds: None,
+    )
+
+    result = loop.run("a task whose deadline expires before its first step")
+
+    assert result.status is RunStatus.TIMED_OUT
+    assert result.ok is False
+    assert kernel.calls == 0
+
+
+def test_wall_clock_ceiling_rejects_a_fast_result_returned_after_deadline(tmp_path) -> None:
+    """A quick worker result is still timed out if its work crossed the ceiling."""
+    now = {"t": 0.0}
+
+    def overrun():
+        now["t"] = 11.0
+        return _ok("late result")
+
+    kernel = _ScriptedKernel([overrun])
+    loop = AutonomousLoop(
+        kernel,
+        _enabled(tmp_path, max_wall_clock_seconds=10.0, step_timeout_seconds=60.0),
+        recon=[],
+        now=lambda: now["t"],
+        sleep=lambda _seconds: None,
+    )
+
+    result = loop.run("a task whose worker returns just after the deadline")
+
+    assert result.status is RunStatus.TIMED_OUT
+    assert result.ok is False
+    assert result.result is None
+    assert kernel.calls == 1
+    assert any("wall-clock" in error for error in result.errors)
+
+
+def test_wall_clock_ceiling_bounds_reconnaissance(tmp_path) -> None:
+    """A slow recon tool consumes the same deadline and stops later recon/tasks."""
+    now = {"t": 0.0}
+    first = ToolRequest(tool="file.list", args={})
+    second = ToolRequest(tool="git.status", args={})
+    kernel = _ScriptedKernel([_ok("must not run")])
+    calls = []
+
+    def execute_tool(request):
+        calls.append(request.tool)
+        now["t"] += 11.0
+        return SimpleNamespace(status=ToolStatus.SUCCESS)
+
+    kernel.execute_tool = execute_tool
+    loop = AutonomousLoop(
+        kernel,
+        _enabled(tmp_path, max_wall_clock_seconds=10.0, step_timeout_seconds=60.0),
+        recon=[first, second],
+        now=lambda: now["t"],
+        sleep=lambda _seconds: None,
+    )
+
+    result = loop.run("a task whose reconnaissance outlives its ceiling")
+
+    assert result.status is RunStatus.TIMED_OUT
+    assert result.ok is False
+    assert calls == ["file.list"], "no later recon tool may start after the deadline"
+    assert kernel.calls == 0, "the main task must not start after recon uses the budget"
+    assert result.recon["_wall_clock"]["status"] == "timed_out"
+    recon_events = [
+        event for event in kernel.audit.events()
+        if event["event_type"] == "autonomy.recon"
+    ]
+    assert recon_events[0]["status"] == "failure"
 
 
 # ----------------------------------------------------------------------

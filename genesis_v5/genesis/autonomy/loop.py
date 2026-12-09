@@ -174,17 +174,25 @@ class AutonomousLoop:
         return box.get("response")
 
     # ------------------------------------------------------------------
-    def _recon_once(self, state: TaskState) -> dict[str, Any]:
-        """Run the loop's read-only recon through the full authority gate.
+    def _recon_once(
+        self, state: TaskState, *, deadline: float | None = None
+    ) -> dict[str, Any]:
+        """Run read-only recon through the full authority gate and wall-clock bound.
 
-        Every request is executed via ``Kernel.execute_tool`` — policy,
-        permission, sandbox, and audit all still apply. A request is only
-        auto-approved when the gateway's standing grant covers it (matching
-        actor + listed permission + LOW ceiling); otherwise it is denied and
-        recorded. Nothing here is executed directly, and nothing here writes.
+        Every request still uses Kernel.execute_tool, so policy, permission,
+        sandbox, and audit apply. Check the shared deadline both before and
+        after each tool: a slow recon call must not start another tool or let
+        the main task loop run after the wall-clock budget has expired.
         """
         outcomes: dict[str, Any] = {}
         for base in self.recon:
+            if deadline is not None and self._now() >= deadline:
+                outcomes["_wall_clock"] = {
+                    "status": "timed_out",
+                    "granted": False,
+                    "error": "wall-clock limit reached during reconnaissance",
+                }
+                break
             request = ToolRequest(
                 tool=base.tool,
                 args=dict(base.args),
@@ -208,6 +216,13 @@ class AutonomousLoop:
                     "granted": False,
                     "error": f"{type(exc).__name__}: {exc}",
                 }
+            if deadline is not None and self._now() >= deadline:
+                outcomes["_wall_clock"] = {
+                    "status": "timed_out",
+                    "granted": False,
+                    "error": "wall-clock limit reached during reconnaissance",
+                }
+                break
         return outcomes
 
     # ------------------------------------------------------------------
@@ -304,14 +319,14 @@ class AutonomousLoop:
         # Read-only reconnaissance, driven by the loop through the full gate.
         # Bounded (a fixed, small set) and side-effect free. A denied recon
         # never fails the run; it is recorded and the run proceeds.
-        recon = self._recon_once(state)
+        recon = self._recon_once(state, deadline=deadline)
         state.recon = recon
         if recon:
             self.kernel.audit.record(
                 event_type="autonomy.recon",
                 actor=state.actor,
                 action="autonomy.recon",
-                status="success",
+                status="failure" if "_wall_clock" in recon else "success",
                 details={"run_id": state.run_id, "outcomes": recon},
             )
 
@@ -329,7 +344,25 @@ class AutonomousLoop:
             state.add_checkpoint(status=TaskStatus.RUNNING)
 
             try:
-                response = self._run_once(state, timeout_seconds=step_timeout)
+                # The wall-clock ceiling bounds a single step too: with a
+                # step_timeout larger than the time left, a step could run
+                # past its deadline and still be reported as work done.
+                budget_left = deadline - self._now()
+                if budget_left <= 0:
+                    status = RunStatus.TIMED_OUT
+                    state.add_checkpoint(status=TaskStatus.INTERRUPTED)
+                    state.errors.append("wall-clock limit reached")
+                    break
+                response = self._run_once(
+                    state, timeout_seconds=min(step_timeout, budget_left)
+                )
+                # A fast-returning worker can still finish just after the
+                # deadline; do not accept its result as success in that race.
+                if self._now() >= deadline:
+                    status = RunStatus.TIMED_OUT
+                    state.add_checkpoint(status=TaskStatus.INTERRUPTED)
+                    state.errors.append("wall-clock limit reached")
+                    break
             except TimeoutError as exc:
                 state.errors.append(str(exc))
                 self.kernel.audit.record(
