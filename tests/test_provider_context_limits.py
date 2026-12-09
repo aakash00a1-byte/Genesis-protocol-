@@ -203,6 +203,34 @@ async def test_all_providers_failed_return_names_every_provider():
     assert not result.error.rstrip().endswith(":"), "the message must never end on a bare colon"
 
 
+async def test_all_providers_failed_with_no_recorded_error_names_a_cause():
+    # A provider can report configured for the availability snapshot and then
+    # turn unconfigured before the loop runs (a credential reload). The loop
+    # then appends no error, so the aggregate must still explain itself instead
+    # of ending on a bare "All providers failed: ".
+    class FlakyProvider(FakeProvider):
+        def __init__(self):
+            super().__init__("flaky", 200000)
+            self.checks = 0
+
+        def is_configured(self):
+            self.checks += 1
+            return self.checks <= 2  # available + usable filter, then gone
+
+    chain = make_chain(FlakyProvider())
+
+    result = await chain.call(
+        messages=[{"role": "user", "content": "hi"}], bypass_scoring=True
+    )
+
+    assert result.success is False
+    assert result.failure_kind == FAILURE_UNAVAILABLE
+    assert result.attempts == 0
+    assert result.error.startswith("All providers failed")
+    assert "usable" in result.error, result.error
+    assert not result.error.rstrip().endswith(":")
+
+
 async def test_all_providers_failed_return_is_credential_free():
     # A real httpx error quotes the request URL, which carries the API key, and
     # the aggregated message is shown to the user.
