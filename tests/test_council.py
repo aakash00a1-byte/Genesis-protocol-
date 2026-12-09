@@ -44,6 +44,29 @@ class FakeProvider:
                           model=f"{self.name}-model", tokens_used=10, latency_ms=5)
 
 
+class BrokenPreflightProvider(FakeProvider):
+    """A provider whose pre-flight checks raise instead of answering."""
+
+    def is_configured(self) -> bool:
+        raise RuntimeError(f"{self.name} config unreadable")
+
+
+class ChairFailsOnMerge(FakeProvider):
+    """Answers once, then fails the second (synthesis) call."""
+
+    async def generate(self, request) -> AIResponse:
+        if self.calls:
+            raise RuntimeError(f"{self.name} merge failed")
+        return await super().generate(request)
+
+
+class CircuitOpenProvider(FakeProvider):
+    """A provider the circuit breaker has taken out of service."""
+
+    def should_use(self) -> bool:
+        return False
+
+
 class FakeScoring:
     """Minimal scoring stand-in that ranks providers in a fixed order."""
 
@@ -210,3 +233,59 @@ def test_candidates_are_one_per_provider():
 def test_member_ok_flag():
     assert CouncilMember(provider="a", model="m", content="hi").ok
     assert not CouncilMember(provider="a", model="m", content="", error="boom").ok
+
+
+def test_vote_survives_a_member_whose_preflight_raises():
+    """An unreadable config is a failed member, not a failed council."""
+    providers = {
+        "a": BrokenPreflightProvider("a", "unused"),
+        "b": FakeProvider("b", "the capital of France is Paris"),
+        "c": FakeProvider("c", "the capital of France is Paris"),
+    }
+    result = run(_council(providers).deliberate(
+        [{"role": "user", "content": "capital of France?"}], strategy=CouncilStrategy.VOTE, size=3))
+    assert result.success
+    assert "Paris" in result.answer
+    assert not [m for m in result.members if m.provider == "a"][0].ok
+    assert result.consensus == 1.0
+
+
+def test_vote_ignores_a_circuit_open_member():
+    providers = {
+        "a": CircuitOpenProvider("a", "should never be used"),
+        "b": FakeProvider("b", "the capital of France is Paris"),
+        "c": FakeProvider("c", "the capital of France is Paris"),
+    }
+    result = run(_council(providers).deliberate(
+        [{"role": "user", "content": "capital of France?"}], strategy=CouncilStrategy.VOTE, size=3))
+    assert result.success
+    assert "Paris" in result.answer
+    failed = [m for m in result.members if m.provider == "a"][0]
+    assert not failed.ok
+    assert failed.error == "circuit open"
+
+
+def test_synthesis_survives_a_circuit_open_member():
+    providers = {
+        "a": CircuitOpenProvider("a", "should never be used"),
+        "b": FakeProvider("b", "answer from b"),
+        "c": FakeProvider("c", "answer from c"),
+    }
+    result = run(_council(providers).deliberate(
+        [{"role": "user", "content": "hi"}], strategy=CouncilStrategy.SYNTHESIS, size=3))
+    assert result.success
+    assert result.answer in {"answer from b", "answer from c"}
+    assert result.winner.provider != "a"
+
+
+def test_synthesis_falls_back_to_the_chair_when_the_merge_call_fails():
+    """The chair answering once then failing the merge still yields an answer."""
+    providers = {
+        "a": ChairFailsOnMerge("a", "the chair answer"),
+        "b": FakeProvider("b", "answer from b"),
+    }
+    result = run(_council(providers).deliberate(
+        [{"role": "user", "content": "hi"}], strategy=CouncilStrategy.SYNTHESIS, size=2))
+    assert result.success
+    assert result.answer == "the chair answer"
+    assert result.winner.provider == "a"
