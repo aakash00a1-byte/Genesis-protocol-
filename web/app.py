@@ -4512,7 +4512,9 @@ def api_admin_research():
 
         ledger_path = os.environ.get("GLUTEN_RESEARCH_LEDGER")
         ledger = ResearchLedger(ledger_path) if ledger_path else ResearchLedger()
-        entries = ledger.entries()
+        # Read through export(), never entries(): cycle ids and kinds are free
+        # text, so the raw form could re-serve a secret pasted into one.
+        entries = ledger.export()
         chain = ledger.verify()
     except Exception as exc:  # noqa: BLE001 - report, do not fake
         logger.warning("research ledger unreadable: %s", exc)
