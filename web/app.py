@@ -2288,6 +2288,33 @@ def api_health():
     })
 
 
+@app.route('/manifest.webmanifest', methods=['GET'])
+def pwa_manifest():
+    """Web app manifest, so the app installs to a phone home screen without a store.
+
+    Public on purpose: a browser fetches it before login, and it carries no
+    per-user data.
+    """
+    from flask import send_from_directory
+    resp = send_from_directory(app.static_folder, 'manifest.webmanifest')
+    resp.headers['Content-Type'] = 'application/manifest+json'
+    return resp
+
+
+@app.route('/sw.js', methods=['GET'])
+def pwa_service_worker():
+    """Service worker, served from the root so its scope covers the whole app.
+
+    `Cache-Control: no-cache` keeps a browser from pinning an old worker.
+    """
+    from flask import send_from_directory
+    resp = send_from_directory(app.static_folder, 'sw.js')
+    resp.headers['Content-Type'] = 'application/javascript'
+    resp.headers['Cache-Control'] = 'no-cache'
+    resp.headers['Service-Worker-Allowed'] = '/'
+    return resp
+
+
 @app.route('/api/debug/telegram', methods=['GET'])
 def api_debug_telegram():
     """Debug endpoint: check if Telegram bot is running and what env vars are set.

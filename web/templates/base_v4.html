@@ -10,6 +10,12 @@
     <meta property="og:title" content="{% block og_title %}GLUTEN{% endblock %}">
     <meta property="og:description" content="{% block og_description %}A governed AI agent. Every claim on this site is read from live runtime state.{% endblock %}">
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/genesis-mark.svg') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/icon-192.png') }}">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#170A2B">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;600;700&family=Commissioner:wght@400;500;600&family=Source+Code+Pro:wght@400;500&display=swap" rel="stylesheet">
@@ -209,6 +215,20 @@
             refresh();
             setInterval(refresh, 60000);
         })();
+    </script>
+
+    <script>
+        // Install-to-home-screen support. Registration only makes sense over
+        // HTTPS (or localhost), and a failed registration must never break the
+        // page, so it is fire-and-forget.
+        if ('serviceWorker' in navigator) {
+            var local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+            if (location.protocol === 'https:' || local) {
+                window.addEventListener('load', function () {
+                    navigator.serviceWorker.register('/sw.js').catch(function () {});
+                });
+            }
+        }
     </script>
 
     {% block scripts %}{% endblock %}
