@@ -324,6 +324,51 @@ def test_wall_clock_ceiling_trips_before_the_first_step(tmp_path) -> None:
     assert any("wall-clock" in e for e in result.errors)
 
 
+def test_wall_clock_ceiling_rechecked_before_starting_step(tmp_path) -> None:
+    """The deadline is checked again after bookkeeping, immediately before work."""
+    ticks = iter([0.0, 0.0, 11.0])
+    kernel = _ScriptedKernel([_ok("must not run")])
+    loop = AutonomousLoop(
+        kernel,
+        _enabled(tmp_path, max_wall_clock_seconds=10.0, step_timeout_seconds=60.0),
+        recon=[],
+        now=lambda: next(ticks),
+        sleep=lambda _seconds: None,
+    )
+
+    result = loop.run("a task whose deadline expires before its first step")
+
+    assert result.status is RunStatus.TIMED_OUT
+    assert result.ok is False
+    assert kernel.calls == 0
+
+
+def test_wall_clock_ceiling_rejects_a_fast_result_returned_after_deadline(tmp_path) -> None:
+    """A quick worker result is still timed out if its work crossed the ceiling."""
+    now = {"t": 0.0}
+
+    def overrun():
+        now["t"] = 11.0
+        return _ok("late result")
+
+    kernel = _ScriptedKernel([overrun])
+    loop = AutonomousLoop(
+        kernel,
+        _enabled(tmp_path, max_wall_clock_seconds=10.0, step_timeout_seconds=60.0),
+        recon=[],
+        now=lambda: now["t"],
+        sleep=lambda _seconds: None,
+    )
+
+    result = loop.run("a task whose worker returns just after the deadline")
+
+    assert result.status is RunStatus.TIMED_OUT
+    assert result.ok is False
+    assert result.result is None
+    assert kernel.calls == 1
+    assert any("wall-clock" in error for error in result.errors)
+
+
 def test_wall_clock_ceiling_bounds_reconnaissance(tmp_path) -> None:
     """A slow recon tool consumes the same deadline and stops later recon/tasks."""
     now = {"t": 0.0}
