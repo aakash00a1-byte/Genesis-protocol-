@@ -399,6 +399,19 @@ class TestBoundedAutonomyGate:
         assert denied.allowed is False and "kill switch" in denied.reason
         assert ledger.for_scope("a").requests == 0  # refused before any consumption
 
+    def test_unknown_kill_switch_state_fails_closed(self):
+        # A broken adapter may return None instead of raising. Unknown is not
+        # proof that the emergency stop is clear.
+        class UnknownSwitch:
+            def is_engaged(self):
+                return None
+
+        ledger = BudgetLedger(default_limits=BudgetLimits())
+        auto = _autonomy(kill_switch=UnknownSwitch(), budgets=ledger)
+        denied = auto.authorize("a", "x")
+        assert denied.allowed is False and "kill switch" in denied.reason
+        assert ledger.for_scope("a").requests == 0
+
     def test_gates_run_in_documented_order_and_stop_at_first_refusal(self):
         log = []
 
