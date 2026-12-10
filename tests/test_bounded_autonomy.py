@@ -426,6 +426,54 @@ class TestBoundedAutonomyGate:
         assert denied.allowed is False and "kill switch" in denied.reason
         assert ledger.for_scope("a").requests == 0
 
+    def test_unreadable_rate_limiter_fails_closed(self):
+        # A limiter that cannot answer must refuse the action, not raise past
+        # the gate and not fall through to the budget.
+        class BrokenLimiter:
+            def check(self, scope):
+                raise OSError("rate state unreadable")
+
+        ledger = BudgetLedger(default_limits=BudgetLimits())
+        auto = _autonomy(limiter=BrokenLimiter(), budgets=ledger)
+        denied = auto.authorize("a", "x")
+        assert denied.allowed is False and "rate limiter unavailable" in denied.reason
+        assert ledger.for_scope("a").requests == 0
+
+    def test_unreadable_runaway_guard_fails_closed(self):
+        class BrokenGuard:
+            def record(self, action, signature, progress):
+                raise OSError("guard state unreadable")
+
+        ledger = BudgetLedger(default_limits=BudgetLimits())
+        auto = _autonomy(limiter=RateLimiter(rate=1000), budgets=ledger)
+        auto._guards["a"] = BrokenGuard()
+        denied = auto.authorize("a", "x")
+        assert denied.allowed is False and "runaway guard unavailable" in denied.reason
+        assert ledger.for_scope("a").requests == 0
+
+    def test_unreadable_budget_fails_closed(self):
+        class BrokenLedger:
+            def for_scope(self, scope):
+                raise OSError("ledger unreadable")
+
+        auto = _autonomy(limiter=RateLimiter(rate=1000), budgets=BrokenLedger())
+        denied = auto.authorize("a", "x")
+        assert denied.allowed is False and "budget unavailable" in denied.reason
+
+    def test_unreadable_budget_does_not_consume_rate(self):
+        # The rate hit is only recorded after every gate passes, so a budget
+        # refusal must leave the limiter untouched.
+        limiter = RateLimiter(rate=1)
+
+        class BrokenLedger:
+            def for_scope(self, scope):
+                raise OSError("ledger unreadable")
+
+        auto = _autonomy(limiter=limiter, budgets=BrokenLedger())
+        assert auto.authorize("a", "x").allowed is False
+        auto.budgets = BudgetLedger(default_limits=BudgetLimits())
+        assert auto.authorize("a", "x").allowed is True
+
     def test_gates_run_in_documented_order_and_stop_at_first_refusal(self):
         log = []
 
