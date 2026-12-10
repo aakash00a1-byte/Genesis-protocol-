@@ -24,6 +24,16 @@
 {% endblock %}
 
 {% block content %}
+{% set holo_scene = 'wave' %}
+{% set holo_eyebrow = 'Science · evolution' %}
+{% set holo_title = 'Infinity' %}
+{% set holo_desc = "The evolution engine's own state. Proposals stay proposals until the owner approves them." %}
+{% set holo_label = 'Source' %}
+{% set holo_meaning = 'Evolution engine status.' %}
+{% set holo_source = '/api/infinity/status' %}
+{% set holo_noun = 'fields' %}
+{% include "_holo_hero.html" %}
+
 <div class="stack">
     <div class="card">
         <div class="card-title">Infinity layer</div>

@@ -298,6 +298,29 @@
     },
   };
 
+  /* Data layer: one pulse per record the endpoint actually returned, capped so
+   * a large store cannot turn the hero into a strobe. A scene with no data
+   * keeps its schematic, veiled, and the chip says why. */
+  function activity(c, w, h, t, d) {
+    if (!d) return;
+    var cx = w / 2, cy = h / 2;
+    if (d.state !== 'live') {
+      c.fillStyle = 'rgba(5,6,10,0.62)';
+      c.fillRect(0, 0, w, h);
+      return;
+    }
+    var n = Math.min(d.count || 0, 40);
+    for (var i = 0; i < n; i++) {
+      var a = (i / Math.max(n, 1)) * Math.PI * 2 + t * 0.18;
+      var r = h * (0.30 + 0.16 * ((i % 5) / 5));
+      var x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r * 0.55;
+      var pulse = 0.35 + 0.65 * Math.abs(Math.sin(t * 1.4 + i));
+      c.beginPath(); c.arc(x, y, 1.6 + pulse * 1.4, 0, Math.PI * 2);
+      c.fillStyle = rgba(XEN, 0.25 + pulse * 0.45);
+      c.fill();
+    }
+  }
+
   function mount(el) {
     var canvas = el.querySelector('canvas');
     if (!canvas) return null;
@@ -324,6 +347,7 @@
     function paint(time) {
       ctx.clearRect(0, 0, box.w, box.h);
       draw(ctx, box.w, box.h, time);
+      activity(ctx, box.w, box.h, time, el.__holo);
       hud(ctx, box.w, box.h, time);
     }
 

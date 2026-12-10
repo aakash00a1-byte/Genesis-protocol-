@@ -32,6 +32,15 @@
 {% endblock %}
 
 {% block content %}
+{% set holo_scene = 'cube' %}
+{% set holo_eyebrow = 'System · configuration' %}
+{% set holo_title = 'Settings' %}
+{% set holo_desc = "What this deployment can actually do, read from the capability report rather than assumed." %}
+{% set holo_label = 'Source' %}
+{% set holo_meaning = 'Capability report.' %}
+{% set holo_source = '/api/capabilities' %}
+{% include "_holo_hero.html" %}
+
 <div class="stack">
     <div class="settings-grid">
         <div class="card">

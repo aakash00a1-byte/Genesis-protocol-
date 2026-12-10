@@ -203,3 +203,24 @@ html.is-entering .gx-main { animation: vx-page-in 380ms cubic-bezier(0.16,1,0.3,
   .vx-hero__text h1 { font-size: 22px; }
   .vx-hero__meaning { font-size: 12px; }
 }
+
+/* Hero footer: the state chip is the only thing allowed to claim liveness. */
+.vx-hero__foot {
+  position: relative; z-index: 1;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 12px 26px 0; padding-bottom: 16px;
+}
+.vx-hero__src { font-family: var(--mono); font-size: 11px; color: #6f7b8d; }
+.vx-state {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em;
+  text-transform: uppercase; padding: 5px 9px;
+  border: 1px solid currentColor; border-radius: 2px;
+  color: #6f7b8d;
+}
+.vx-state::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.vx-state.is-live { color: #35e0c8; }
+.vx-state.is-verified { color: #4ade80; }
+.vx-state.is-owner-only { color: #ffc53d; }
+.vx-state.is-unavailable { color: #6f7b8d; }
+.vx-state.is-error { color: #ff4d4d; }

@@ -1,11 +1,21 @@
 {# Hero for a view: a named holographic scene plus the option's meaning.
-   Expects: holo_scene, holo_eyebrow, holo_title, holo_meaning, holo_label. #}
-<div class="vx-hero" data-scene="{{ holo_scene }}">
+   Expects: holo_scene, holo_eyebrow, holo_title, holo_meaning, holo_label.
+   Optional: holo_source - an endpoint the scene is bound to. With it the scene
+   pulses once per record the endpoint returns and the chip reports the state.
+   Without it the chip says "schematic", so decoration is never read as data. #}
+<div class="vx-hero" data-scene="{{ holo_scene }}"
+     {% if holo_source %}data-holo-source="{{ holo_source }}"{% endif %}
+     {% if holo_count %}data-holo-count="{{ holo_count }}"{% endif %}
+     {% if holo_noun %}data-holo-noun="{{ holo_noun }}"{% endif %}>
     <canvas aria-hidden="true"></canvas>
     <div class="vx-hero__text">
         <div class="vx-eyebrow">{{ holo_eyebrow }}</div>
         <h1>{{ holo_title }}</h1>
         <p>{{ holo_desc }}</p>
         <div class="vx-hero__meaning"><b>{{ holo_label }}</b><span>{{ holo_meaning }}</span></div>
+        <div class="vx-hero__foot">
+            <span class="vx-state" data-holo-state>schematic</span>
+            <span class="vx-hero__src">{{ holo_source or 'no data source' }}</span>
+        </div>
     </div>
 </div>
