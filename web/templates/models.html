@@ -2,20 +2,21 @@
 {% block title %}Models — GLUTEN{% endblock %}
 {% block header_title %}Models{% endblock %}
 {% block content %}
-<div class="vx-head">
-    <div>
-        <div class="vx-eyebrow">Instruments · routing</div>
-        <h1>Model roster</h1>
-        <p>Every provider the chain can reach, read live from runtime configuration. A grey dot means no
-           credential is configured, so the chain never calls it.</p>
-    </div>
+{% set holo_scene = 'orbit' %}
+{% set holo_eyebrow = 'Instruments · routing' %}
+{% set holo_title = 'Model roster' %}
+{% set holo_desc = "Every provider the chain can reach, read live from runtime configuration. A grey dot means no credential is configured, so the chain never calls it." %}
+{% set holo_label = 'Matlab' %}
+{% set holo_meaning = 'Jin dimaagon se GLUTEN sochta hai — jo zinda hai, wahi chunta hai.' %}
+{% include "_holo_hero.html" %}
+
+<div class="vx-toolbar">
     <div class="vx-chips" id="mFilter">
         <button class="vx-chip is-on" data-f="all">All</button>
         <button class="vx-chip" data-f="on">Available</button>
         <button class="vx-chip" data-f="off">No key</button>
     </div>
 </div>
-
 <div class="vx-card" style="margin-bottom:16px;display:flex;gap:28px;align-items:baseline;flex-wrap:wrap">
     <div class="vx-stat"><div class="vx-stat__num" id="mOn">0</div><div class="vx-stat__label">available</div></div>
     <div class="vx-stat"><div class="vx-stat__num" id="mTotal">0</div><div class="vx-stat__label">configured</div></div>
@@ -26,7 +27,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/views.js') }}"></script>
+<script src="{{ url_for('static', filename='js/views.js', v=asset_version) }}"></script>
 <script>
 (function () {
     var grid = document.getElementById('mGrid');

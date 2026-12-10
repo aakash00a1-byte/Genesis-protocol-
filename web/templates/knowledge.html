@@ -2,24 +2,25 @@
 {% block title %}Knowledge — GLUTEN{% endblock %}
 {% block header_title %}Knowledge{% endblock %}
 {% block content %}
-<div class="vx-head">
-    <div>
-        <div class="vx-eyebrow">Science · graph</div>
-        <h1>Knowledge graph</h1>
-        <p>Nodes and edges GLUTEN has stored. Search runs over the same graph, so a result here is a node you
-           can also reach from chat.</p>
-    </div>
+{% set holo_scene = 'graph' %}
+{% set holo_eyebrow = 'Science · graph' %}
+{% set holo_title = 'Knowledge graph' %}
+{% set holo_desc = "Nodes and edges GLUTEN has stored. Search runs over the same graph, so a result here is a node you can also reach from chat." %}
+{% set holo_label = 'Matlab' %}
+{% set holo_meaning = 'Jo GLUTEN ne seekha, nodes aur edges ke roop me.' %}
+{% include "_holo_hero.html" %}
+
+<div class="vx-toolbar">
     <div class="vx-search" style="max-width:340px">
         <input class="input" id="kQ" placeholder="Search the graph…" autocomplete="off">
     </div>
 </div>
-
 <div class="vx-grid vx-grid--stats" id="kStats" style="margin-bottom:18px"></div>
 <div class="vx-rows" id="kResults"></div>
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/views.js') }}"></script>
+<script src="{{ url_for('static', filename='js/views.js', v=asset_version) }}"></script>
 <script>
 (function () {
     var results = document.getElementById('kResults');

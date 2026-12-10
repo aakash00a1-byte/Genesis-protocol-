@@ -2,13 +2,15 @@
 {% block title %}Skills — GLUTEN{% endblock %}
 {% block header_title %}Skills{% endblock %}
 {% block content %}
-<div class="vx-head">
-    <div>
-        <div class="vx-eyebrow">Instruments · capability bundles</div>
-        <h1>Skill registry</h1>
-        <p>A skill is a capability bundle that declares the tools it needs. Open one to see which of those tools
-           can actually run here; a tool without a backing binary is shown as missing, never assumed.</p>
-    </div>
+{% set holo_scene = 'constellation' %}
+{% set holo_eyebrow = 'Instruments · capability bundles' %}
+{% set holo_title = 'Skill registry' %}
+{% set holo_desc = "A skill is a capability bundle that declares the tools it needs. Open one to see which of those tools can actually run here; a tool without a backing binary is shown as missing, never assumed." %}
+{% set holo_label = 'Matlab' %}
+{% set holo_meaning = 'Tool ke bundle jo milkar ek poora kaam karte hain.' %}
+{% include "_holo_hero.html" %}
+
+<div class="vx-toolbar">
     <div class="vx-search" style="max-width:320px">
         <input class="input" id="sQ" placeholder="Filter skills…" autocomplete="off">
     </div>
@@ -18,7 +20,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/views.js') }}"></script>
+<script src="{{ url_for('static', filename='js/views.js', v=asset_version) }}"></script>
 <script>
 (function () {
     var list = document.getElementById('sList');

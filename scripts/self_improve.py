@@ -799,6 +799,24 @@ def process_approvals() -> None:
     _clear_commands()
 
 
+def _apply_patch_file(patch_file: str) -> subprocess.CompletedProcess:
+    """Apply a patch, falling back to a three-way merge.
+
+    The agent works for half an hour; other merges reach main in that time. A
+    plain apply then fails on context that moved even though the change itself
+    is fine, so retry with ``--3way``, which merges against the patch's own
+    pre-image blobs.
+    """
+    first = _git("apply", "--index", "--whitespace=nowarn", patch_file)
+    if first.returncode == 0:
+        return first
+    second = _git("apply", "--index", "--3way", "--whitespace=nowarn", patch_file)
+    if second.returncode == 0:
+        return second
+    second.stderr = (first.stderr or "").strip() + "\n" + (second.stderr or "").strip()
+    return second
+
+
 def _git(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["git", *args], capture_output=True, text=True, cwd=os.getcwd()
@@ -902,9 +920,14 @@ def land_pr(patch: str, topic: str, app_id: str, verification=None) -> str | Non
     patch_file = "/tmp/agent.patch"
     with open(patch_file, "w") as fh:
         fh.write(patch)
-    applied = _git("apply", "--index", patch_file)
+    applied = _apply_patch_file(patch_file)
     if applied.returncode != 0:
-        _log(f"patch did not apply cleanly: {applied.stderr.strip()[:200]}")
+        _log(f"patch did not apply cleanly: {applied.stderr.strip()[:300]}")
+        _notify(
+            "🛑 patch did not apply to current main.\n"
+            f"{(applied.stderr or '').strip()[:300]}\n"
+            "The work order was cut from an older main; re-send /do to retry on the current tree."
+        )
         return None
     _git("commit", "-m", f"chore(agent): {topic}\n\nProposed by the Genesis self-improvement agent (OpenHands conversation {app_id}); landed by the harness for human review.\n\nCo-authored-by: openhands <openhands@all-hands.dev>")
     # Bind the verification evidence to the commit that actually lands, so the

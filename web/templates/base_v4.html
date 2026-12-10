@@ -18,14 +18,16 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;600;700&family=Commissioner:wght@400;500;600&family=Source+Code+Pro:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/views.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/stitch.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/cinematic.css') }}">
+    <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;600;700&family=Chakra+Petch:wght@400;600&family=Commissioner:wght@400;500;600&family=Orbitron:wght@500;700&family=Source+Code+Pro:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v=asset_version) }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/views.css', v=asset_version) }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/stitch.css', v=asset_version) }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/cinematic.css', v=asset_version) }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/alien.css', v=asset_version) }}">
     {% block extra_head %}{% endblock %}
 </head>
 <body class="gx-body">
+    <canvas id="alienSky" aria-hidden="true"></canvas>
     <canvas class="gx-void" aria-hidden="true"></canvas>
     <div class="gx-void-fallback" aria-hidden="true"></div>
     <div class="gx-scrim" id="gxScrim"></div>
@@ -65,7 +67,14 @@
                 </span>
             </a>
 
+            <div class="gx-rail__search">
+                <input id="navSearch" class="gx-nav__search" type="search" placeholder="Search navigation"
+                       aria-label="Search navigation" autocomplete="off" spellcheck="false">
+                <kbd class="gx-nav__kbd" aria-hidden="true">/</kbd>
+            </div>
+
             <nav class="gx-nav">
+                <p class="gx-nav__empty" id="navEmpty" hidden>Kuch nahi mila</p>
                 <div class="gx-nav__section">
                     <div class="gx-nav__label">Science</div>
                     <a href="/" class="gx-nav__link {% if request.path == '/' %}is-active{% endif %}">
@@ -230,6 +239,52 @@
                 });
             }
         }
+    </script>
+
+    <script src="{{ url_for('static', filename='js/holo.js', v=asset_version) }}"></script>
+    <script src="{{ url_for('static', filename='js/alien.js', v=asset_version) }}"></script>
+    <script src="{{ url_for('static', filename='js/nav-search.js', v=asset_version) }}"></script>
+    <script>
+        // Page transition, click ripple and the sidebar indicator. All three are
+        // decoration, so they switch off entirely under prefers-reduced-motion.
+        (function () {
+            var html = document.documentElement;
+            var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+            if (!reduced) {
+                html.classList.add('is-entering');
+                setTimeout(function () { html.classList.remove('is-entering'); }, 420);
+            }
+
+            document.addEventListener('pointerdown', function (e) {
+                if (reduced) return;
+                var target = e.target.closest && e.target.closest('button, .btn, .gx-nav__link, .vx-chip');
+                if (!target) return;
+                var box = target.getBoundingClientRect();
+                var size = Math.max(box.width, box.height);
+                var dot = document.createElement('span');
+                dot.className = 'vx-ripple';
+                dot.style.width = dot.style.height = size + 'px';
+                dot.style.left = (e.clientX - box.left - size / 2) + 'px';
+                dot.style.top = (e.clientY - box.top - size / 2) + 'px';
+                if (getComputedStyle(target).position === 'static') target.style.position = 'relative';
+                target.appendChild(dot);
+                setTimeout(function () { dot.remove(); }, 640);
+            }, { passive: true });
+
+            document.addEventListener('click', function (e) {
+                if (reduced || e.defaultPrevented) return;
+                var link = e.target.closest && e.target.closest('a[href]');
+                if (!link || link.target || link.hasAttribute('download')) return;
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                var href = link.getAttribute('href');
+                if (!href || href.charAt(0) === '#' || href.indexOf('/logout') !== -1) return;
+                if (link.host !== location.host) return;
+                e.preventDefault();
+                html.classList.add('is-leaving');
+                setTimeout(function () { location.href = link.href; }, 200);
+            });
+        })();
     </script>
 
     {% block scripts %}{% endblock %}

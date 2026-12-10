@@ -323,3 +323,74 @@ def test_landed_sha_is_bound_into_the_evidence(repo) -> None:
     )
     result.landed_sha = "deadbeefcafe"
     assert "landed commit: `deadbeefcafe`" in result.evidence_block()
+
+
+# ------------------------------------------------------------------
+# A patch cut from an older main still lands
+# ------------------------------------------------------------------
+def _stale_context_patch(repo, *, conflict: bool = False) -> tuple[str, str]:
+    """Cut a patch, then move main's context so a plain apply cannot match.
+
+    This is the real failure mode: the agent works for half an hour while other
+    merges reach main, so the hunk's context lines are no longer where the patch
+    says they are even though the change itself is fine.
+    """
+    target = repo / "genesis_protocol" / "sample.py"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("a1\na2\na3\na4\na5\n")
+    _git("add", "-A", cwd=str(repo))
+    _git("commit", "-qm", "add sample", cwd=str(repo))
+
+    target.write_text("a1\na2\na3\na4\na55\n")
+    patch = subprocess.run(
+        ["git", "diff", "-U3", "--", "genesis_protocol/sample.py"],
+        cwd=str(repo), capture_output=True, text=True, check=True,
+    ).stdout
+    _git("checkout", "--", "genesis_protocol/sample.py", cwd=str(repo))
+
+    if conflict:
+        # Both sides rewrite the same line: no merge can be clean.
+        target.write_text("a1\na2\na3\na4\na555\n")
+    else:
+        # A new line inside the hunk's context window breaks the match.
+        target.write_text("a1\na2\nINSERTED\na3\na4\na5\n")
+    _git("add", "-A", cwd=str(repo))
+    _git("commit", "-qm", "move context", cwd=str(repo))
+    return patch, str(target)
+
+
+def test_patch_cut_from_an_older_main_applies_via_three_way(repo) -> None:
+    from patch_verification import apply_patch
+
+    patch, target = _stale_context_patch(repo)
+    ok, detail = apply_patch(str(repo), patch)
+    assert ok is True, detail
+    assert detail == "git apply --3way", detail
+    text = Path(target).read_text()
+    assert "a55" in text and "INSERTED" in text
+
+
+def test_a_genuinely_conflicting_patch_is_still_refused(repo) -> None:
+    from patch_verification import apply_patch
+
+    patch, _ = _stale_context_patch(repo, conflict=True)
+    ok, detail = apply_patch(str(repo), patch)
+    assert ok is False
+    assert "3way" in detail
+
+
+def test_patch_with_a_trailing_blank_line_still_applies(repo) -> None:
+    from patch_verification import apply_patch, normalise_patch
+
+    patch, _ = _stale_context_patch(repo)
+    noisy = patch + "\n\n\n"
+    cleaned = normalise_patch(noisy)
+    assert not cleaned.endswith("\n\n")
+    ok, detail = apply_patch(str(repo), noisy)
+    assert ok is True, detail
+
+
+def test_verify_patch_accepts_a_stale_context_patch(repo) -> None:
+    patch, _ = _stale_context_patch(repo)
+    result = verify_patch(patch, repo_root=str(repo), base_ref="main", require_tests=False)
+    assert result.accepted is True, result.reasons
