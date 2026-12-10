@@ -1913,10 +1913,14 @@ def api_recovery_escrow():
         return jsonify({'error': 'public_b64 (base64 hybrid public key) is required'}), 400
     try:
         return jsonify(escrow.enrol(key, public, rotate=bool(body.get('rotate'))))
-    except PQUnavailableError as exc:
-        return jsonify({'error': str(exc), 'available': False}), 503
+    except PQUnavailableError:
+        app.logger.warning("escrow: post-quantum backend unavailable")
+        return jsonify({'error': 'post-quantum backend unavailable', 'available': False}), 503
     except (EscrowError, ValueError) as exc:
-        return jsonify({'error': str(exc)}), 409
+        # The detail goes to the log, not to the caller: exception text can
+        # carry paths and internals.
+        app.logger.warning("escrow enrolment failed: %s", exc)
+        return jsonify({'error': 'escrow could not be created'}), 409
 
 
 @app.route('/api/recovery/backups', methods=['GET'])
