@@ -103,3 +103,41 @@ def test_chat_history_rejects_unbounded_limit(client, limit):
     r = client.get(f'/api/chat/history?limit={limit}')
     assert r.status_code == 400
     assert 'error' in r.get_json()
+
+
+# -- memory endpoints reject a non-object body / non-string content ----------
+
+
+@pytest.fixture
+def memory_client(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("GLUTEN_MEMORY_DB", str(tmp_path / "mem.db"))
+    _logged_in(client)
+    return client
+
+
+@pytest.mark.parametrize("body", NON_OBJECT_BODIES)
+def test_memory_add_rejects_non_object_json(memory_client, body):
+    r = memory_client.post('/api/memory', json=body)
+    assert r.status_code == 400
+    assert 'error' in r.get_json()
+
+
+@pytest.mark.parametrize("content", [["a"], {"a": 1}, 123, None, "x" * 4001])
+def test_memory_add_rejects_non_string_content(memory_client, content):
+    r = memory_client.post('/api/memory', json={'content': content, 'approved': True})
+    assert r.status_code == 400
+    assert 'error' in r.get_json()
+
+
+@pytest.mark.parametrize("body", NON_OBJECT_BODIES)
+def test_memory_correct_rejects_non_object_json(memory_client, body):
+    r = memory_client.patch('/api/memory/mem-1', json=body)
+    assert r.status_code == 400
+    assert 'error' in r.get_json()
+
+
+@pytest.mark.parametrize("content", [["a"], {"a": 1}, 123, None, "x" * 4001])
+def test_memory_correct_rejects_non_string_content(memory_client, content):
+    r = memory_client.patch('/api/memory/mem-1', json={'content': content})
+    assert r.status_code == 400
+    assert 'error' in r.get_json()
