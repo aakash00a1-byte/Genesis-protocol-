@@ -6,6 +6,16 @@
 {% block shell_variant %}gx-shell--admin{% endblock %}
 
 {% block content %}
+{% set holo_scene = 'rings' %}
+{% set holo_eyebrow = 'Restricted · admin' %}
+{% set holo_title = 'Administration' %}
+{% set holo_desc = "Owner-only. Counts come from the admin API; a non-owner sees the gate, never the numbers." %}
+{% set holo_label = 'Source' %}
+{% set holo_meaning = 'Owner-only statistics.' %}
+{% set holo_source = '/api/admin/stats' %}
+{% set holo_noun = 'fields' %}
+{% include "_holo_hero.html" %}
+
 <section class="gx-hero" data-gx-reveal>
     <div class="gx-hero__media">
         <div class="gx-hero__orbit" aria-hidden="true"></div>
