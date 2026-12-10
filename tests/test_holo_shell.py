@@ -1,6 +1,6 @@
-"""Holo 2050 phase 1 — the shared shell and the Control Room home.
+"""Holo phase 1 — the shared shell and the Control Room home.
 
-The phase 0 audit (docs/holo-2050) set two rules: every panel carries exactly
+The phase 0 audit (docs/holo) set two rules: every panel carries exactly
 one of the five honest states, and the core/sangh/shell canvas is a schematic,
 not telemetry. These tests pin those rules and the fact that the shell is
 actually shared (loaded by the base layout) rather than a one-off page.
