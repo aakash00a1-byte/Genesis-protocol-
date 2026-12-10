@@ -2091,7 +2091,7 @@ def dashboard():
     
     conn.close()
     
-    return render_template('dashboard.html', 
+    return render_template('control_room_home.html', 
                          user=user, 
                          stats=stats, 
                          recent_chats=recent_chats,

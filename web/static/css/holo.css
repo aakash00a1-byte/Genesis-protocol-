@@ -1,0 +1,354 @@
+/* Holo 2050 — shared shell layer (phase 1).
+   Tokens and components from docs/holo-2050 (phase 0 preview). Additive on
+   purpose: every selector is namespaced (holo-*) or scoped to gx-shell--holo,
+   so the Stitch palette in stitch.css is never re-pointed. The only global
+   declarations are new custom properties. */
+
+:root {
+    /* surface */
+    --gx-void: #05060A;
+    --gx-ink: #0A0D14;
+    --gx-panel: rgba(14, 18, 26, 0.72);
+    --gx-line: rgba(120, 190, 255, 0.14);
+    --gx-line-strong: rgba(120, 190, 255, 0.28);
+    /* text */
+    --gx-text: #E8EEF7;
+    --gx-dim: #7C8BA1;
+    --gx-faint: #4A5768;
+    /* meaning — one colour, one job */
+    --gx-core: #FFB347;
+    --gx-core-hot: #FF7A18;
+    --gx-live: #35E0C8;
+    --gx-warn: #FFC53D;
+    --gx-alert: #FF4D4D;
+    --gx-ok: #4ADE80;
+    /* geometry */
+    --gx-chamfer: 10px;
+    --gx-hair: 1px;
+    --gx-font: 'Commissioner', 'Inter', system-ui, sans-serif;
+    --gx-mono: 'Source Code Pro', ui-monospace, Menlo, monospace;
+}
+
+.gx-shell--holo {
+    --gx-rail-accent: var(--gx-core);
+}
+
+.gx-shell--holo .gx-main {
+    background:
+        radial-gradient(1100px 520px at 14% -8%, rgba(255, 179, 71, 0.06), transparent 60%),
+        radial-gradient(900px 480px at 92% 6%, rgba(53, 224, 200, 0.05), transparent 60%);
+}
+
+/* ---------- hero: the core schematic ---------- */
+.holo-hero {
+    display: grid;
+    grid-template-columns: minmax(220px, 0.8fr) minmax(0, 1.2fr);
+    gap: 22px;
+    align-items: center;
+    margin-bottom: 20px;
+    padding: 20px;
+    border: var(--gx-hair) solid var(--gx-line);
+    border-radius: 14px;
+    background:
+        radial-gradient(120% 140% at 8% 0%, rgba(255, 179, 71, 0.10), transparent 55%),
+        radial-gradient(90% 120% at 92% 20%, rgba(53, 224, 200, 0.08), transparent 60%),
+        var(--gx-ink);
+    overflow: hidden;
+}
+
+.holo-hero__scene {
+    position: relative;
+    min-width: 0;
+    display: grid;
+    place-items: center;
+    min-height: 220px;
+}
+
+.holo-hero__scene canvas {
+    display: block;
+    width: 100%;
+    max-width: 360px;
+    height: 220px;
+}
+
+.holo-hero__caption {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -4px;
+    text-align: center;
+    font: 10px/1.5 var(--gx-mono);
+    color: var(--gx-faint);
+    letter-spacing: 0.02em;
+}
+
+.holo-eyebrow {
+    margin: 0 0 8px;
+    font: 600 10.5px/1 var(--gx-mono);
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--gx-dim);
+}
+
+.holo-hero__title {
+    margin: 0 0 10px;
+    font-size: 30px;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+    font-weight: 600;
+    color: var(--gx-text);
+}
+
+.holo-hero__title b {
+    color: var(--gx-core);
+    font-weight: 600;
+}
+
+.holo-hero__lede {
+    margin: 0;
+    max-width: 62ch;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--gx-dim);
+}
+
+.holo-state-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+/* ---------- state vocabulary: the honest five ---------- */
+.holo-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 10px;
+    border: var(--gx-hair) solid currentColor;
+    border-radius: 2px;
+    font: 600 10px/1 var(--gx-mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--gx-faint);
+    background: transparent;
+}
+
+.holo-state::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.holo-state.is-live { color: var(--gx-live); }
+.holo-state.is-verified { color: var(--gx-ok); }
+.holo-state.is-owner { color: var(--gx-warn); }
+.holo-state.is-unavailable { color: var(--gx-faint); }
+.holo-state.is-error { color: var(--gx-alert); }
+
+/* ---------- panel anatomy ---------- */
+.holo-grid {
+    display: grid;
+    gap: 14px;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+
+.holo-panel {
+    position: relative;
+    min-width: 0;
+    padding: 16px 18px;
+    border: var(--gx-hair) solid var(--gx-line);
+    background: var(--gx-panel);
+    clip-path: polygon(
+        var(--gx-chamfer) 0, 100% 0,
+        100% calc(100% - var(--gx-chamfer)),
+        calc(100% - var(--gx-chamfer)) 100%,
+        0 100%, 0 var(--gx-chamfer)
+    );
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+}
+
+.holo-panel::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent 40%);
+}
+
+.holo-panel__head {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.holo-panel__title {
+    font: 600 10.5px/1 var(--gx-mono);
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--gx-dim);
+}
+
+.holo-panel__meta,
+.holo-note {
+    position: relative;
+    z-index: 1;
+    margin: 10px 0 0;
+    font: 11px/1.5 var(--gx-mono);
+    color: var(--gx-faint);
+}
+
+.holo-kv {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.holo-kv__row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 14px;
+    padding-top: 8px;
+    border-top: var(--gx-hair) solid var(--gx-line);
+    font: 12px/1.4 var(--gx-mono);
+}
+
+.holo-kv__row:first-child {
+    border-top: 0;
+    padding-top: 0;
+}
+
+.holo-kv__key {
+    color: var(--gx-dim);
+    white-space: nowrap;
+}
+
+.holo-kv__value {
+    color: var(--gx-text);
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
+.holo-kv__value.is-live { color: var(--gx-live); }
+.holo-kv__value.is-verified { color: var(--gx-ok); }
+.holo-kv__value.is-owner { color: var(--gx-warn); }
+.holo-kv__value.is-unavailable { color: var(--gx-faint); }
+.holo-kv__value.is-error { color: var(--gx-alert); }
+
+.holo-stat {
+    position: relative;
+    z-index: 1;
+    display: block;
+    margin: 4px 0 2px;
+    font: 600 26px/1.1 var(--gx-mono);
+    color: var(--gx-text);
+    letter-spacing: -0.01em;
+}
+
+.holo-stat--core { color: var(--gx-core); }
+
+.holo-empty {
+    position: relative;
+    z-index: 1;
+    font: 12px/1.5 var(--gx-mono);
+    color: var(--gx-faint);
+}
+
+.holo-list {
+    position: relative;
+    z-index: 1;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font: 12px/1.4 var(--gx-mono);
+    color: var(--gx-dim);
+}
+
+.holo-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 6px;
+    border-top: var(--gx-hair) solid var(--gx-line);
+}
+
+.holo-list li:first-child {
+    border-top: 0;
+    padding-top: 0;
+}
+
+.holo-list b {
+    color: var(--gx-text);
+    font-weight: 500;
+    overflow-wrap: normal;
+    word-break: normal;
+}
+
+.holo-list span {
+    flex-shrink: 0;
+    color: var(--gx-dim);
+    text-align: right;
+}
+
+/* ---------- transitions ---------- */
+@media (prefers-reduced-motion: no-preference) {
+    .holo-panel,
+    .holo-hero {
+        animation: holo-rise 260ms cubic-bezier(0.2, 0, 0, 1) both;
+    }
+    .holo-panel:nth-child(2n) { animation-delay: 40ms; }
+    .holo-panel:nth-child(3n) { animation-delay: 80ms; }
+}
+
+@keyframes holo-rise {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .holo-panel,
+    .holo-hero {
+        animation: none;
+    }
+}
+
+@media (max-width: 760px) {
+    .holo-hero {
+        grid-template-columns: 1fr;
+        padding: 16px;
+    }
+    .holo-hero__scene {
+        min-height: 190px;
+        order: -1;
+    }
+    .holo-hero__title {
+        font-size: 24px;
+    }
+    .holo-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* alien.css (loaded last) sets `.gx-rail { position: relative; z-index: 1 }`,
+   which overrides the mobile drawer rule in stitch.css and pushes the main
+   column below a full-height rail. Higher specificity keeps the drawer out of
+   flow and above the scrim. */
+@media (max-width: 900px) {
+    .gx-shell .gx-rail {
+        position: fixed;
+        z-index: 40;
+    }
+}

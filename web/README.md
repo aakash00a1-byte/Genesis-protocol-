@@ -164,7 +164,7 @@ web/
 │   ├── index_v4.html   # Landing page (logged out)
 │   ├── chat.html       # The single chat UI
 │   ├── agent_workspace.html
-│   ├── dashboard.html
+│   ├── control_room_home.html  # Holo 2050 control room home
 │   ├── feature_panel.html  # Shared shell for the sidebar pages
 │   ├── agents.html     # Skills, read from /api/skills
 │   ├── admin.html
