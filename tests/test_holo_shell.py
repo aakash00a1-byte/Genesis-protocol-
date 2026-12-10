@@ -46,7 +46,7 @@ def test_the_base_shell_loads_the_holo_layer_and_links_the_home(client):
     assert "css/holo.css" in text
     assert "js/holo-core.js" in text
     assert 'href="/dashboard"' in text
-    assert ">Home<" in text
+    assert ">Command<" in text
 
     # the layer is part of every routed page, not only the new home
     html = client.get("/knowledge").data.decode()
