@@ -175,6 +175,20 @@ def test_vote_ignores_a_failing_member():
     assert result.consensus == 1.0
 
 
+def test_vote_with_a_single_survivor_does_not_claim_unanimity():
+    """Two failed members leave one answer; that is not 100% agreement."""
+    providers = {
+        "a": FakeProvider("a", "", fail=True),
+        "b": FakeProvider("b", "", fail=True),
+        "c": FakeProvider("c", "the capital of France is Paris"),
+    }
+    result = run(_council(providers).deliberate(
+        [{"role": "user", "content": "capital of France?"}], strategy=CouncilStrategy.VOTE, size=3))
+    assert result.success
+    assert result.answer == "the capital of France is Paris"
+    assert result.consensus == 0.0
+
+
 def test_synthesis_survives_a_failing_member():
     providers = {
         "a": FakeProvider("a", "", fail=True),
