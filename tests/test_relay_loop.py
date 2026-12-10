@@ -854,3 +854,37 @@ def test_top_story_digest_reports_the_source_count(monkeypatch) -> None:
     assert text is not None
     assert "confirmed by 2 sources" in text
     assert "top story" in text
+
+
+def test_main_loop_stops_at_the_wall_clock_ceiling(monkeypatch, tmp_path) -> None:
+    """The relay loop must exit on its run budget, not loop forever.
+
+    ``RUN_SECONDS`` is the worker's wall-clock ceiling: ``keepalive.yml`` relies
+    on the process ending so the next scheduled run takes over. Nothing exercised
+    that exit, so a regression to an unbounded loop would have gone unnoticed.
+    """
+    relay = _load(monkeypatch, TELEGRAM_ADMIN_ID="1", TELEGRAM_BOT_TOKEN="token")
+    for flag in ("NEWS_ENABLED", "MARKET_ENABLED", "AGENT_BRIEFING_ENABLED", "WEATHER_ENABLED"):
+        monkeypatch.setattr(relay, flag, False)
+    monkeypatch.setattr(relay, "HEARTBEAT_HOURS", 0)
+    monkeypatch.setattr(relay, "RUN_SECONDS", 30)
+    monkeypatch.setattr(relay, "TICK_SECONDS", 10)
+    monkeypatch.setattr(relay, "keep_awake", lambda: None)
+
+    ticks = []
+    monkeypatch.setattr(relay, "relay_once", lambda: ticks.append(1))
+
+    class _Clock:
+        t = 0.0
+
+        def monotonic(self):
+            return self.t
+
+        def sleep(self, seconds):
+            self.t += seconds
+
+    monkeypatch.setattr(relay, "time", _Clock())
+
+    assert relay.main() == 0
+    # ticks at t=0, 10, 20; at t=30 the ceiling ends the loop instead of running.
+    assert len(ticks) == 3
