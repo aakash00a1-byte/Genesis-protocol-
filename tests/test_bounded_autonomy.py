@@ -24,6 +24,7 @@ from genesis_protocol.bounded import (
     RateLimiter,
     ResourceGovernor,
     ResourceReading,
+    RunawayFinding,
     RunawayGuard,
     Thresholds,
 )
@@ -491,6 +492,110 @@ class TestBoundedAutonomyGate:
         denying.allowed = False
         assert build(denying).authorize("a", "x").allowed is False
         assert log == ["kill_switch", "governor", "rate"]
+
+    def test_adjacent_gate_precedence_and_consume_failure_is_fail_closed(self):
+        # Pairwise precedence: a refusal at gate N means no later gate is even
+        # consulted, for every adjacent pair in the documented order. This is
+        # the property the single "all gates fail" test cannot prove.
+        log = []
+
+        class Governor:
+            deny = False
+
+            def evaluate(self):
+                log.append("governor")
+                return GovernorState(mode="halted" if self.deny else "normal",
+                                     reasons=[], reading={})
+
+            @staticmethod
+            def permits(mode, work):
+                return mode != "halted"
+
+        class Limiter:
+            deny = False
+
+            def check(self, scope):
+                log.append("rate")
+                return RateDecision(not self.deny, 0.0, 1,
+                                    "rate limit reached" if self.deny else "ok")
+
+            def allow(self, scope, consume=True):
+                log.append("rate_consume")
+                return RateDecision(True, 0.0, 0, "ok")
+
+        class Guard:
+            deny = False
+
+            def record(self, action, signature, progress):
+                log.append("runaway")
+                if self.deny:
+                    return RunawayFinding(kind="repetition", reason="same step repeated")
+                return None
+
+        class Ledger:
+            deny = False
+            raise_on_consume = False
+
+            def for_scope(self, scope):
+                log.append("budget")
+                outer = self
+
+                class Spy:
+                    def check(self, **kw):
+                        log.append("budget_check")
+                        return BudgetCheck(not outer.deny,
+                                           "budget exceeded: requests" if outer.deny else "ok",
+                                           [], {})
+
+                    def consume(self, **kw):
+                        if outer.raise_on_consume:
+                            raise RuntimeError("ledger write failed")
+                        log.append("budget_consume")
+
+                    def remaining(self):
+                        return {}
+                return Spy()
+
+        def build():
+            auto = BoundedAutonomy(budgets=Ledger(), limiter=Limiter(),
+                                   governor=Governor(), kill_switch=LocalKillSwitch())
+            auto._guards["a"] = Guard()
+            return auto
+
+        # Governor precedes rate, runaway and budget.
+        auto = build()
+        auto.governor.deny = True
+        auto.limiter.deny = True
+        auto._guards["a"].deny = True
+        auto.budgets.deny = True
+        assert "resource mode" in auto.authorize("a", "x").reason
+        assert log == ["governor"]
+
+        # Rate limit precedes runaway and budget.
+        log.clear()
+        auto = build()
+        auto.limiter.deny = True
+        auto._guards["a"].deny = True
+        auto.budgets.deny = True
+        assert "rate limit" in auto.authorize("a", "x").reason
+        assert log == ["governor", "rate"]
+
+        # Runaway precedes budget.
+        log.clear()
+        auto = build()
+        auto._guards["a"].deny = True
+        auto.budgets.deny = True
+        assert "runaway" in auto.authorize("a", "x").reason
+        assert log == ["governor", "rate", "runaway"]
+
+        # A ledger that fails mid-consume refuses the action and never records
+        # the rate hit, so the refusal is still free.
+        log.clear()
+        auto = build()
+        auto.budgets.raise_on_consume = True
+        decision = auto.authorize("a", "x")
+        assert decision.allowed is False and "budget unavailable" in decision.reason
+        assert "rate_consume" not in log
 
     def test_degraded_mode_blocks_optional_but_allows_essential(self):
         auto = _autonomy(governor=_governor(99, 20, 30))

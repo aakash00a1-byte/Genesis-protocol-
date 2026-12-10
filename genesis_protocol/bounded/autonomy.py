@@ -151,6 +151,11 @@ class BoundedAutonomy:
             budget.consume(cost_usd=cost_usd, tokens=tokens, tool_calls=tool_calls)
         except BudgetExceeded as exc:  # race between check and consume
             return AutonomyDecision(False, str(exc), scope, action, mode=state.mode)
+        except Exception:
+            # A ledger that fails mid-consume must refuse the action, not let an
+            # unexpected error escape the gate after the earlier gates passed.
+            return AutonomyDecision(False, "budget unavailable", scope, action,
+                                    mode=state.mode)
 
         # All gates passed: record the rate hit and the cost.
         self.limiter.allow(scope, consume=True)
