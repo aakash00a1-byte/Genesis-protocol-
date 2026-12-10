@@ -39,7 +39,7 @@ tenacity>=8.2.0
 structlog>=23.2.0
 
 # Security
-cryptography>=41.0.0
+cryptography>=41.0.0  # ML-KEM (backup-key escrow) needs >=47.0.0; older versions fail closed
 
 # Streamlit Dashboard
 streamlit>=1.28.0

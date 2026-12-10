@@ -220,8 +220,8 @@
       normal(c);
     },
 
-    /* Memory: a cubic lattice, denser as the store grows. */
-    lattice: function (c, w, h, t, el) {
+    /* Memory: a cubic mesh of nodes, denser as the store grows. */
+    mesh: function (c, w, h, t, el) {
       var cx = w / 2, cy = h / 2, S = Math.min(w, h) * 0.30;
       var n = records(el, 3, 5);
       var a1 = t * 0.28 + pointer.x * 0.4, a2 = 0.5 + pointer.y * 0.25;

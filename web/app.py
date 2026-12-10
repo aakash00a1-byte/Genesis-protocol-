@@ -1859,6 +1859,60 @@ def api_recovery_status():
     return jsonify(RecoveryManager().status())
 
 
+@app.route('/api/pq/status', methods=['GET'])
+def api_pq_status():
+    """Public: whether this deployment can do post-quantum wrapping.
+
+    Reports capability and library sizes only - never a key.
+    """
+    from genesis_protocol.security import pq_kem
+
+    return jsonify(pq_kem.describe())
+
+
+@app.route('/holo/lattice', methods=['GET'])
+@login_required
+def holo_lattice():
+    """Teaching page: why the closest-vector problem is hard in high dimensions."""
+    return render_template('holo_lattice.html', username=session.get('username'))
+
+
+@app.route('/api/recovery/escrow', methods=['GET', 'POST'])
+@login_required
+def api_recovery_escrow():
+    """Owner-only: post-quantum escrow for the backup key.
+
+    GET reports the state (no key is ever returned). POST enrols the key that
+    is already configured in ``GENESIS_BACKUP_KEY``; the key is never accepted
+    in the request body, so it cannot end up in a request log.
+    """
+    user_id = session['user_id']
+    if not _is_owner(user_id):
+        return jsonify({'error': 'owner access required'}), 403
+    import os as _os
+
+    from genesis_protocol.recovery.escrow import (
+        EscrowError,
+        KeyEscrow,
+        default_escrow_dir,
+    )
+    from genesis_protocol.security.pq_kem import PQUnavailableError
+
+    escrow = KeyEscrow(default_escrow_dir(_os.environ.get("GENESIS_VAULT_DIR")))
+    if request.method == 'GET':
+        return jsonify(escrow.status())
+
+    key = _os.environ.get("GENESIS_BACKUP_KEY")
+    if not key:
+        return jsonify({'error': 'GENESIS_BACKUP_KEY is not configured'}), 400
+    try:
+        return jsonify(escrow.enrol(key, rotate=bool((request.get_json(silent=True) or {}).get('rotate'))))
+    except PQUnavailableError as exc:
+        return jsonify({'error': str(exc), 'available': False}), 503
+    except EscrowError as exc:
+        return jsonify({'error': str(exc)}), 409
+
+
 @app.route('/api/recovery/backups', methods=['GET'])
 @login_required
 def api_recovery_backups():

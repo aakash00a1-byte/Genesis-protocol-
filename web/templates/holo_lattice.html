@@ -1,0 +1,204 @@
+{% extends "base_v4.html" %}
+{% block title %}Lattice — GLUTEN{% endblock %}
+{% block header_title %}Lattice{% endblock %}
+{% block content %}
+{% set holo_scene = 'mesh' %}
+{% set holo_source = '/api/pq/status' %}
+{% set holo_eyebrow = 'Science · geometry' %}
+{% set holo_title = 'Why high dimensions are hard' %}
+{% set holo_desc = "A lattice is a grid of points. Finding the closest point to a target is instant in two dimensions and hopeless in a thousand. This page lets you feel the difference." %}
+{% set holo_label = 'Matlab' %}
+{% set holo_meaning = '2D me turant mil jaata hai, 1000D me namumkin — isi mushkil pe lattice crypto khada hai.' %}
+{% include "_holo_hero.html" %}
+
+<div class="vx-card" style="margin-bottom:18px;border-color:rgba(255,225,101,.35)">
+    <div style="display:flex;gap:10px;align-items:flex-start">
+        <span class="badge warning">Demo</span>
+        <div>
+            <div style="font-weight:600;margin-bottom:4px">Ye page cipher nahi hai</div>
+            <div style="color:var(--muted,#94a3b8);font-size:13px;line-height:1.6">
+                Yahan sirf <b>geometry</b> dikhayi gayi hai. Ye koi encryption nahi karta, koi key nahi banata,
+                aur ML-KEM ke secure hone ka <b>proof</b> bhi nahi hai. Jo numbers dikhte hain wo is page pe
+                <b>compute</b> hote hain — kahin se copy nahi kiye gaye.
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="vx-grid vx-grid--stats" id="pqStats" style="margin-bottom:18px"></div>
+
+<div class="vx-card" style="margin-bottom:18px">
+    <div style="font-weight:600;margin-bottom:4px">1 · 2D: closest point, turant</div>
+    <div style="color:var(--muted,#94a3b8);font-size:13px;margin-bottom:10px">
+        Canvas pe kahin bhi click karo. Har grid point check karke sabse paas ka dhoondha jaata hai — exact, koi guess nahi.
+    </div>
+    <canvas id="lat2d" width="640" height="300"
+            style="width:100%;max-width:640px;height:auto;border:1px solid rgba(124,255,203,.25);border-radius:10px;background:#05060a;cursor:crosshair"></canvas>
+    <div id="lat2dOut" style="font-family:ui-monospace,monospace;font-size:12px;color:var(--muted,#94a3b8);margin-top:8px">
+        Click the grid to place a target.
+    </div>
+</div>
+
+<div class="vx-card" style="margin-bottom:18px">
+    <div style="font-weight:600;margin-bottom:4px">2 · Dimension badhao: kitna mushkil hota hai</div>
+    <div style="color:var(--muted,#94a3b8);font-size:13px;margin-bottom:10px">
+        Ek box me kitne lattice points hain = (2R+1)<sup>d</sup>. Neeche wala "estimated nearest distance"
+        <b>sampled</b> hai: 120 random targets, har ek ke liye aas-paas ke points check kiye.
+    </div>
+    <label for="dimRange" style="font-size:13px">Dimensions: <b id="dimLabel">2</b></label>
+    <input class="input" id="dimRange" type="range" min="2" max="8" step="1" value="2" style="max-width:420px">
+    <div id="dimOut" style="font-family:ui-monospace,monospace;font-size:12px;color:var(--muted,#94a3b8);margin-top:10px"></div>
+</div>
+
+<div class="vx-card">
+    <div style="font-weight:600;margin-bottom:4px">3 · Asli ML-KEM, is deployment pe</div>
+    <div id="pqLive" style="font-family:ui-monospace,monospace;font-size:12px;color:var(--muted,#94a3b8)">
+        Reading /api/pq/status…
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    var N = 8;               // lattice spacing, px
+
+    /* ---- 1. exact nearest point in 2D ---------------------------------- */
+    var canvas = document.getElementById('lat2d');
+    var ctx = canvas.getContext('2d');
+    var out = document.getElementById('lat2dOut');
+    var target = null;
+
+    function draw2d() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        var gx, gy;
+        for (gx = 0; gx <= canvas.width; gx += N) {
+            for (gy = 0; gy <= canvas.height; gy += N) {
+                ctx.fillStyle = 'rgba(124,255,203,0.35)';
+                ctx.fillRect(gx, gy, 1.4, 1.4);
+            }
+        }
+        if (!target) return;
+        var near = nearest2d(target.x, target.y);
+        ctx.strokeStyle = 'rgba(168,85,247,.7)';
+        ctx.beginPath();
+        ctx.moveTo(target.x, target.y);
+        ctx.lineTo(near.x, near.y);
+        ctx.stroke();
+        ctx.fillStyle = '#ffd60a';
+        ctx.beginPath(); ctx.arc(near.x, near.y, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#7cffcb';
+        ctx.beginPath(); ctx.arc(target.x, target.y, 3, 0, Math.PI * 2); ctx.fill();
+    }
+
+    /* Brute force over every lattice point: exact, no approximation. */
+    function nearest2d(x, y) {
+        var best = null, bestD = Infinity;
+        for (var gx = 0; gx <= canvas.width; gx += N) {
+            for (var gy = 0; gy <= canvas.height; gy += N) {
+                var dx = gx - x, dy = gy - y, d = Math.sqrt(dx * dx + dy * dy);
+                if (d < bestD) { bestD = d; best = { x: gx, y: gy, d: d }; }
+            }
+        }
+        return best;
+    }
+
+    canvas.addEventListener('click', function (e) {
+        var r = canvas.getBoundingClientRect();
+        target = { x: (e.clientX - r.left) * (canvas.width / r.width),
+                   y: (e.clientY - r.top) * (canvas.height / r.height) };
+        draw2d();
+        var n = nearest2d(target.x, target.y);
+        out.textContent = 'target (' + target.x.toFixed(1) + ', ' + target.y.toFixed(1) + ')' +
+            '  →  nearest lattice point (' + n.x + ', ' + n.y + ')  distance ' + n.d.toFixed(2) + ' px' +
+            '  · checked ' + (Math.floor(canvas.width / N) + 1) * (Math.floor(canvas.height / N) + 1) + ' points';
+    });
+    draw2d();
+
+    /* ---- 2. the same problem as dimension grows ------------------------- */
+    function roundDist(a, b) {
+        var s = 0;
+        for (var i = 0; i < a.length; i++) { var d = a[i] - b[i]; s += d * d; }
+        return Math.sqrt(s);
+    }
+
+    /* Sample targets, snap each to its nearest point inside the 3^d box. */
+    function estimateNearestDistance(d, samples) {
+        var total = 0, best = Infinity, worst = 0;
+        for (var s = 0; s < samples; s++) {
+            var t = [], i;
+            for (i = 0; i < d; i++) t.push(Math.random() * 4 - 2);
+            var base = t.map(Math.round), minD = Infinity;
+            var count = Math.pow(3, d);
+            for (var c = 0; c < count; c++) {
+                var k = c, p = [];
+                for (i = 0; i < d; i++) { p.push(base[i] + (k % 3) - 1); k = Math.floor(k / 3); }
+                var dist = roundDist(t, p);
+                if (dist < minD) minD = dist;
+            }
+            total += minD;
+            if (minD < best) best = minD;
+            if (minD > worst) worst = minD;
+        }
+        return { mean: total / samples, best: best, worst: worst };
+    }
+
+    var range = document.getElementById('dimRange');
+    var dimOut = document.getElementById('dimOut');
+    var dimLabel = document.getElementById('dimLabel');
+
+    function renderDims() {
+        var d = parseInt(range.value, 10);
+        dimLabel.textContent = d;
+        var R = 2;
+        var points = Math.pow(2 * R + 1, d);          // computed, not typed
+        var est = estimateNearestDistance(d, 120);
+        dimOut.innerHTML =
+            'd = ' + d +
+            '   ·  points in a box (R=2): ' + points.toLocaleString() +
+            '   ·  sampled nearest distance: mean ' + est.mean.toFixed(3) +
+            ', min ' + est.best.toFixed(3) + ', max ' + est.worst.toFixed(3) +
+            '<br>same search at d=1000 would check 3^1000 ≈ 10^' +
+            Math.floor(1000 * Math.log(3) / Math.log(10)) +
+            ' points per target — isi liye search namumkin ho jaata hai.';
+    }
+    range.addEventListener('input', renderDims);
+    renderDims();
+
+    /* ---- 3. what this deployment actually has --------------------------- */
+    fetch('/api/pq/status', { headers: { Accept: 'application/json' } })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (d) {
+            var el = document.getElementById('pqLive');
+            if (!d.available) {
+                el.textContent = 'ML-KEM available: NO — this deployment has no post-quantum backend. ' +
+                    'Nothing here pretends otherwise.';
+                return;
+            }
+            el.textContent = 'ML-KEM available: YES  ·  ' + d.algorithm +
+                '  ·  public ' + d.public_bytes + ' B  ·  private ' + d.private_bytes +
+                ' B  ·  ciphertext ' + d.ciphertext_bytes + ' B' +
+                '  ·  ML-KEM-768 = 256 coefficients × 3';
+        })
+        .catch(function (err) {
+            document.getElementById('pqLive').textContent = 'Could not read /api/pq/status: ' + err.message;
+        });
+
+    function tile(label, value) {
+        var card = document.createElement('div');
+        card.className = 'vx-card vx-stat';
+        var num = document.createElement('div');
+        num.className = 'vx-stat__num';
+        num.textContent = value;
+        var lab = document.createElement('div');
+        lab.className = 'vx-stat__label';
+        lab.textContent = label;
+        card.appendChild(num); card.appendChild(lab);
+        document.getElementById('pqStats').appendChild(card);
+    }
+    tile('ML-KEM-768 coefficients', '768');
+    tile('modulus q', '3329');
+    tile('standard', 'FIPS 203');
+})();
+</script>
+{% endblock %}
