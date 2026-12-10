@@ -290,6 +290,56 @@ def _added_lines(patch: str) -> dict[str, str]:
     return {path: text for path, text in added.items() if text}
 
 
+# The suite must run in a clean environment. The self-improve runner exports
+# relay/owner/provider credentials for its own use; a test that means "nothing
+# is configured" must not see the deployment's values (that is how
+# TELEGRAM_ADMIN_ID leaked into the telegram tests and failed every patch).
+_SCRUB_ENV_PREFIXES = (
+    "TELEGRAM_",
+    "RELAY_",
+    "SELF_IMPROVE_",
+    "NEWS_",
+    "MARKET_",
+    "WEATHER_",
+    "HEARTBEAT_",
+    "AGENT_BRIEFING_",
+)
+_SCRUB_ENV_KEYS = {
+    "OPENHANDS_API_KEY",
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+    "AGENT_GH_TOKEN",
+    "OH_GIT_CREDENTIAL_ACCESS_TOKEN_GITHUB",
+    "OH_GIT_CREDENTIAL_ACCESS_TOKEN_GITHUB_2",
+    "HF_TOKEN",
+    "HUGGINGFACE_TOKEN",
+    "Huggingface",
+    "GROQ_API_KEY",
+    "GEMINI_API_KEY",
+    "MISTRAL_API_KEY",
+    "CEREBRAS_API_KEY",
+    "NVIDIA_API_KEY",
+    "OPENROUTER_API_KEY",
+    "ORCAROUTER_API_KEY",
+    "FREEAI_API_KEY",
+    "CLOUDFLARE_API_TOKEN",
+    "DIAGNOSTICS_SECRET",
+    "SECRET_KEY",
+    "ADMIN_PASSWORD",
+    "GENESIS_BACKUP_KEY",
+    "IG_APPROVAL_SECRET",
+}
+
+
+def _verification_env(base: dict[str, str] | None = None) -> dict[str, str]:
+    """The environment the suite runs in: no relay, owner or provider secrets."""
+    env = dict(os.environ if base is None else base)
+    for key in list(env):
+        if key in _SCRUB_ENV_KEYS or key.startswith(_SCRUB_ENV_PREFIXES):
+            env.pop(key, None)
+    return env
+
+
 def _run_in(worktree: str, command: str) -> tuple[bool, str]:
     """Run a test command inside the scratch worktree, not the real checkout."""
     proc = subprocess.run(
@@ -297,6 +347,7 @@ def _run_in(worktree: str, command: str) -> tuple[bool, str]:
         capture_output=True,
         text=True,
         cwd=worktree,
+        env=_verification_env(),
         timeout=1800,
     )
     return proc.returncode == 0, (proc.stdout or "") + (proc.stderr or "")

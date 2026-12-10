@@ -144,7 +144,7 @@ def test_preflight_fails_when_the_token_is_expired():
 
 def test_preflight_flags_a_token_inside_the_rotation_window():
     soon = (NOW + timedelta(days=3)).isoformat().replace("+00:00", "Z")
-    report = preflight(make_service(accounts=[account(token_expires_at=soon)]), post())
+    report = preflight(make_service(accounts=[account(token_expires_at=soon)]), post(), now=NOW)
 
     assert by_name(report, "token").ok
     assert not by_name(report, "token_rotation").ok
@@ -170,7 +170,7 @@ def test_preflight_reports_a_duplicate_instead_of_allowing_it():
     the_post = post()
     ledger.record(the_post, post_id="1789", now=NOW)
 
-    report = preflight(service, the_post)
+    report = preflight(service, the_post, now=NOW)
 
     assert not by_name(report, "duplicate").ok
     assert not report.ok

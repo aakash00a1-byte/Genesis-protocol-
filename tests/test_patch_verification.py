@@ -19,12 +19,44 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from patch_verification import (  # noqa: E402
+    _verification_env,
     check_path_policy,
     create_scratch_worktree,
     parse_patch_paths,
     remove_scratch_worktree,
     verify_patch,
 )
+
+
+def test_verification_env_strips_relay_and_provider_secrets() -> None:
+    base = {
+        "PATH": "/usr/bin",
+        "HOME": "/tmp/home",
+        "GLUTEN_OWNER_IDS": "1",
+        "TELEGRAM_ADMIN_ID": "1",
+        "TELEGRAM_BOT_TOKEN": "x",
+        "RELAY_STATE_FILE": "/tmp/relay",
+        "SELF_IMPROVE_VERIFY": "1",
+        "GITHUB_TOKEN": "x",
+        "GROQ_API_KEY": "x",
+        "SECRET_KEY": "x",
+    }
+
+    env = _verification_env(base)
+
+    assert env["PATH"] == "/usr/bin"
+    assert env["HOME"] == "/tmp/home"
+    assert env["GLUTEN_OWNER_IDS"] == "1"
+    for key in (
+        "TELEGRAM_ADMIN_ID",
+        "TELEGRAM_BOT_TOKEN",
+        "RELAY_STATE_FILE",
+        "SELF_IMPROVE_VERIFY",
+        "GITHUB_TOKEN",
+        "GROQ_API_KEY",
+        "SECRET_KEY",
+    ):
+        assert key not in env
 
 
 def _patch(path: str, body: str = "x = 1") -> str:
