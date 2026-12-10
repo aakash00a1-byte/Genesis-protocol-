@@ -1308,8 +1308,12 @@ truth, and `describe()` reads sizes from the library (public 1216 B = 32 + 1184,
 ciphertext 1120 B = 32 + 1088).
 
 `genesis_protocol/recovery/escrow.py` seals `GENESIS_BACKUP_KEY` to an owner
-keypair beside the vault, so a lost backup key is recoverable. The plaintext key
-is never written; the private key file (0600) *is* the escrow.
+public key, so a lost backup key is recoverable. Neither the backup key nor the
+**private** key is ever written: the owner runs
+`python3 -m genesis_protocol.security.pq_kem gen-key`, keeps the private half
+off the machine, and `enrol(key, public)` stores only the sealed blob. A private
+key file beside the vault would make the escrow decoration (copy the directory,
+get both halves), so do not add one.
 
 Rules: no silent fall back to classical-only wrapping (missing ML-KEM raises
 `PQUnavailableError`); never claim lattice problems are *proven* hard — the

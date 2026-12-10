@@ -1883,7 +1883,8 @@ def api_recovery_escrow():
     """Owner-only: post-quantum escrow for the backup key.
 
     GET reports the state (no key is ever returned). POST enrols the key that
-    is already configured in ``GENESIS_BACKUP_KEY``; the key is never accepted
+    is already configured in ``GENESIS_BACKUP_KEY``, sealed to the owner's
+    hybrid public key (``public_b64``); the backup key itself is never accepted
     in the request body, so it cannot end up in a request log.
     """
     user_id = session['user_id']
@@ -1902,14 +1903,19 @@ def api_recovery_escrow():
     if request.method == 'GET':
         return jsonify(escrow.status())
 
+    body = request.get_json(silent=True) or {}
     key = _os.environ.get("GENESIS_BACKUP_KEY")
     if not key:
         return jsonify({'error': 'GENESIS_BACKUP_KEY is not configured'}), 400
     try:
-        return jsonify(escrow.enrol(key, rotate=bool((request.get_json(silent=True) or {}).get('rotate'))))
+        public = base64.b64decode(body.get('public_b64') or '', validate=True)
+    except (ValueError, TypeError):
+        return jsonify({'error': 'public_b64 (base64 hybrid public key) is required'}), 400
+    try:
+        return jsonify(escrow.enrol(key, public, rotate=bool(body.get('rotate'))))
     except PQUnavailableError as exc:
         return jsonify({'error': str(exc), 'available': False}), 503
-    except EscrowError as exc:
+    except (EscrowError, ValueError) as exc:
         return jsonify({'error': str(exc)}), 409
 
 

@@ -205,3 +205,42 @@ def describe() -> dict:
         "private_bytes": len(key.private),
         "ciphertext_bytes": len(ct),
     }
+
+
+def _main(argv=None) -> int:
+    """Key generation for the backup-key escrow.
+
+    The private key is printed once and never written to disk by this tool: the
+    operator stores it off the machine (password manager, paper, another host).
+    A private key file sitting next to the vault would make the escrow useless.
+    """
+    import argparse
+    import json
+    import sys
+
+    parser = argparse.ArgumentParser(prog="python3 -m genesis_protocol.security.pq_kem")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    gen = sub.add_parser("gen-key", help="print a fresh hybrid keypair (base64)")
+    gen.add_argument("--json", action="store_true", help="print both keys as JSON")
+    sub.add_parser("describe", help="report the backend and its sizes")
+    args = parser.parse_args(argv)
+
+    if args.cmd == "describe":
+        print(describe())
+        return 0
+    pair = generate()
+    private_b64 = base64.b64encode(pair.private).decode()
+    public_b64 = base64.b64encode(pair.public).decode()
+    if args.json:
+        print(json.dumps({"private_b64": private_b64, "public_b64": public_b64}))
+    else:
+        print("# keep PRIVATE somewhere off this machine; paste PUBLIC into enrol()")
+        print(f"PRIVATE_B64={private_b64}")
+        print(f"PUBLIC_B64={public_b64}")
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    import sys
+
+    sys.exit(_main())

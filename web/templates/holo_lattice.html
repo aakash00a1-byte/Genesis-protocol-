@@ -47,7 +47,7 @@
     </div>
     <label for="dimRange" style="font-size:13px">Dimensions: <b id="dimLabel">2</b></label>
     <input class="input" id="dimRange" type="range" min="2" max="8" step="1" value="2" style="max-width:420px">
-    <div id="dimOut" style="font-family:ui-monospace,monospace;font-size:12px;color:var(--muted,#94a3b8);margin-top:10px"></div>
+    <div id="dimOut" style="font-family:ui-monospace,monospace;font-size:12px;color:var(--muted,#94a3b8);margin-top:10px;white-space:pre-line"></div>
 </div>
 
 <div class="vx-card">
@@ -153,12 +153,12 @@
         var R = 2;
         var points = Math.pow(2 * R + 1, d);          // computed, not typed
         var est = estimateNearestDistance(d, 120);
-        dimOut.innerHTML =
+        dimOut.textContent =
             'd = ' + d +
             '   ·  points in a box (R=2): ' + points.toLocaleString() +
             '   ·  sampled nearest distance: mean ' + est.mean.toFixed(3) +
             ', min ' + est.best.toFixed(3) + ', max ' + est.worst.toFixed(3) +
-            '<br>same search at d=1000 would check 3^1000 ≈ 10^' +
+            '\nsame search at d=1000 would check 3^1000 ≈ 10^' +
             Math.floor(1000 * Math.log(3) / Math.log(10)) +
             ' points per target — isi liye search namumkin ho jaata hai.';
     }
