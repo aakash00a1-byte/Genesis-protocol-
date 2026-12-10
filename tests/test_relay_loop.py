@@ -854,3 +854,53 @@ def test_top_story_digest_reports_the_source_count(monkeypatch) -> None:
     assert text is not None
     assert "confirmed by 2 sources" in text
     assert "top story" in text
+
+
+def test_a_failed_send_does_not_clear_the_queue(monkeypatch, tmp_path, capsys) -> None:
+    """A transient send failure must not drop the reply it never delivered.
+
+    The Space owns the queue and DELETE wipes every entry. Clearing after a
+    partial failure lost the failed reply for good: it was not sent and its id
+    was not recorded, so nothing could ever retry it.
+    """
+    relay = _load(
+        monkeypatch,
+        HF_SPACE_URL="https://space.invalid",
+        TELEGRAM_BOT_TOKEN="tok",
+        TELEGRAM_ADMIN_ID="1",
+        RELAY_STATE_FILE=str(tmp_path / "state.json"),
+    )
+    queue = {
+        "replies": [
+            {"id": "ok", "chat_id": "1", "text": "delivered"},
+            {"id": "flaky", "chat_id": "1", "text": "try again"},
+        ]
+    }
+    deleted: list[str] = []
+    state = {"queue": queue}
+
+    monkeypatch.setattr(
+        relay, "_get", lambda url, timeout=30: json.dumps(state["queue"]).encode()
+    )
+    monkeypatch.setattr(
+        relay, "_telegram_send", lambda cid, text: text == "delivered"
+    )
+
+    import urllib.request
+
+    def fake_urlopen(req, *a, **k):
+        if getattr(req, "get_method", lambda: "GET")() == "DELETE":
+            deleted.append("delete")
+            state["queue"] = {"replies": []}
+        return _FakeResp(b"{}")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    assert relay.relay_once() == 1
+    assert deleted == [], "queue must not be cleared when a send failed"
+
+    # The Space still holds both; the delivered one is not re-sent, the failed
+    # one is retried and now succeeds.
+    monkeypatch.setattr(relay, "_telegram_send", lambda cid, text: True)
+    assert relay.relay_once() == 1
+    assert deleted == ["delete"]
