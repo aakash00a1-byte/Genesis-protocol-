@@ -1,5 +1,5 @@
-/* Holo 2050 — shared shell layer (phase 1).
-   Tokens and components from docs/holo-2050 (phase 0 preview). Additive on
+/* Holo shell layer.
+   Tokens and components from docs/holo (phase 0 preview). Additive on
    purpose: every selector is namespaced (holo-*) or scoped to gx-shell--holo,
    so the Stitch palette in stitch.css is never re-pointed. The only global
    declarations are new custom properties. */

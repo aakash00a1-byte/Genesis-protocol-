@@ -1,4 +1,4 @@
-/* Holo 2050 — core schematic (phase 1).
+/* Holo core schematic.
    Draws the absorber core, the sangh ring of agents and the immune shell rings.
    It is a schematic, not telemetry: the page labels it as such and never reads
    an endpoint to claim a live count it cannot verify. Motion stops when the tab

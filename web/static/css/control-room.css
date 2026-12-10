@@ -1,4 +1,4 @@
-/* Genesis 2050 Control Room: responsive holographic layer */
+/* Control Room: responsive holographic layer */
 :root{--cr-cyan:#67e8f9;--cr-violet:#b58cff;--cr-gold:#ffe58a}
 .gx-content.flush{padding:0!important;min-width:0}
 .cr-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:16px 22px 10px}
@@ -52,7 +52,7 @@
 @media(prefers-reduced-motion:reduce){.cr-live i,.cr-halo,.cr-orbit,.cr-sphere,.cr-bars i{animation:none!important}}
 
 
-/* Reference-matched 2050 command-room composition */
+/* Command-room composition */
 .cr-top{min-height:54px;padding:9px 20px;border-bottom:1px solid #6ee7f933;background:linear-gradient(90deg,#07111beF,#0a0b1deF)}
 .cr-brand{display:flex;align-items:center;gap:8px;color:#eafaff;font:700 13px var(--gx-font-mono);letter-spacing:.12em;white-space:nowrap}
 .cr-brand-mark{color:#83efff;font-size:22px;text-shadow:0 0 14px #67e8f9}
