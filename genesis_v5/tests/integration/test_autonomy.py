@@ -228,6 +228,41 @@ def test_wall_clock_ceiling_stops_a_long_run(tmp_path) -> None:
     assert state.status is TaskStatus.INTERRUPTED
 
 
+def test_retry_backoff_never_sleeps_past_the_wall_clock_ceiling(tmp_path) -> None:
+    """A retry sleep is part of the run's wall clock, so it must be clamped.
+
+    Unclamped exponential backoff can sleep far past the ceiling, letting a run
+    overshoot the bound it advertises even though every step returned quickly.
+    """
+    now = {"t": 0.0}
+    slept: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now["t"] += seconds
+
+    kernel = _ScriptedKernel([_fail("boom")])
+    loop = AutonomousLoop(
+        kernel,
+        _enabled(
+            tmp_path,
+            max_iterations=50,
+            max_retries_per_step=50,
+            max_wall_clock_seconds=10.0,
+            step_timeout_seconds=1.0,
+        ),
+        now=lambda: now["t"],
+        sleep=sleep,
+    )
+
+    result = loop.run("a task that keeps failing")
+
+    assert result.status is RunStatus.TIMED_OUT
+    assert slept, "the retry path should sleep"
+    assert sum(slept) <= 10.0 + 1e-9, "retry sleeps must not exceed the ceiling"
+    assert all(seconds <= 10.0 for seconds in slept)
+
+
 def test_wall_clock_ceiling_trips_when_a_step_times_out_past_it(tmp_path) -> None:
     """A step that hangs *and* outlives the ceiling ends the run as timed out.
 

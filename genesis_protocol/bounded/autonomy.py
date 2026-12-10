@@ -129,24 +129,40 @@ class BoundedAutonomy:
             return AutonomyDecision(False, f"resource mode '{state.mode}' blocks '{work}' work",
                                     scope, action, mode=state.mode)
 
-        # 3. rate limit (checked, not consumed - a refused action costs nothing)
-        rate = self.limiter.check(scope)
-        if not rate.allowed:
-            return AutonomyDecision(False, rate.reason, scope, action, mode=state.mode)
+        # 3. rate limit (checked, not consumed - a refused action costs nothing).
+        #    Like the gates above, an unreadable limiter denies work.
+        try:
+            rate = self.limiter.check(scope)
+            rate_allowed, rate_reason = rate.allowed, rate.reason
+        except Exception:
+            return AutonomyDecision(False, "rate limiter unavailable", scope, action,
+                                    mode=state.mode)
+        if not rate_allowed:
+            return AutonomyDecision(False, rate_reason, scope, action, mode=state.mode)
 
         # 4. runaway guard (records the attempt stream, so a loop of denied
         #    attempts is still detected)
-        finding = self.guard_for(scope).record(action, signature, progress)
+        try:
+            finding = self.guard_for(scope).record(action, signature, progress)
+        except Exception:
+            return AutonomyDecision(False, "runaway guard unavailable", scope, action,
+                                    mode=state.mode)
         if finding is not None:
             return AutonomyDecision(False, f"runaway {finding.kind}: {finding.reason}",
                                     scope, action, mode=state.mode, runaway=finding.to_dict())
 
-        # 5. budget
-        budget = self.budgets.for_scope(scope)
-        check = budget.check(cost_usd=cost_usd, tokens=tokens, tool_calls=tool_calls)
-        if not check.allowed:
-            return AutonomyDecision(False, check.reason, scope, action, mode=state.mode,
-                                    remaining=check.remaining)
+        # 5. budget - an unreadable ledger denies work rather than raising past
+        #    the gate, and nothing is consumed on a refusal.
+        try:
+            budget = self.budgets.for_scope(scope)
+            check = budget.check(cost_usd=cost_usd, tokens=tokens, tool_calls=tool_calls)
+            check_allowed, check_reason, check_remaining = (
+                check.allowed, check.reason, check.remaining)
+        except Exception:
+            return AutonomyDecision(False, "budget unavailable", scope, action, mode=state.mode)
+        if not check_allowed:
+            return AutonomyDecision(False, check_reason, scope, action, mode=state.mode,
+                                    remaining=check_remaining)
         try:
             budget.consume(cost_usd=cost_usd, tokens=tokens, tool_calls=tool_calls)
         except BudgetExceeded as exc:  # race between check and consume
