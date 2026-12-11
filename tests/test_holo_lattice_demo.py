@@ -60,3 +60,40 @@ def test_the_live_panel_reads_a_real_endpoint(client):
 def test_the_page_is_reachable_from_the_sidebar():
     nav = (__import__("pathlib").Path("web/templates/base_v4.html")).read_text()
     assert 'href="/holo/lattice"' in nav
+
+
+def test_the_ultra_view_is_an_animation_not_a_still(client):
+    html = client.get("/holo/lattice").get_data(as_text=True)
+    assert 'id="lat3d"' in html
+    assert "requestAnimationFrame" in html
+    # it must be a real search, not a decoration
+    assert "scan3" in html and "dist3" in html
+
+
+def test_the_animation_respects_reduced_motion(client):
+    html = client.get("/holo/lattice").get_data(as_text=True)
+    assert "prefers-reduced-motion" in html
+
+
+def test_the_ultra_view_says_the_extra_dimensions_are_projected(client):
+    html = client.get("/holo/lattice").get_data(as_text=True)
+    assert "projection" in html
+    assert "768-dimension" in html
+
+
+def test_the_ultra_view_is_wired_to_the_dimension_slider(client):
+    html = client.get("/holo/lattice").get_data(as_text=True)
+    # one slider drives both the statistics and the 3D view
+    assert "setDim3(d)" in html
+    assert "buildNodes(d)" in html
+
+
+def test_the_notify_workflow_only_sends_to_the_configured_admin():
+    """Outbound Telegram goes through Actions, so it must not be open-ended."""
+    path = __import__("pathlib").Path(".github/workflows/notify.yml")
+    text = path.read_text()
+    assert "workflow_dispatch" in text
+    # no push/schedule/pull_request trigger: only the owner can start it
+    assert "pull_request:" not in text and "push:" not in text and "schedule:" not in text
+    assert "TELEGRAM_ADMIN_ID" in text
+    assert "sendMessage" in text
