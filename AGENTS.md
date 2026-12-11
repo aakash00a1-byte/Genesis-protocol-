@@ -1297,6 +1297,44 @@ P8 otherwise falls back to an in-process, fail-closed `LocalKillSwitch` so the
 phase is independently mergeable. `tests/test_bounded_autonomy.py` holds
 the contract (budgets, atomicity, rate windows, loop detection, failover, degraded
 modes, refused-is-free, scope isolation, fail-closed defaults, no-widening).
+## Post-quantum escrow for the backup key (2026-11-24)
+
+`genesis_protocol/security/pq_kem.py` wraps keys with a **hybrid** KEM:
+X25519 + ML-KEM-768 (FIPS 203), combined with HKDF-SHA256 over both shared
+secrets, so a lattice break and a quantum break each have to happen. Real
+ML-KEM comes from `cryptography` (`...asymmetric.mlkem`, `MLKEM768PrivateKey`,
+`from_seed_bytes`); nothing is hand-rolled. `pq_kem.available()` reports the
+truth, and `describe()` reads sizes from the library (public 1216 B = 32 + 1184,
+ciphertext 1120 B = 32 + 1088).
+
+`genesis_protocol/recovery/escrow.py` seals `GENESIS_BACKUP_KEY` to an owner
+public key, so a lost backup key is recoverable. Neither the backup key nor the
+**private** key is ever written: the owner runs
+`python3 -m genesis_protocol.security.pq_kem gen-key`, keeps the private half
+off the machine, and `enrol(key, public)` stores only the sealed blob. A private
+key file beside the vault would make the escrow decoration (copy the directory,
+get both halves), so do not add one.
+
+Rules: no silent fall back to classical-only wrapping (missing ML-KEM raises
+`PQUnavailableError`); never claim lattice problems are *proven* hard — the
+accurate claim is "no known classical or quantum algorithm breaks it
+efficiently"; the backup container format is unchanged, so there is nothing to
+migrate. Surfaces: `GET/POST /api/recovery/escrow` (owner-only) and
+`GET /api/pq/status` (public capability). See `docs/security/PQ_ESCROW.md`.
+Tests: `tests/test_pq_kem.py`.
+
+**The "lattice" scene was renamed `mesh`.** Memory's hero draws a cubic mesh of
+nodes; the old key invited exactly this confusion with lattice cryptography. If
+you add a scene, do not name it after a cryptosystem it has nothing to do with.
+
+**`/holo/lattice` is a teaching page, not a cipher.** It shows the closest-point
+problem: exact brute force in 2D on click, a dimension slider whose numbers are
+computed in the page (points in a box = (2R+1)^d; nearest distance *sampled*
+over 120 random targets), and a live panel from `/api/pq/status`. It says
+plainly that it encrypts nothing and that ML-KEM is not proven secure.
+`tests/test_holo_lattice_demo.py` fails if the page starts promising
+"unbreakable" anything.
+
 ## Survival & disaster recovery (V7 P8B, 2026-11-10)
 
 P8B makes the system survivable: backups you can *prove* are restorable, and
@@ -2565,3 +2603,22 @@ fixes that for free by mirroring the six state files into the private dataset
   200. Restore works, not just push.
 - Only files that exist are backed up, so `data/gluten_audit.jsonl` and the task
   store appear once something writes them. Do not read an absent file as a bug.
+
+## Lattice ultra view and owner notifications (2026-11-24)
+
+- **`/holo/lattice` has a 3D ultra view.** `#lat3d` renders a rotating lattice:
+  drag orbits, wheel zooms, click drops a target and `scan3()` sorts every node
+  by distance so the scan wave *is* the brute force. `buildNodes(d)` keeps 2D a
+  plane (144 nodes) and 3D a cube (343); `d > 3` goes through a fixed seeded
+  basis and is labelled a projection, because it is one. `prefers-reduced-motion`
+  stops the spin. The honesty tests in `tests/test_holo_lattice_demo.py` still
+  forbid "unbreakable"/"military-grade" claims - do not add them back.
+- **Sending the owner a Telegram message: `.github/workflows/notify.yml`.**
+  `workflow_dispatch` with `message` (and optional `chat_id`, defaulting to
+  `TELEGRAM_ADMIN_ID`). It must stay dispatch-only and admin-targeted: the Space
+  cannot reach `api.telegram.org`, so a runner does the send, and an open
+  trigger would be an outbound channel anyone could use. A test asserts the
+  workflow has no `push`/`schedule`/`pull_request` trigger.
+- **A canvas sized only by CSS draws in a 300x150 space.** Set the backing store
+  in JS (`canvas.width = clientWidth * dpr`) and `setTransform(dpr, ...)`, then
+  draw in CSS pixels; otherwise everything renders off-centre and clipped.

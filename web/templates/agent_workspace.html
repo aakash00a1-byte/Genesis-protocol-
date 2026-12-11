@@ -98,6 +98,17 @@
 {% endblock %}
 
 {% block content %}
+{% set holo_scene = 'timeline' %}
+{% set holo_eyebrow = 'Autonomy · tasks' %}
+{% set holo_title = 'Agent workspace' %}
+{% set holo_desc = "Tasks are durable. A step is reported successful only when it succeeded; the timeline is the real task list." %}
+{% set holo_label = 'Source' %}
+{% set holo_meaning = 'Durable task store.' %}
+{% set holo_source = '/api/agent/tasks' %}
+{% set holo_count = 'tasks' %}
+{% set holo_noun = 'tasks' %}
+{% include "_holo_hero.html" %}
+
 <div class="agent-layout">
     <div class="agent-col">
         <div class="card">
