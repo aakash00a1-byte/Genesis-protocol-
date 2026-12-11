@@ -54,6 +54,20 @@ MIN_OUTPUT_RESERVE = 512
 FAILURE_TOO_LARGE = "too_large"
 FAILURE_UNAVAILABLE = "unavailable"
 
+# The aggregate is rendered into the user's chat message (Telegram caps at
+# 4096 chars), so name the first few causes and count the rest.
+MAX_REPORTED_PROVIDER_ERRORS = 5
+
+
+def _summarize_errors(errors: list[str]) -> str:
+    """Join the first few provider errors and count the remainder."""
+    shown = errors[:MAX_REPORTED_PROVIDER_ERRORS]
+    summary = "; ".join(shown)
+    remaining = len(errors) - len(shown)
+    if remaining:
+        summary += f"; (+{remaining} more provider(s) failed)"
+    return summary
+
 
 @dataclass
 class AICallResult:
@@ -279,7 +293,7 @@ class ProviderChain:
         # A provider can drop out between the availability snapshot and the loop
         # (a credential reload), leaving nothing to report. Never hand the user a
         # bare "All providers failed: " with no cause.
-        error = (f"All providers failed: {'; '.join(errors)}" if errors
+        error = (f"All providers failed: {_summarize_errors(errors)}" if errors
                  else "All providers failed: no provider was usable (unconfigured or skipped)")
 
         return AICallResult(
