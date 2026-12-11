@@ -292,6 +292,25 @@ class TestGovernor:
         assert ResourceGovernor.permits("reduced", "optional") is False
         assert ResourceGovernor.permits("normal", "optional") is True
         assert ResourceGovernor.permits("normal", "unknown-kind") is False
+        # An unrecognised mode is treated as the strictest, never as "normal".
+        assert ResourceGovernor.permits("bogus", "standard") is False
+        assert ResourceGovernor.permits("bogus", "optional") is False
+        assert ResourceGovernor.permits("bogus", "essential") is True
+
+    def test_unknown_governor_mode_refuses_standard_work_at_the_gate(self):
+        # A governor that reports a mode the gate does not recognise must not be
+        # read as "normal": the gate has to refuse standard work (fail closed).
+        class OddGovernor:
+            def evaluate(self):
+                return GovernorState(mode="bogus", reasons=["unexpected"], reading={})
+
+            @staticmethod
+            def permits(mode, work):
+                return ResourceGovernor.permits(mode, work)
+
+        auto = _autonomy(governor=OddGovernor(), limiter=RateLimiter(rate=1000))
+        denied = auto.authorize("a", "x", work="standard")
+        assert denied.allowed is False and "resource mode" in denied.reason
 
 
 # ---------------------------------------------------------------------------
