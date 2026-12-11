@@ -904,3 +904,47 @@ def test_a_failed_send_does_not_clear_the_queue(monkeypatch, tmp_path, capsys) -
     monkeypatch.setattr(relay, "_telegram_send", lambda cid, text: True)
     assert relay.relay_once() == 1
     assert deleted == ["delete"]
+
+
+def test_main_stops_at_the_wall_clock_ceiling(monkeypatch, tmp_path) -> None:
+    """``RUN_SECONDS`` must actually end the loop, not just appear in the log.
+
+    The relay is written to hold a runner for a bounded time (Actions minutes
+    are the resource it exists to spend); a loop that ignored its own ceiling
+    would run until the job was killed. Trip the ceiling with a fake clock and
+    pin that it exits.
+    """
+    from types import SimpleNamespace
+
+    relay = _load(
+        monkeypatch,
+        TELEGRAM_BOT_TOKEN="123:test",
+        RELAY_STATE_FILE=str(tmp_path / "state.json"),
+        NEWS_ENABLED="0",
+        MARKET_ENABLED="0",
+        AGENT_BRIEFING_ENABLED="0",
+        WEATHER_ENABLED="0",
+        RELAY_HEARTBEAT_HOURS="0",
+    )
+    ticks = {"count": 0, "t": 0.0}
+
+    monkeypatch.setattr(relay, "keep_awake", lambda: True)
+
+    def relay_once() -> None:
+        ticks["count"] += 1
+
+    monkeypatch.setattr(relay, "relay_once", relay_once)
+    monkeypatch.setattr(relay, "RUN_SECONDS", 5)
+    monkeypatch.setattr(relay, "TICK_SECONDS", 1)
+    monkeypatch.setattr(
+        relay,
+        "time",
+        SimpleNamespace(
+            monotonic=lambda: ticks["t"],
+            sleep=lambda seconds: ticks.__setitem__("t", ticks["t"] + seconds),
+        ),
+    )
+
+    assert relay.main() == 0
+    assert ticks["count"] == 5, "the loop must stop at the ceiling, not run on"
+    assert 5.0 <= ticks["t"] <= 6.0
