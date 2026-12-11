@@ -91,3 +91,63 @@ def test_snapshot_reports_zero_hidden_failures() -> None:
     assert snapshot["hidden_failures"] == 0
     assert len(snapshot["decisions"]) == 1
     assert snapshot["failure_count"] == 0
+
+
+SECRET = "sk-" + "a" * 32
+
+
+def test_exported_free_text_is_redacted_but_storage_is_not() -> None:
+    ledger = DecisionLedger()
+    decision = ledger.record(
+        actor="tester",
+        question=f"can I use {SECRET}?",
+        chosen="yes",
+        rationale=f"the key {SECRET} was pasted in",
+        expected_benefit="a result",
+        options=[f"use {SECRET}", "other"],
+    )
+    ledger.resolve(decision.decision_id, outcome="success", actual_benefit=f"used {SECRET}")
+
+    served = decision.to_dict()
+
+    assert SECRET not in str(served)
+    assert "[REDACTED]" in served["question"]
+    assert "[REDACTED]" in served["rationale"]
+    assert "[REDACTED]" in served["actual_benefit"]
+    assert served["options"][1] == "other"
+    # The stored object is untouched, so internal reporting is unchanged.
+    assert SECRET in decision.question
+    assert decision.outcome == "success"
+
+
+def test_failure_export_redacts_free_text() -> None:
+    ledger = FailureLedger()
+    with pytest.raises(ValueError):
+        with ledger.guard(component="x", what="boom", impact="none"):
+            raise ValueError(f"auth failed with {SECRET}")
+
+    served = ledger.failures()[0].to_dict()
+
+    assert SECRET not in str(served)
+    assert "[REDACTED]" in served["why"]
+    assert "auth failed" in served["why"]
+    assert served["surfaced"] is True
+
+
+def test_snapshot_and_benefit_report_serve_redacted_text() -> None:
+    report = TransparencyReport()
+    report.decisions.record(
+        actor="u",
+        question=f"q {SECRET}",
+        chosen="c",
+        rationale="r",
+        expected_benefit=f"b {SECRET}",
+    )
+    report.failures.record(component="x", what=f"w {SECRET}", why="why", impact="i")
+
+    snapshot = report.snapshot()
+
+    assert SECRET not in str(snapshot)
+    assert "[REDACTED]" in snapshot["decisions"][0]["question"]
+    assert "[REDACTED]" in snapshot["benefit_report"][0]["expected_benefit"]
+    assert "[REDACTED]" in snapshot["failures"][0]["what"]
