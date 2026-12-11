@@ -908,3 +908,53 @@ def test_generator_does_not_touch_the_real_backlog(tmp_path) -> None:
     assert len(out.read_text(encoding="utf-8").strip().splitlines()) == 1
     # The store's own file must not appear next to the requested output either.
     assert not (tmp_path / "backlog.jsonl").exists()
+
+
+def test_main_stops_at_the_wall_clock_ceiling(monkeypatch) -> None:
+    """``RUN_SECONDS`` must end the continuous loop, not just appear in a log.
+
+    ``self-improve.yml`` holds a runner for a bounded time, so a loop that
+    ignored its own ceiling would run until the job was killed. Trip the
+    ceiling with a fake clock and pin that ``main`` returns at it.
+    """
+    from types import SimpleNamespace
+
+    module = _load()
+    monkeypatch.setattr(module, "API_KEY", "sk-oh-test")
+    monkeypatch.setattr(module, "GITHUB_TOKEN", "gh-test")
+    monkeypatch.setattr(module, "check_openhands_credentials", lambda: (True, "ok"))
+    monkeypatch.setattr(module, "RUN_SECONDS", 3)
+    monkeypatch.setattr(module, "CYCLE_INTERVAL_SECONDS", 10)
+    monkeypatch.setattr(module, "APPROVAL_TICK_SECONDS", 1)
+
+    clock = {"t": 0.0}
+    slept: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        clock["t"] += seconds
+
+    monkeypatch.setattr(
+        module,
+        "time",
+        SimpleNamespace(
+            monotonic=lambda: clock["t"],
+            time=lambda: 0.0,
+            sleep=sleep,
+        ),
+    )
+    monkeypatch.setattr(module, "_notify", lambda *a, **k: None)
+    monkeypatch.setattr(module, "_safe_process_approvals", lambda: None)
+    monkeypatch.setattr(module, "_requeue_stuck_orders", lambda: None)
+    # A handled work order means no autonomous cycle is started.
+    monkeypatch.setattr(module, "_safe_process_work_orders", lambda: 1)
+    monkeypatch.setattr(
+        module,
+        "run_cycle",
+        lambda index: (_ for _ in ()).throw(AssertionError("must not run")),
+    )
+
+    assert module.main() == 0
+    assert clock["t"] >= 3, "the loop must run up to its ceiling"
+    assert clock["t"] <= 3 + 1 + 1e-9, "the loop must not overshoot the ceiling"
+    assert slept and all(0 < seconds <= 1 for seconds in slept)
