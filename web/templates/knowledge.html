@@ -3,6 +3,9 @@
 {% block header_title %}Knowledge{% endblock %}
 {% block content %}
 {% set holo_scene = 'graph' %}
+{% set holo_source = '/api/knowledge' %}
+{% set holo_count = 'nodes' %}
+{% set holo_noun = 'nodes' %}
 {% set holo_eyebrow = 'Science · graph' %}
 {% set holo_title = 'Knowledge graph' %}
 {% set holo_desc = "Nodes and edges GLUTEN has stored. Search runs over the same graph, so a result here is a node you can also reach from chat." %}
@@ -25,6 +28,14 @@
 (function () {
     var results = document.getElementById('kResults');
     var timer = null;
+
+    /* /api/knowledge returns nodes as a map and edges as a number, so a bare
+     * .length is undefined and the counter printed NaN. Count either shape. */
+    function size(v) {
+        if (Array.isArray(v)) return v.length;
+        if (v && typeof v === 'object') return Object.keys(v).length;
+        return typeof v === 'number' && isFinite(v) ? v : 0;
+    }
 
     function tile(label, value) {
         var card = vx.el('div', 'vx-card vx-stat');
@@ -69,16 +80,11 @@
     });
 
     vx.fetch('/api/knowledge').then(function (d) {
-        var nodes = d.nodes || [];
-        var edges = d.edges || [];
-        tile('nodes', nodes.length);
-        tile('edges', edges.length);
         var st = d.stats || {};
-        if (st && typeof st === 'object') {
-            Object.keys(st).slice(0, 2).forEach(function (k) {
-                if (typeof st[k] === 'number') tile(k.replace(/_/g, ' '), st[k]);
-            });
-        }
+        var nodes = typeof st.total_nodes === 'number' ? st.total_nodes : size(d.nodes);
+        var edges = typeof st.total_edges === 'number' ? st.total_edges : size(d.edges);
+        tile('nodes', nodes);
+        tile('edges', edges);
         vx.empty(results, 'Type to search', 'Results appear as you type.');
     }).catch(function (err) { vx.empty(results, 'Could not read the graph', err.message); });
 })();

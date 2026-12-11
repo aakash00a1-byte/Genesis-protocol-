@@ -5,6 +5,16 @@
 {% block header_sub %}Genesis · Public Science Platform{% endblock %}
 
 {% block content %}
+{% set holo_scene = 'rings' %}
+{% set holo_eyebrow = 'Genesis · runtime' %}
+{% set holo_title = 'Genesis command surface' %}
+{% set holo_desc = "Every panel below reads a live endpoint. Nothing on this page is invented; a value that cannot be read says so." %}
+{% set holo_label = 'Source' %}
+{% set holo_meaning = 'Status endpoint the ring tension is read from.' %}
+{% set holo_source = '/api/status' %}
+{% set holo_noun = 'fields' %}
+{% include "_holo_hero.html" %}
+
 <section class="gx-hero" data-gx-reveal data-cx-tilt>
     <div class="gx-hero__media">
         <div class="gx-hero__orbit" aria-hidden="true"></div>

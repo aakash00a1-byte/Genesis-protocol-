@@ -1,0 +1,290 @@
+{% extends "base_v4.html" %}
+
+{% block title %}Control Room — GENESIS{% endblock %}
+{% block header_title %}Control Room{% endblock %}
+{% block header_sub %}Genesis · Home{% endblock %}
+{% block shell_variant %}gx-shell--public gx-shell--holo{% endblock %}
+
+{% block content %}
+<section class="holo-hero" data-gx-reveal>
+    <div class="holo-hero__scene">
+        <canvas data-holo-core aria-hidden="true"></canvas>
+        <span class="holo-hero__caption">
+            Schematic · rings = immune shell · dots = agents · amber core = stored mass.
+            Not live telemetry.
+        </span>
+    </div>
+    <div class="holo-hero__body">
+        <p class="holo-eyebrow">Holo · live runtime</p>
+        <h1 class="holo-hero__title">Control Room <b>/</b> command surface</h1>
+        <p class="holo-hero__lede">
+            One home for the runtime you can actually see. Every panel reads a real
+            endpoint and carries exactly one state: live, verified, owner only,
+            unavailable or error. Nothing on this page is invented.
+        </p>
+        <div class="holo-state-row" aria-label="State vocabulary">
+            <span class="holo-state is-live">live</span>
+            <span class="holo-state is-verified">verified</span>
+            <span class="holo-state is-owner">owner only</span>
+            <span class="holo-state is-unavailable">unavailable</span>
+            <span class="holo-state is-error">error</span>
+        </div>
+    </div>
+</section>
+
+<div class="holo-grid">
+    <article class="holo-panel" data-gx-reveal>
+        <header class="holo-panel__head">
+            <span class="holo-panel__title">Runtime</span>
+            <span class="holo-state is-unavailable" id="stateStatus">unavailable</span>
+        </header>
+        <div class="holo-kv" id="statusBox"><div class="holo-empty">Reading…</div></div>
+        <p class="holo-note">/api/status</p>
+    </article>
+
+    <article class="holo-panel" data-gx-reveal>
+        <header class="holo-panel__head">
+            <span class="holo-panel__title">Providers</span>
+            <span class="holo-state is-unavailable" id="stateProviders">unavailable</span>
+        </header>
+        <div class="holo-kv" id="providerBox"><div class="holo-empty">Reading…</div></div>
+        <p class="holo-note">/api/identity</p>
+    </article>
+
+    <article class="holo-panel" data-gx-reveal>
+        <header class="holo-panel__head">
+            <span class="holo-panel__title">Capabilities</span>
+            <span class="holo-state is-unavailable" id="stateCapabilities">unavailable</span>
+        </header>
+        <div class="holo-kv" id="capabilitiesBox"><div class="holo-empty">Reading…</div></div>
+        <p class="holo-note">/api/capabilities</p>
+    </article>
+
+    <article class="holo-panel" data-gx-reveal>
+        <header class="holo-panel__head">
+            <span class="holo-panel__title">Version</span>
+            <span class="holo-state is-unavailable" id="stateVersion">unavailable</span>
+        </header>
+        <div class="holo-kv" id="versionBox"><div class="holo-empty">Reading…</div></div>
+        <p class="holo-note">/api/version</p>
+    </article>
+
+    <article class="holo-panel" data-gx-reveal>
+        <header class="holo-panel__head">
+            <span class="holo-panel__title">Agent identities</span>
+            <span class="holo-state is-unavailable" id="stateAgents">unavailable</span>
+        </header>
+        <div class="holo-kv" id="agentsBox"><div class="holo-empty">Reading…</div></div>
+        <p class="holo-note">/api/agents · owner only</p>
+    </article>
+
+    <article class="holo-panel" data-gx-reveal>
+        <header class="holo-panel__head">
+            <span class="holo-panel__title">Guardian</span>
+            <span class="holo-state is-unavailable" id="stateGuardian">unavailable</span>
+        </header>
+        <div class="holo-kv" id="guardianBox"><div class="holo-empty">Reading…</div></div>
+        <p class="holo-note">/api/guardian/status · owner only</p>
+    </article>
+
+    <article class="holo-panel" data-gx-reveal>
+        <header class="holo-panel__head">
+            <span class="holo-panel__title">Your sessions</span>
+            <span class="holo-state is-verified">verified</span>
+        </header>
+        <div class="holo-kv">
+            <div class="holo-kv__row">
+                <span class="holo-kv__key">Chats</span>
+                <span class="holo-kv__value">{{ stats.total_chats if stats and stats.total_chats is not none else 0 }}</span>
+            </div>
+            <div class="holo-kv__row">
+                <span class="holo-kv__key">Providers used</span>
+                <span class="holo-kv__value">{{ stats.providers_used if stats and stats.providers_used is not none else 0 }}</span>
+            </div>
+            <div class="holo-kv__row">
+                <span class="holo-kv__key">Last session</span>
+                <span class="holo-kv__value">{{ stats.last_chat if stats and stats.last_chat else '—' }}</span>
+            </div>
+        </div>
+        <p class="holo-note">server-rendered from chat_history</p>
+    </article>
+
+    <article class="holo-panel" data-gx-reveal>
+        <header class="holo-panel__head">
+            <span class="holo-panel__title">Recent sessions</span>
+            <span class="holo-panel__meta">{{ recent_chats[:5]|length if recent_chats else 0 }} rows</span>
+        </header>
+        {% if recent_chats %}
+        <ul class="holo-list">
+            {% for chat in recent_chats[:5] %}
+            <li>
+                <b>{{ (chat.message or 'untitled')[:48] }}</b>
+                <span>{{ chat.created_at or '—' }}</span>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <div class="holo-empty">No chat history yet.</div>
+        {% endif %}
+        <p class="holo-note">chat_history · your account only</p>
+    </article>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    function el(id) { return document.getElementById(id); }
+
+    function setState(id, kind, text) {
+        var node = el(id);
+        if (!node) return;
+        node.className = 'holo-state is-' + kind;
+        node.textContent = text || kind;
+    }
+
+    function esc(value) {
+        var d = document.createElement('div');
+        d.textContent = value == null ? '' : String(value);
+        return d.innerHTML;
+    }
+
+    function row(key, value, kind) {
+        var cls = kind ? ' is-' + kind : '';
+        return '<div class="holo-kv__row"><span class="holo-kv__key">' + esc(key) +
+            '</span><span class="holo-kv__value' + cls + '">' + esc(value) + '</span></div>';
+    }
+
+    function list(items, empty) {
+        if (!items || !items.length) return '<div class="holo-empty">' + esc(empty) + '</div>';
+        return '<ul class="holo-list">' + items.map(function (item) {
+            return '<li><b>' + esc(item[0]) + '</b><span>' + esc(item[1]) + '</span></li>';
+        }).join('') + '</ul>';
+    }
+
+    async function getJSON(url) {
+        var res = await fetch(url, { headers: { 'Accept': 'application/json' }, cache: 'no-store' });
+        if (!res.ok) {
+            var err = new Error('HTTP ' + res.status);
+            err.status = res.status;
+            throw err;
+        }
+        return res.json();
+    }
+
+    function failState(id, err) {
+        if (err && err.status === 403) {
+            setState(id, 'owner', 'owner only');
+        } else if (err && err.status === 401) {
+            setState(id, 'error', 'sign in');
+        } else {
+            setState(id, 'error', 'error');
+        }
+    }
+
+    function fmtUptime(seconds) {
+        seconds = Math.floor(seconds || 0);
+        var d = Math.floor(seconds / 86400);
+        var h = Math.floor((seconds % 86400) / 3600);
+        var m = Math.floor((seconds % 3600) / 60);
+        if (d) return d + 'd ' + h + 'h';
+        if (h) return h + 'h ' + m + 'm';
+        return m + 'm';
+    }
+
+    (async function () {
+        try {
+            var s = await getJSON('/api/status');
+            var m = s.metrics || {};
+            el('statusBox').innerHTML =
+                row('Status', s.status || 'unavailable', s.status === 'ok' ? 'live' : 'error') +
+                row('Uptime', fmtUptime(m.uptime_seconds)) +
+                row('Requests', m.request_count == null ? 'unavailable' : m.request_count) +
+                row('Errors', m.error_count == null ? 'unavailable' : m.error_count);
+            setState('stateStatus', s.status === 'ok' ? 'live' : 'error',
+                s.status === 'ok' ? 'live' : 'error');
+        } catch (err) {
+            el('statusBox').innerHTML = '<div class="holo-empty">Runtime status unavailable.</div>';
+            failState('stateStatus', err);
+        }
+
+        try {
+            var identity = await getJSON('/api/identity');
+            var providers = identity.providers || [];
+            var live = providers.filter(function (p) { return p.available; });
+            el('providerBox').innerHTML =
+                row('Live providers', live.length + ' / ' + providers.length,
+                    live.length ? 'live' : 'unavailable') +
+                list(providers.map(function (p) {
+                    return [p.name, p.available ? (p.model || 'available') : 'not configured'];
+                }), 'The runtime reports no providers.');
+            setState('stateProviders', live.length ? 'live' : 'unavailable',
+                live.length ? 'live' : 'unavailable');
+        } catch (err) {
+            el('providerBox').innerHTML = '<div class="holo-empty">Provider configuration unavailable.</div>';
+            failState('stateProviders', err);
+        }
+
+        try {
+            var c = await getJSON('/api/capabilities');
+            el('capabilitiesBox').innerHTML =
+                row('Persistent memory', c.persistent_memory ? 'yes' : 'no', c.persistent_memory ? 'live' : 'unavailable') +
+                row('Bounded code execution', c.bounded_code_execution ? 'yes' : 'no', c.bounded_code_execution ? 'live' : 'unavailable') +
+                row('Durable task state', c.durable_task_state ? 'yes' : 'no', c.durable_task_state ? 'live' : 'unavailable') +
+                row('Background autonomy', c.background_autonomy ? 'yes' : 'no', c.background_autonomy ? 'live' : 'unavailable');
+            setState('stateCapabilities', 'live', 'live');
+        } catch (err) {
+            el('capabilitiesBox').innerHTML = '<div class="holo-empty">Capabilities unavailable.</div>';
+            failState('stateCapabilities', err);
+        }
+
+        try {
+            var v = await getJSON('/api/version');
+            var version = v.version || '';
+            el('versionBox').innerHTML = row('Version', version || 'unavailable');
+            setState('stateVersion', version ? 'live' : 'unavailable',
+                version ? 'live' : 'unavailable');
+        } catch (err) {
+            el('versionBox').innerHTML = '<div class="holo-empty">Version unavailable.</div>';
+            failState('stateVersion', err);
+        }
+
+        try {
+            var agents = await getJSON('/api/agents');
+            var rows = agents.agents || [];
+            el('agentsBox').innerHTML =
+                row('Registered', agents.count == null ? rows.length : agents.count) +
+                list(rows.map(function (a) {
+                    var trust = a.trust && a.trust.level ? a.trust.level : (a.trust_level || 'unreported');
+                    return [a.name || a.id || 'agent', trust];
+                }), 'No agent identities are registered.');
+            setState('stateAgents', 'live', 'live');
+        } catch (err) {
+            el('agentsBox').innerHTML = '<div class="holo-empty">' +
+                (err && err.status === 403
+                    ? 'Owner only. Sign in with the configured owner account to read identities.'
+                    : 'Agent identities unavailable.') + '</div>';
+            failState('stateAgents', err);
+        }
+
+        try {
+            var g = await getJSON('/api/guardian/status');
+            var chain = g.chain || {};
+            var guardianOk = g.read_only === true && chain.ok !== false;
+            el('guardianBox').innerHTML =
+                row('Read only', g.read_only ? 'yes' : 'no', g.read_only ? 'verified' : 'error') +
+                row('Security events', g.security_events == null ? 'unavailable' : g.security_events) +
+                row('Chain', chain.ok == null ? 'unavailable' : (chain.ok ? 'intact' : 'broken'),
+                    chain.ok === false ? 'error' : '');
+            setState('stateGuardian', guardianOk ? 'live' : 'error', guardianOk ? 'live' : 'error');
+        } catch (err) {
+            el('guardianBox').innerHTML = '<div class="holo-empty">' +
+                (err && err.status === 403
+                    ? 'Owner only. The guardian reports to the configured owner account.'
+                    : 'Guardian status unavailable.') + '</div>';
+            failState('stateGuardian', err);
+        }
+    })();
+})();
+</script>
+{% endblock %}

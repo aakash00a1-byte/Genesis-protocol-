@@ -29,6 +29,17 @@
 {% endblock %}
 
 {% block content %}
+{% set holo_scene = 'grid' %}
+{% set holo_eyebrow = 'Science · plan' %}
+{% set holo_title = 'Roadmap' %}
+{% set holo_desc = "The honest roadmap: what is done, what is open, and what is not started." %}
+{% set holo_label = 'Source' %}
+{% set holo_meaning = 'Roadmap entries.' %}
+{% set holo_source = '/api/infinity/roadmap' %}
+{% set holo_count = 'roadmap_items' %}
+{% set holo_noun = 'items' %}
+{% include "_holo_hero.html" %}
+
 <div class="stack">
     <div class="card">
         <div class="card-title">Evolution path</div>

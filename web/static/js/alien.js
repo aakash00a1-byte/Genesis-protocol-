@@ -125,21 +125,57 @@
     })();
   }
 
-  /* ---------- hero telemetry ---------- */
+  /* ---------- hero telemetry ----------
+   * Everything printed here is read back from the bound endpoint summary
+   * (hero.__holo, set by holo-data.js). Nothing here may claim a connection
+   * the page has not made: a hero with no source says "no source". */
+  var STATE_COLOR = {
+    live: '#35e0c8',
+    verified: '#4ade80',
+    'owner only': '#ffc53d',
+    unavailable: '#6f7b8d',
+    error: '#ff4d4d'
+  };
+
   function telemetry() {
     var started = Date.now();
     Array.prototype.forEach.call(document.querySelectorAll('.vx-hero'), function (hero) {
       var box = document.createElement('div');
       box.className = 'vx-telemetry';
-      var scene = hero.dataset.scene || 'null';
+      var scene = hero.dataset.scene || 'none';
       box.innerHTML =
-        '<span><i class="vx-live-dot"></i> link stable</span>' +
-        '<span>sector ' + (Math.random() * 0xffff | 0).toString(16).toUpperCase().padStart(4, '0') + '</span>' +
+        '<span><i class="vx-live-dot"></i><b class="js-state">connecting</b></span>' +
+        '<span class="js-count">\u2014</span>' +
         '<span class="js-uptime">t+ 00:00</span>' +
         '<span>scene ' + scene + '</span>';
       hero.appendChild(box);
+
+      var stateEl = box.querySelector('.js-state');
+      var countEl = box.querySelector('.js-count');
+      var dot = box.querySelector('.vx-live-dot');
       var up = box.querySelector('.js-uptime');
+
+      function sync() {
+        var d = hero.__holo;
+        if (!d) {
+          stateEl.textContent = 'no source';
+          countEl.textContent = '\u2014';
+          dot.style.background = STATE_COLOR.unavailable;
+          dot.style.animation = 'none';
+          return;
+        }
+        stateEl.textContent = d.state;
+        var noun = d.noun || 'records';
+        countEl.textContent = d.state === 'live'
+          ? d.count + ' ' + noun
+          : 'not readable';
+        dot.style.background = STATE_COLOR[d.state] || STATE_COLOR.unavailable;
+        if (d.state !== 'live') dot.style.animation = 'none';
+      }
+
+      sync();
       setInterval(function () {
+        sync();
         var s = Math.floor((Date.now() - started) / 1000);
         var mm = String(Math.floor(s / 60)).padStart(2, '0');
         var ss = String(s % 60).padStart(2, '0');
