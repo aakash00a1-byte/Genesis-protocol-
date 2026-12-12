@@ -53,7 +53,7 @@ class CouncilMember:
 
     @property
     def ok(self) -> bool:
-        return self.error is None and bool(self.content)
+        return self.error is None and bool(self.content and self.content.strip())
 
 
 @dataclass
@@ -162,6 +162,11 @@ class LLMCouncil:
             )
             member.model = model_to_use
             member.content = response.content or ""
+            if not member.content.strip():
+                # A silent provider is a failed member, not an empty answer:
+                # record why, so an all-empty result names the cause instead
+                # of reporting "provider: None".
+                member.error = "empty response"
             member.latency_ms = int((time.monotonic() - start) * 1000)
         except Exception as exc:  # noqa: BLE001 - one member failing is expected
             member.error = f"{type(exc).__name__}: {str(exc)[:120]}"
