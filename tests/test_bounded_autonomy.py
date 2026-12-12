@@ -405,6 +405,50 @@ class TestBoundedAutonomyGate:
         denied = auto.authorize("a", "loop", signature="same")
         assert denied.allowed is False and "runaway" in denied.reason
 
+    def test_unreadable_gates_keep_the_documented_precedence(self):
+        # A gate that cannot be read must refuse, and it must not hand the
+        # decision to a later gate that also fails. Each scenario breaks one
+        # gate and makes a later one refuse; the earlier gate must win.
+        class BrokenSwitch:
+            def is_engaged(self):
+                raise OSError("kill switch unreadable")
+
+        class BrokenGovernor:
+            def evaluate(self):
+                raise OSError("resource snapshot unreadable")
+
+        class BrokenLimiter:
+            def check(self, scope):
+                raise OSError("rate state unreadable")
+
+        class BrokenGuard:
+            def record(self, action, signature, progress):
+                raise OSError("guard state unreadable")
+
+        zero_budget = BudgetLedger(default_limits=BudgetLimits(cost_usd=0.0))
+
+        # unreadable kill switch outranks a governor that would also refuse
+        auto = _autonomy(kill_switch=BrokenSwitch(), governor=_governor(99, 99, 99),
+                         limiter=RateLimiter(rate=0), budgets=zero_budget)
+        assert "kill switch" in auto.authorize("a", "x").reason
+
+        # unreadable governor outranks a rate limiter that would also refuse
+        auto = _autonomy(governor=BrokenGovernor(), limiter=RateLimiter(rate=0),
+                         budgets=zero_budget)
+        assert "resource mode unavailable" in auto.authorize("a", "x").reason
+
+        # unreadable rate limiter outranks a budget that would also refuse
+        auto = _autonomy(limiter=BrokenLimiter(), budgets=zero_budget)
+        assert "rate limiter unavailable" in auto.authorize("a", "x").reason
+
+        # unreadable runaway guard outranks a budget that would also refuse
+        auto = _autonomy(limiter=RateLimiter(rate=1000), budgets=zero_budget)
+        auto._guards["a"] = BrokenGuard()
+        assert "runaway guard unavailable" in auto.authorize("a", "x").reason
+
+        # no refusal consumed anything (a refused action is free)
+        assert zero_budget.for_scope("a").requests == 0
+
     def test_unreadable_kill_switch_fails_closed(self):
         # The emergency stop is the highest-precedence gate: if its state cannot
         # be read, the gate must refuse rather than crash or let work through.
