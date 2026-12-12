@@ -13,6 +13,7 @@ from genesis_protocol.roles.catalog import (
     get_role,
     role_ids,
 )
+from genesis_protocol.roles.duties import DUTIES, Duty, duty_for, pulse
 from genesis_protocol.roles.router import Routing, route
 from genesis_protocol.roles.bootstrap import maybe_seed_roles, roles_enabled
 from genesis_protocol.roles.service import RoleCatalog, RoleError, get_role_catalog
@@ -20,13 +21,17 @@ from genesis_protocol.roles.service import RoleCatalog, RoleError, get_role_cata
 __all__ = [
     "FORBIDDEN_ROLE_TOOLS",
     "ROLES",
+    "DUTIES",
+    "Duty",
     "Role",
     "RoleCatalog",
     "RoleError",
     "Routing",
     "get_role",
+    "duty_for",
     "get_role_catalog",
     "maybe_seed_roles",
+    "pulse",
     "role_ids",
     "roles_enabled",
     "route",

@@ -2,19 +2,35 @@
 {% block title %}Roles — GLUTEN{% endblock %}
 {% block header_title %}Roles{% endblock %}
 {% block content %}
-{% set holo_scene = 'rings' %}
-{% set holo_source = '/api/roles' %}
-{% set holo_count = 'count' %}
-{% set holo_noun = 'roles' %}
-{% set holo_eyebrow = 'Instruments · who does what' %}
-{% set holo_title = 'The specialist roles' %}
-{% set holo_desc = "Seven roles under GLUTEN. Each one names the subsystem it composes, the tools it may use, and what it never does. A role that is not registered shows as not registered — nothing here is implied." %}
-{% set holo_label = 'Matlab' %}
-{% set holo_meaning = 'GLUTEN sabse upar, uske neeche 7 kaam karne wale. Har ek ki hadd likhi hai.' %}
-{% include "_holo_hero.html" %}
+<div class="vx-eyebrow">Instruments · who does what</div>
+<h1 style="margin:4px 0 6px">The specialist roles</h1>
+<p style="margin:0 0 16px;color:var(--muted,#94a3b8);font-size:13px;max-width:820px">
+    GLUTEN at the core, the specialists orbiting it. Every node, colour and number below comes
+    from <code>/api/roles</code> and <code>/api/roles/pulse</code> — a role that is not registered
+    is drawn dashed, and a duty with nothing to measure says so instead of inventing a number.
+</p>
+
+<div class="vx-card" style="padding:0;overflow:hidden;margin-bottom:18px">
+    <canvas id="rolesCanvas" aria-label="GLUTEN and its specialist roles" role="img"
+            style="display:block;width:100%;height:440px"></canvas>
+</div>
+
 <div class="vx-grid vx-grid--stats" id="rStats" style="margin-bottom:18px"></div>
-<div class="vx-card" id="rRoot" style="margin-bottom:18px"></div>
-<div class="vx-rows" id="rRoles" style="margin-bottom:18px"></div>
+
+<div class="vx-card" id="rDetail" style="margin-bottom:18px">
+    <h3>Select a node</h3>
+    <p style="margin:6px 0 0;font-size:13px;color:var(--muted,#94a3b8)">
+        Click a node in the constellation to see what that role composes, which tools it may use,
+        and what it never does.
+    </p>
+</div>
+
+<div class="vx-card" style="margin-bottom:18px">
+    <h3 style="margin-bottom:4px">Duties <span style="font-weight:400;font-size:12px;color:var(--muted,#94a3b8)">— run on demand, never on a timer</span></h3>
+    <div class="vx-rows" id="rDuties" style="margin-top:10px"></div>
+    <button id="rPulse" class="btn btn-secondary btn-sm" type="button" style="margin-top:12px">Pulse again</button>
+</div>
+
 <div class="vx-card">
     <h3>Route a task</h3>
     <p style="margin:6px 0 10px;font-size:13px;color:var(--muted,#94a3b8)">
@@ -30,11 +46,14 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/views.js', v=asset_version) }}"></script>
+<script src="{{ url_for('static', filename='js/roles_holo.js', v=asset_version) }}"></script>
 <script>
 (function () {
     var stats = document.getElementById('rStats');
-    var rootBox = document.getElementById('rRoot');
-    var list = document.getElementById('rRoles');
+    var duties = document.getElementById('rDuties');
+    var detail = document.getElementById('rDetail');
+    var out = document.getElementById('rResult');
+    var holo = null;
 
     function tile(label, value) {
         var card = vx.el('div', 'vx-card vx-stat');
@@ -49,48 +68,67 @@
         return vx.el('span', 'vx-tag ' + (ok ? 'vx-tag--ok' : 'vx-tag--miss'), ok ? yes : no);
     }
 
-    vx.skeletons(list, 5);
-    vx.fetch('/api/roles').then(function (d) {
-        var roles = d.roles || [];
-        var tree = d.tree || {root: {}};
-        var registered = roles.filter(function (r) { return r.registered; }).length;
+    function showDetail(node) {
+        detail.innerHTML = '';
+        var head = vx.el('div');
+        head.appendChild(vx.el('h3', '', node.display_name + '  '));
+        head.appendChild(vx.el('code', '', node.role_id));
+        detail.appendChild(head);
+        detail.appendChild(vx.el('p', '', node.title + ' — ' + node.purpose));
+        detail.appendChild(vx.el('div', '', 'tools: ' + (node.tools.length ? node.tools.join(', ') : 'none')));
+        detail.appendChild(vx.el('div', '', 'never: ' + (node.never.join('; ') || 'nothing declared')));
+        var flags = vx.el('div');
+        flags.appendChild(tag(node.registered, 'registered', 'not registered'));
+        flags.appendChild(document.createTextNode(' '));
+        flags.appendChild(tag(node.available, 'available', 'unavailable'));
+        detail.appendChild(flags);
+        if (node.duty) {
+            detail.appendChild(vx.el('div', '',
+                'duty · ' + node.duty.duty + ' · ' + node.duty.status + ' · ' + node.duty.detail));
+        }
+    }
 
-        tile('roles', roles.length);
-        tile('registered', registered);
-        tile('available', roles.filter(function (r) { return r.available; }).length);
-
-        rootBox.innerHTML = '';
-        rootBox.appendChild(vx.el('h3', '', tree.root.name ? tree.root.name.toUpperCase() : 'GLUTEN'));
-        rootBox.appendChild(vx.el('p', '',
-            tree.root.registered
-                ? 'Root identity ' + tree.root.agent_id + ' — the seven roles hang from it, so a role can never hold more than GLUTEN.'
-                : 'Root identity is not registered on this deployment. Set GLUTEN_ROLES_ENABLED=1 in the Space secrets to seed it at boot.'));
-        rootBox.appendChild(tag(tree.root.registered, 'registered', 'not registered'));
-
-        list.innerHTML = '';
-        roles.forEach(function (role) {
+    function renderDuties(results) {
+        duties.innerHTML = '';
+        results.forEach(function (result) {
             var row = vx.el('div', 'vx-row');
             var left = vx.el('div');
-            var title = vx.el('div');
-            title.appendChild(vx.el('strong', '', role.display_name));
-            title.appendChild(vx.el('code', '', ' ' + role.role_id));
-            left.appendChild(title);
-            left.appendChild(vx.el('div', '', role.title + ' — ' + role.purpose));
-            left.appendChild(vx.el('div', '', 'tools: ' + (role.tools || []).join(', ')));
-            if ((role.tools_missing || []).length) {
-                left.appendChild(vx.el('div', '', 'missing tools: ' + role.tools_missing.join(', ')));
-            }
-            left.appendChild(vx.el('div', '', 'never: ' + (role.never || []).join('; ')));
+            left.appendChild(vx.el('strong', '', result.role_id));
+            left.appendChild(vx.el('div', '', result.duty + ' — ' + result.detail));
             row.appendChild(left);
-            row.appendChild(tag(role.registered, 'registered', 'not registered'));
-            row.appendChild(tag(role.available, 'available', 'unavailable'));
-            list.appendChild(row);
+            row.appendChild(tag(result.status === 'ok', result.status, result.status));
+            duties.appendChild(row);
         });
-    }).catch(function (err) { vx.empty(list, 'Could not read the roles', err.message); });
+    }
+
+    function pulse() {
+        return vx.fetch('/api/roles/pulse').then(function (d) {
+            renderDuties(d.pulse || []);
+            if (holo) holo.setPulse(d.pulse || []);
+            return d;
+        });
+    }
+
+    vx.skeletons(duties, 6);
+    vx.fetch('/api/roles').then(function (d) {
+        holo = window.RolesHolo ? RolesHolo.mount(document.getElementById('rolesCanvas'), {
+            onSelect: showDetail
+        }) : null;
+        if (holo) holo.setRoles(d);
+
+        var roles = d.roles || [];
+        tile('roles', roles.length);
+        tile('registered', roles.filter(function (r) { return r.registered; }).length);
+        tile('available', roles.filter(function (r) { return r.available; }).length);
+        return pulse();
+    }).catch(function (err) { vx.empty(duties, 'Could not read the roles', err.message); });
+
+    document.getElementById('rPulse').addEventListener('click', function () {
+        pulse().catch(function (err) { vx.toast('pulse failed: ' + err.message, 'error'); });
+    });
 
     function route() {
         var task = (document.getElementById('rTask').value || '').trim();
-        var out = document.getElementById('rResult');
         if (!task) { out.textContent = 'type a task first'; return; }
         vx.fetch('/api/roles?task=' + encodeURIComponent(task)).then(function (d) {
             var r = d.routing || {};
@@ -99,8 +137,9 @@
             } else if (!r.role_id) {
                 out.textContent = 'not routed: ' + r.reason;
             } else {
-                out.textContent = '-> ' + r.role_id + ' (confidence ' + r.confidence + ', matched: ' +
-                    (r.matched || []).join(', ') + ')';
+                out.textContent = '-> ' + r.role_id + ' (confidence ' + r.confidence +
+                    ', matched: ' + (r.matched || []).join(', ') + ')';
+                if (holo) holo.routeTo(r.role_id);
             }
         }).catch(function (err) { out.textContent = 'error: ' + err.message; });
     }

@@ -163,6 +163,20 @@ ROLES: Tuple[Role, ...] = (
         ),
         accepts=("optimize", "cost", "budget", "tokens", "kharcha"),
     ),
+    Role(
+        role_id="simulate",
+        display_name="Pandora",
+        title="Scenario simulation",
+        purpose="Run a scenario in the sandbox and compare outcomes, and call it a simulation.",
+        backs=("genesis_protocol.evolution.experiment", "genesis_protocol.agentic.sandbox"),
+        tools=("calculator", "json"),
+        never=(
+            "claims a simulated outcome is what really happened",
+            "touches the live tree or a real account",
+            "predicts an event and presents the prediction as fact",
+        ),
+        accepts=("simulate", "simulation", "scenario", "what if", "predict"),
+    ),
 )
 
 _BY_ID: Dict[str, Role] = {role.role_id: role for role in ROLES}

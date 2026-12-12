@@ -2667,9 +2667,34 @@ Rules:
   `GLUTEN_ROLES_ENABLED=1` is the owner approval; `roles/bootstrap.py` seeds the
   tree at boot (idempotent, never blocks startup, no flag = no-op) because a
   Space container has no durable disk. `GLUTEN_OWNER_IDS` supplies `owner_id`.
+- **Eight specialists.** The seven are `research` (Echidna), `security`
+  (Satella), `recovery` (Minerva), `data` (Daphne), `verify` (Typhon),
+  `interface` (Carmilla) and `optimize` (Sekhmet). The eighth is `simulate`
+  (Pandora), a sandboxed scenario simulator whose grant is only `calculator`
+  and `json`; it never claims a simulated outcome is what really happened, and
+  it never touches the live tree.
+- **Every role has a duty** (`roles/duties.py`): one read-only measurement of
+  the subsystem it composes - the audit denial count, backup readiness, memory
+  rows, provider pulse, spend meter, sandbox check. `GET /api/roles/pulse`
+  runs them on demand. This is *not* a scheduler: nothing runs on a timer,
+  `background_autonomy` stays `false`, and a duty with nothing to measure
+  reports `missing` instead of inventing a number.
+- **Chat is wired to the roles** (`roles/integration.py`). `Agent.process`
+  routes the question (keyword scoring, no model call) and appends a footer
+  naming the role **only when one of that role's own tools actually ran**. A
+  privileged request is refused out loud ("needs the owner, not an agent").
+  `AgentResponse.role_id` and the `/api/chat` `role` field carry the same
+  answer, so a claim in the text and a claim in the JSON cannot disagree.
+- **The `/roles` page is a holographic constellation**
+  (`web/static/js/roles_holo.js`): GLUTEN at the core, one hex node per role,
+  coloured by the status its duty reported, with a packet travelling the edge
+  when a duty pulses or a task is routed. Nodes, colours and numbers come from
+  the API - an unregistered role is drawn dashed. Pure canvas, no dependency,
+  ~30fps, paused when hidden, single still frame under
+  `prefers-reduced-motion`.
 - **Surface:** `GET /api/roles` (login-scoped, read-only) plus `?task=...` to
-  preview a routing, and the `/roles` page. No route seeds anything -
-  registration stays an owner script (`scripts/seed_roles.py --owner-approved`,
-  `--flat` for no tree).
+  preview a routing, `GET /api/roles/pulse`, and the `/roles` page. No route
+  seeds anything - registration stays an owner script
+  (`scripts/seed_roles.py --owner-approved`, `--flat` for no tree).
 - Do not add a second role/permission engine: `AgentPolicy` still decides
   whether a tool runs, and `coordination/registry.py` still derives manifests.

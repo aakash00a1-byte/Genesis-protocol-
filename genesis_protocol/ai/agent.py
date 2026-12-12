@@ -64,6 +64,7 @@ class AgentResponse:
     memory_used: bool = False
     execution_time_ms: int = 0
     error: Optional[str] = None
+    role_id: Optional[str] = None
     
     def __post_init__(self):
         if self.tools_used is None:
@@ -127,6 +128,7 @@ class GenesisAgent:
 
         # Tools used by the request currently being processed (reset per request).
         self._tools_used: List[str] = []
+        self._role_routing = None
 
         # Update Claude availability
         self._update_claude_status()
@@ -253,6 +255,7 @@ class GenesisAgent:
             # ['calculator', 'calculator'].
             self.mode_manager.reset_to_normal()
             self._tools_used = []
+            self._role_routing = self._route_to_role(query)
 
             # An explicit code approval is handled before anything else: the
             # message is a command, not a question, and the code it releases is
@@ -351,6 +354,8 @@ class GenesisAgent:
             
             # Append the deterministic sources list for live-info answers.
             response_content = response_content + self._sources_footer()
+            # Name the role only when one of its own tools actually ran.
+            response_content = response_content + self._role_footer()
 
             return AgentResponse(
                 success=True,
@@ -361,6 +366,7 @@ class GenesisAgent:
                 quality_score=quality_score,
                 planning_active=is_autonomous,
                 tools_used=tools_used,
+                role_id=(self._role_routing or {}).get("role_id"),
                 memory_used=bool(memory_context),
                 execution_time_ms=execution_time
             )
@@ -1150,6 +1156,24 @@ class GenesisAgent:
         if not lines:
             return ""
         return "\n\n---\nSources (labels and links come from the search tool):\n" + "\n".join(lines)
+
+    def _route_to_role(self, query: str):
+        """Route the question to a specialist role (keyword scoring, no model)."""
+        try:
+            from genesis_protocol.roles.integration import chat_role
+
+            return chat_role(query)
+        except Exception:
+            return None
+
+    def _role_footer(self) -> str:
+        """Which role ran a tool, or the stated refusal. Empty when neither."""
+        try:
+            from genesis_protocol.roles.integration import role_footer
+
+            return role_footer(getattr(self, '_role_routing', None), self._get_tools_used())
+        except Exception:
+            return ""
 
     def _record_tool_use(self, tool_name: str):
         """Record a tool used by the request currently being processed."""
