@@ -1,8 +1,9 @@
 """Tests for the transparency layer: no hidden failures, visible benefits."""
 from __future__ import annotations
 
-import pytest
+import json
 
+import pytest
 from genesis.bootstrap import build
 from genesis.config.settings import Env, GenesisConfig
 from genesis.kernel.kernel import KernelRequest
@@ -151,3 +152,46 @@ def test_snapshot_and_benefit_report_serve_redacted_text() -> None:
     assert "[REDACTED]" in snapshot["decisions"][0]["question"]
     assert "[REDACTED]" in snapshot["benefit_report"][0]["expected_benefit"]
     assert "[REDACTED]" in snapshot["failures"][0]["what"]
+
+
+def test_signal_collector_redacts_failure_free_text() -> None:
+    """The collector reads the stored failure object, not its redacted to_dict()."""
+    from genesis.evolution.signals import SignalCollector
+
+    ledger = FailureLedger()
+    ledger.record(
+        component=f"svc-{SECRET}",
+        what=f"bad key {SECRET}",
+        why=f"auth failed with {SECRET}",
+        impact=f"leaked {SECRET}",
+    )
+
+    served = SignalCollector(failure_ledger=ledger).weaknesses()[0].to_dict()
+
+    assert SECRET not in str(served)
+    assert "[REDACTED]" in served["why"]
+    assert "auth failed" in served["why"]
+
+
+def test_evolution_report_does_not_re_export_a_ledger_secret() -> None:
+    """A failure ledger secret must not reach the report or its proposals."""
+    from genesis.evolution.evolution import EvolutionAgent, EvolutionConfig
+    from genesis.evolution.signals import SignalCollector
+
+    ledger = FailureLedger()
+    ledger.record(
+        component="relay",
+        what=f"boom {SECRET}",
+        why=f"token {SECRET}",
+        impact="none",
+    )
+    agent = EvolutionAgent(
+        config=EvolutionConfig(enabled=True, persist=False),
+        collector=SignalCollector(failure_ledger=ledger),
+        store=None,
+    )
+
+    report = agent.observe()
+
+    assert SECRET not in json.dumps(report.to_dict())
+    assert "[REDACTED]" in report.signals[0]["why"]
