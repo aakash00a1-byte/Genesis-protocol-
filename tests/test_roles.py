@@ -53,7 +53,7 @@ def _canonical_tools():
 # -- the catalog --------------------------------------------------------------
 
 
-def test_seven_roles_with_stable_ids():
+def test_eight_roles_with_stable_ids():
     assert role_ids() == [
         "research",
         "security",
@@ -62,9 +62,18 @@ def test_seven_roles_with_stable_ids():
         "verify",
         "interface",
         "optimize",
+        "simulate",
     ]
-    assert len(ROLES) == 7
-    assert len({role.display_name for role in ROLES}) == 7
+    assert len(ROLES) == 8
+    assert len({role.display_name for role in ROLES}) == 8
+
+
+def test_pandora_is_a_sandboxed_simulator_not_an_executor():
+    role = get_role("simulate")
+    assert role.display_name == "Pandora"
+    assert set(role.tools) <= {"calculator", "json"}
+    assert any("sandbox" in module for module in role.backs)
+    assert any("simulat" in line for line in role.never)
 
 
 def test_every_role_names_a_real_subsystem():
@@ -167,7 +176,7 @@ def test_registration_requires_owner_approval(catalog):
 
 def test_registration_creates_one_identity_per_role(catalog):
     result = catalog.seed(owner_approved=True, owner_id=1)
-    assert result["count"] == 7
+    assert result["count"] == 8
     assert result["skipped"] == []
     roles = {agent.role for agent in catalog.identities.list_agents()}
     assert roles == set(role_ids())
@@ -206,7 +215,7 @@ def test_a_role_can_be_seeded_under_a_sufficient_parent(catalog):
         owner_approved=True,
     )
     result = catalog.seed(owner_approved=True, owner_id=1, parent_id=parent.agent_id)
-    assert result["count"] == 7
+    assert result["count"] == 8
     for agent in catalog.identities.list_agents():
         if agent.agent_id == parent.agent_id:
             continue
@@ -219,14 +228,14 @@ def test_a_role_can_be_seeded_under_a_sufficient_parent(catalog):
 def test_status_is_read_only_and_reports_the_truth(catalog):
     status = catalog.status()
     assert status["read_only"] is True
-    assert status["count"] == 7
+    assert status["count"] == 8
     assert status["registered"] == 0
-    assert status["available"] == 7
+    assert status["available"] == 8
     assert status["unknown_grants"] == {}
     assert status["forbidden_grants"] == {}
 
     catalog.seed(owner_approved=True, owner_id=1)
-    assert catalog.status()["registered"] == 7
+    assert catalog.status()["registered"] == 8
 
 
 def test_describe_reports_a_missing_tool_rather_than_hiding_it():
@@ -269,7 +278,7 @@ def test_api_roles_reports_the_catalog(client):
     r = client.get("/api/roles")
     assert r.status_code == 200
     body = r.get_json()
-    assert body["count"] == 7
+    assert body["count"] == 8
     ids = [role["role_id"] for role in body["roles"]]
     assert ids == role_ids()
     for role in body["roles"]:
@@ -308,11 +317,11 @@ def test_seed_tree_requires_owner_approval(catalog):
 def test_seed_tree_registers_gluten_and_seven_children(catalog):
     result = catalog.seed_tree(owner_approved=True, owner_id=1)
     assert result["root_created"] is True
-    assert result["count"] == 8
+    assert result["count"] == 9
     tree = catalog.tree()
     assert tree["root"]["registered"] is True
     assert tree["root"]["name"] == "gluten"
-    assert tree["agents"] == 8
+    assert tree["agents"] == 9
     assert sorted(tree["children"]) == sorted(role_ids())
 
     root = catalog.identities.get(result["root"])
@@ -339,7 +348,7 @@ def test_seed_tree_is_idempotent(catalog):
     assert second["root"] == first["root"]
     assert second["root_created"] is False
     assert second["count"] == 0
-    assert len(catalog.identities.list_agents()) == 8
+    assert len(catalog.identities.list_agents()) == 9
 
 
 def test_tree_reports_zero_when_nothing_is_registered(catalog):
@@ -383,7 +392,7 @@ def test_boot_seed_registers_the_tree_when_enabled(monkeypatch, catalog):
     monkeypatch.setattr("genesis_protocol.roles.get_role_catalog", lambda: catalog)
     result = bootstrap.maybe_seed_roles()
     assert result["enabled"] is True and result["seeded"] is True
-    assert result["count"] == 8
+    assert result["count"] == 9
     assert all(a.owner_id == 7 for a in catalog.identities.list_agents())
 
 
@@ -427,3 +436,141 @@ def test_roles_page_reads_the_api_and_hardcodes_no_names(client):
     # The names come from the API; a hardcoded label would drift from the catalog.
     for role in ROLES:
         assert role.display_name not in html
+
+
+# -- duties: one real measurement per role ------------------------------------
+
+
+def test_every_role_has_a_duty():
+    from genesis_protocol.roles.duties import DUTIES, duty_for
+
+    assert {d.role_id for d in DUTIES} == set(role_ids())
+    for role_id in role_ids():
+        duty = duty_for(role_id)
+        assert duty is not None
+        assert duty.name and duty.detail
+
+
+def test_duties_are_not_a_background_scheduler():
+    # The repo promises no timer-driven autonomy; a duty runs only when asked.
+    from genesis_protocol.roles import duties
+
+    source = open(duties.__file__, encoding="utf-8").read()
+    for forbidden in ("threading.Thread", "asyncio.create_task", "sched.scheduler",
+                      "while True", "APScheduler"):
+        assert forbidden not in source
+
+
+def test_pulse_runs_every_duty_in_catalog_order():
+    from genesis_protocol.roles.duties import pulse
+
+    results = pulse()
+    assert [r["role_id"] for r in results] == role_ids()
+    for result in results:
+        assert result["status"] in {"ok", "degraded", "missing", "error"}
+        assert result["detail"]
+        assert isinstance(result["duration_ms"], int)
+
+
+def test_a_duty_reports_missing_rather_than_inventing(monkeypatch):
+    from genesis_protocol.roles import duties
+
+    monkeypatch.delenv("GENESIS_BACKUP_KEY", raising=False)
+    result = duties.duty_for("recovery").run()
+    assert result["status"] == "missing"
+    assert result["ok"] is None
+    assert "GENESIS_BACKUP_KEY" in result["detail"]
+
+
+def test_a_broken_duty_is_an_error_not_a_crash(monkeypatch):
+    from genesis_protocol.roles import duties
+
+    def boom():
+        raise RuntimeError("probe exploded")
+
+    duty = duties.Duty("research", "broken", "broken on purpose", boom)
+    result = duty.run()
+    assert result["status"] == "error"
+    assert "RuntimeError" in result["detail"]
+
+
+def test_pulse_for_one_role_returns_only_that_role():
+    from genesis_protocol.roles.duties import pulse
+
+    results = pulse("security")
+    assert len(results) == 1
+    assert results[0]["role_id"] == "security"
+    assert pulse("pandora") == []
+
+
+def test_api_roles_pulse_requires_a_login(client):
+    assert client.get("/api/roles/pulse").status_code == 401
+
+
+def test_api_roles_pulse_reports_every_role(client):
+    with client.session_transaction() as sess:
+        sess["user_id"] = 1
+    body = client.get("/api/roles/pulse").get_json()
+    assert body["count"] == 8
+    assert {r["role_id"] for r in body["pulse"]} == set(role_ids())
+
+
+def test_api_roles_pulse_404s_on_an_unknown_role(client):
+    with client.session_transaction() as sess:
+        sess["user_id"] = 1
+    assert client.get("/api/roles/pulse?role=pandora").status_code == 404
+
+
+# -- the chat path ------------------------------------------------------------
+
+
+def test_chat_role_routes_a_question_without_a_model():
+    from genesis_protocol.roles.integration import chat_role
+
+    routed = chat_role("latest news about AI regulation")
+    assert routed["role_id"] == "research"
+    assert routed["display_name"] == "Echidna"
+    assert "web_search" in routed["tools"]
+    assert routed["refused"] is False
+
+
+def test_chat_role_reports_a_privileged_request_as_refused():
+    from genesis_protocol.roles.integration import chat_role
+
+    routed = chat_role("deploy the app to production")
+    assert routed["refused"] is True
+    assert "privileged" in routed["reason"]
+
+
+def test_a_role_is_named_only_when_its_own_tool_ran():
+    from genesis_protocol.roles.integration import chat_role, role_footer
+
+    routed = chat_role("latest news about AI regulation")
+    assert "Echidna" in role_footer(routed, ["web_search"])
+    # The tool that ran is not this role's, so the role is not claimed.
+    assert role_footer(routed, ["calculator"]) == ""
+    assert role_footer(routed, []) == ""
+
+
+def test_a_refusal_is_stated_even_when_no_tool_ran():
+    from genesis_protocol.roles.integration import chat_role, role_footer
+
+    footer = role_footer(chat_role("merge the pull request"), [])
+    assert "refused" in footer.lower()
+    assert "owner" in footer.lower()
+
+
+def test_an_unrouted_question_gets_no_footer():
+    from genesis_protocol.roles.integration import chat_role, role_footer
+
+    routed = chat_role("zzz qqq")
+    assert routed["role_id"] is None
+    assert role_footer(routed, ["web_search"]) == ""
+    assert role_footer(None, ["web_search"]) == ""
+
+
+def test_agent_response_carries_the_routed_role():
+    from genesis_protocol.ai.agent import AgentResponse
+
+    assert AgentResponse(success=True, response="x", mode="normal").role_id is None
+    assert AgentResponse(success=True, response="x", mode="normal", role_id="research").role_id == "research"

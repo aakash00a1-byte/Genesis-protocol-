@@ -1137,6 +1137,7 @@ def api_chat():
             'mode': result.mode,
             'planning': result.planning_active,
             'tools_used': result.tools_used,
+            'role': getattr(result, 'role_id', None),
             'tokens': tokens_estimate
         })
         
@@ -1620,6 +1621,23 @@ def api_roles_list():
     if task:
         payload['routing'] = catalog.route(task[:500])
     return jsonify(payload)
+
+
+@app.route('/api/roles/pulse', methods=['GET'])
+@login_required
+def api_roles_pulse():
+    """Run each role's duty once and report what it measured.
+
+    Read-only and on demand: nothing here runs on a timer, and a duty with
+    nothing to measure reports ``missing`` rather than a made-up number.
+    """
+    from genesis_protocol.roles.duties import pulse
+
+    role_id = (request.args.get('role') or '').strip()
+    results = pulse(role_id or None)
+    if role_id and not results:
+        return jsonify({'error': f"unknown role '{role_id}'"}), 404
+    return jsonify({'count': len(results), 'pulse': results})
 
 
 @app.route('/api/agent/skill', methods=['POST'])
