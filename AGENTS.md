@@ -1365,8 +1365,14 @@ domain-separation salt), so any long stable string works - there is no
 base64/Fernet format to generate. It must never change: the same passphrase
 reproduces the same key, and rotating it strands every existing container
 (`scripts/migrate_backup_vault.py --new-key` re-seals them first). It is set on
-the Space and a copy lives outside the repo at `~/.genesis-backup-key` (mode
-600), because the HF API cannot read a secret value back.
+the Space, and the HF API cannot read a secret value back, so **the owner's
+password manager is the only durable holder** - an agent-generated key written
+to the sandbox home is not durable: a copy at `~/.genesis-backup-key` (mode 600)
+disappeared within minutes on 2026-12-12, while the key stayed live in the Space
+secret. A key nobody else holds means a lost Space is a lost backup set, so the
+owner should set this secret themselves. If they do, delete the old
+`data/backups/*.gbk` + `index.jsonl` from the dataset first, because those
+containers are sealed with the previous key and can never be opened again.
 
 **A backup now happens on every boot** (`_backup_state_on_boot()` in
 `web/app.py`): capture the six state files, verify the container against its
