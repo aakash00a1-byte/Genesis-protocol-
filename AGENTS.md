@@ -2657,8 +2657,19 @@ Rules:
   understanding. A privileged operation is refused *before* any role is
   considered - routing a deploy to a role would imply the role may do it.
   No match returns `role_id=None` with a reason, never a guess.
-- **Surface:** `GET /api/roles` (login-scoped, read-only), plus
-  `?task=...` to preview a routing. There is no `/roles` page yet, and no route
-  seeds anything - registration stays an owner script.
+- **The tree.** `seed_tree()` registers `gluten` (role `gluten`) as the root
+  and the seven roles beneath it, so every child grant is a subset of the
+  root's - 8 agent identities in total. `/roles` (page) and `GET /api/roles`
+  both read this live and show `registered` / `available` per role; the names
+  come from the catalog, never hardcoded in the template.
+- **One secret seeds it, not eight.** A role uses the existing provider chain,
+  so no per-role credential exists or is needed. The Space secret
+  `GLUTEN_ROLES_ENABLED=1` is the owner approval; `roles/bootstrap.py` seeds the
+  tree at boot (idempotent, never blocks startup, no flag = no-op) because a
+  Space container has no durable disk. `GLUTEN_OWNER_IDS` supplies `owner_id`.
+- **Surface:** `GET /api/roles` (login-scoped, read-only) plus `?task=...` to
+  preview a routing, and the `/roles` page. No route seeds anything -
+  registration stays an owner script (`scripts/seed_roles.py --owner-approved`,
+  `--flat` for no tree).
 - Do not add a second role/permission engine: `AgentPolicy` still decides
   whether a tool runs, and `coordination/registry.py` still derives manifests.

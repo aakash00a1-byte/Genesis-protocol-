@@ -1611,7 +1611,11 @@ def api_roles_list():
     from genesis_protocol.roles import get_role_catalog
 
     catalog = get_role_catalog()
-    payload = {'count': len(catalog.roles()), 'roles': catalog.roles()}
+    payload = {
+        'count': len(catalog.roles()),
+        'roles': catalog.roles(),
+        'tree': catalog.tree(),
+    }
     task = (request.args.get('task') or '').strip()
     if task:
         payload['routing'] = catalog.route(task[:500])
@@ -2323,6 +2327,19 @@ def _restore_state_on_boot():
 _restore_state_on_boot()
 
 init_db()
+
+
+def _seed_roles_on_boot():
+    try:
+        from genesis_protocol.roles.bootstrap import maybe_seed_roles
+
+        return maybe_seed_roles()
+    except Exception as exc:  # never block startup on a role problem
+        print(f"roles seeding skipped: {type(exc).__name__}: {exc}")
+        return {'enabled': False, 'seeded': False}
+
+
+_roles_boot = _seed_roles_on_boot()
 
 
 @app.route('/api/debug', methods=['GET'])
@@ -4573,6 +4590,7 @@ def api_investigation_defence():
 _FEATURE_PAGES = [
     ('/capabilities', 'capabilities.html'),
     ('/agents', 'agents.html'),
+    ('/roles', 'roles.html'),
     ('/models', 'models.html'),
     ('/knowledge', 'knowledge.html'),
     ('/memory', 'memory.html'),

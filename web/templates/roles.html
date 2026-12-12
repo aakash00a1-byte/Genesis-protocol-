@@ -1,0 +1,113 @@
+{% extends "base_v4.html" %}
+{% block title %}Roles — GLUTEN{% endblock %}
+{% block header_title %}Roles{% endblock %}
+{% block content %}
+{% set holo_scene = 'rings' %}
+{% set holo_source = '/api/roles' %}
+{% set holo_count = 'count' %}
+{% set holo_noun = 'roles' %}
+{% set holo_eyebrow = 'Instruments · who does what' %}
+{% set holo_title = 'The specialist roles' %}
+{% set holo_desc = "Seven roles under GLUTEN. Each one names the subsystem it composes, the tools it may use, and what it never does. A role that is not registered shows as not registered — nothing here is implied." %}
+{% set holo_label = 'Matlab' %}
+{% set holo_meaning = 'GLUTEN sabse upar, uske neeche 7 kaam karne wale. Har ek ki hadd likhi hai.' %}
+{% include "_holo_hero.html" %}
+<div class="vx-grid vx-grid--stats" id="rStats" style="margin-bottom:18px"></div>
+<div class="vx-card" id="rRoot" style="margin-bottom:18px"></div>
+<div class="vx-rows" id="rRoles" style="margin-bottom:18px"></div>
+<div class="vx-card">
+    <h3>Route a task</h3>
+    <p style="margin:6px 0 10px;font-size:13px;color:var(--muted,#94a3b8)">
+        Routing is deterministic and refuses a privileged operation before any role is considered.
+    </p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="rTask" class="input" type="text" placeholder="e.g. restore the backup" style="flex:1;min-width:220px">
+        <button id="rGo" class="btn btn-secondary btn-sm" type="button">Route</button>
+    </div>
+    <div id="rResult" style="margin-top:10px;font-size:13px;color:var(--muted,#94a3b8)"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/views.js', v=asset_version) }}"></script>
+<script>
+(function () {
+    var stats = document.getElementById('rStats');
+    var rootBox = document.getElementById('rRoot');
+    var list = document.getElementById('rRoles');
+
+    function tile(label, value) {
+        var card = vx.el('div', 'vx-card vx-stat');
+        var num = vx.el('div', 'vx-stat__num', '0');
+        card.appendChild(num);
+        card.appendChild(vx.el('div', 'vx-stat__label', label));
+        stats.appendChild(card);
+        vx.countUp(num, value);
+    }
+
+    function tag(ok, yes, no) {
+        return vx.el('span', 'vx-tag ' + (ok ? 'vx-tag--ok' : 'vx-tag--miss'), ok ? yes : no);
+    }
+
+    vx.skeletons(list, 5);
+    vx.fetch('/api/roles').then(function (d) {
+        var roles = d.roles || [];
+        var tree = d.tree || {root: {}};
+        var registered = roles.filter(function (r) { return r.registered; }).length;
+
+        tile('roles', roles.length);
+        tile('registered', registered);
+        tile('available', roles.filter(function (r) { return r.available; }).length);
+
+        rootBox.innerHTML = '';
+        rootBox.appendChild(vx.el('h3', '', tree.root.name ? tree.root.name.toUpperCase() : 'GLUTEN'));
+        rootBox.appendChild(vx.el('p', '',
+            tree.root.registered
+                ? 'Root identity ' + tree.root.agent_id + ' — the seven roles hang from it, so a role can never hold more than GLUTEN.'
+                : 'Root identity is not registered on this deployment. Set GLUTEN_ROLES_ENABLED=1 in the Space secrets to seed it at boot.'));
+        rootBox.appendChild(tag(tree.root.registered, 'registered', 'not registered'));
+
+        list.innerHTML = '';
+        roles.forEach(function (role) {
+            var row = vx.el('div', 'vx-row');
+            var left = vx.el('div');
+            var title = vx.el('div');
+            title.appendChild(vx.el('strong', '', role.display_name));
+            title.appendChild(vx.el('code', '', ' ' + role.role_id));
+            left.appendChild(title);
+            left.appendChild(vx.el('div', '', role.title + ' — ' + role.purpose));
+            left.appendChild(vx.el('div', '', 'tools: ' + (role.tools || []).join(', ')));
+            if ((role.tools_missing || []).length) {
+                left.appendChild(vx.el('div', '', 'missing tools: ' + role.tools_missing.join(', ')));
+            }
+            left.appendChild(vx.el('div', '', 'never: ' + (role.never || []).join('; ')));
+            row.appendChild(left);
+            row.appendChild(tag(role.registered, 'registered', 'not registered'));
+            row.appendChild(tag(role.available, 'available', 'unavailable'));
+            list.appendChild(row);
+        });
+    }).catch(function (err) { vx.empty(list, 'Could not read the roles', err.message); });
+
+    function route() {
+        var task = (document.getElementById('rTask').value || '').trim();
+        var out = document.getElementById('rResult');
+        if (!task) { out.textContent = 'type a task first'; return; }
+        vx.fetch('/api/roles?task=' + encodeURIComponent(task)).then(function (d) {
+            var r = d.routing || {};
+            if (r.refused) {
+                out.textContent = 'refused: ' + r.reason;
+            } else if (!r.role_id) {
+                out.textContent = 'not routed: ' + r.reason;
+            } else {
+                out.textContent = '-> ' + r.role_id + ' (confidence ' + r.confidence + ', matched: ' +
+                    (r.matched || []).join(', ') + ')';
+            }
+        }).catch(function (err) { out.textContent = 'error: ' + err.message; });
+    }
+    document.getElementById('rGo').addEventListener('click', route);
+    document.getElementById('rTask').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') route();
+    });
+})();
+</script>
+{% endblock %}

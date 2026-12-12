@@ -294,3 +294,136 @@ def test_api_roles_refuses_a_privileged_task(client):
     routing = r.get_json()["routing"]
     assert routing["role_id"] is None
     assert routing["refused"] is True
+
+
+# -- the tree: GLUTEN as the root ---------------------------------------------
+
+
+def test_seed_tree_requires_owner_approval(catalog):
+    with pytest.raises(RoleError):
+        catalog.seed_tree(owner_approved=False)
+    assert catalog.identities.list_agents() == []
+
+
+def test_seed_tree_registers_gluten_and_seven_children(catalog):
+    result = catalog.seed_tree(owner_approved=True, owner_id=1)
+    assert result["root_created"] is True
+    assert result["count"] == 8
+    tree = catalog.tree()
+    assert tree["root"]["registered"] is True
+    assert tree["root"]["name"] == "gluten"
+    assert tree["agents"] == 8
+    assert sorted(tree["children"]) == sorted(role_ids())
+
+    root = catalog.identities.get(result["root"])
+    assert root.role == "gluten"
+    for agent in catalog.identities.list_agents():
+        if agent.agent_id == root.agent_id:
+            assert agent.parent_id is None
+        else:
+            assert agent.parent_id == root.agent_id
+
+
+def test_every_child_grant_is_a_subset_of_the_root(catalog):
+    catalog.seed_tree(owner_approved=True, owner_id=1)
+    root = catalog.root_identity()
+    for agent in catalog.identities.list_agents():
+        if agent.agent_id == root.agent_id:
+            continue
+        assert set(agent.tools) <= set(root.tools), agent.role
+
+
+def test_seed_tree_is_idempotent(catalog):
+    first = catalog.seed_tree(owner_approved=True, owner_id=1)
+    second = catalog.seed_tree(owner_approved=True, owner_id=1)
+    assert second["root"] == first["root"]
+    assert second["root_created"] is False
+    assert second["count"] == 0
+    assert len(catalog.identities.list_agents()) == 8
+
+
+def test_tree_reports_zero_when_nothing_is_registered(catalog):
+    tree = catalog.tree()
+    assert tree["agents"] == 0
+    assert tree["root"]["registered"] is False
+    assert tree["root"]["agent_id"] is None
+
+
+# -- the boot gate ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value,expected", [("1", True), ("true", True), ("YES", True),
+                                            ("on", True), ("0", False), ("", False),
+                                            (None, False), ("maybe", False)])
+def test_roles_enabled_parses_the_flag(monkeypatch, value, expected):
+    from genesis_protocol.roles.bootstrap import roles_enabled
+
+    if value is None:
+        monkeypatch.delenv("GLUTEN_ROLES_ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("GLUTEN_ROLES_ENABLED", value)
+    assert roles_enabled() is expected
+
+
+def test_boot_seed_does_nothing_without_the_flag(monkeypatch, catalog):
+    from genesis_protocol.roles import bootstrap
+
+    monkeypatch.delenv("GLUTEN_ROLES_ENABLED", raising=False)
+    monkeypatch.setattr("genesis_protocol.roles.get_role_catalog", lambda: catalog)
+    result = bootstrap.maybe_seed_roles()
+    assert result == {"enabled": False, "seeded": False}
+    assert catalog.identities.list_agents() == []
+
+
+def test_boot_seed_registers_the_tree_when_enabled(monkeypatch, catalog):
+    from genesis_protocol.roles import bootstrap
+
+    monkeypatch.setenv("GLUTEN_ROLES_ENABLED", "1")
+    monkeypatch.setenv("GLUTEN_OWNER_IDS", "7")
+    monkeypatch.setattr("genesis_protocol.roles.get_role_catalog", lambda: catalog)
+    result = bootstrap.maybe_seed_roles()
+    assert result["enabled"] is True and result["seeded"] is True
+    assert result["count"] == 8
+    assert all(a.owner_id == 7 for a in catalog.identities.list_agents())
+
+
+def test_boot_seed_never_raises(monkeypatch):
+    from genesis_protocol.roles import bootstrap
+
+    def boom():
+        raise RuntimeError("registry unavailable")
+
+    monkeypatch.setenv("GLUTEN_ROLES_ENABLED", "1")
+    monkeypatch.setattr("genesis_protocol.roles.get_role_catalog", boom)
+    result = bootstrap.maybe_seed_roles()
+    assert result["enabled"] is True
+    assert result["seeded"] is False
+    assert "RuntimeError" in result["error"]
+
+
+# -- the page -----------------------------------------------------------------
+
+
+def test_api_roles_reports_the_tree(client):
+    with client.session_transaction() as sess:
+        sess["user_id"] = 1
+    tree = client.get("/api/roles").get_json()["tree"]
+    assert tree["root"]["name"] == "gluten"
+    assert isinstance(tree["children"], list)
+    assert "agents" in tree
+
+
+def test_roles_page_requires_a_login(client):
+    r = client.get("/roles")
+    assert r.status_code == 302
+    assert "/login" in r.headers["Location"]
+
+
+def test_roles_page_reads_the_api_and_hardcodes_no_names(client):
+    with client.session_transaction() as sess:
+        sess["user_id"] = 1
+    html = client.get("/roles").get_data(as_text=True)
+    assert "/api/roles" in html
+    # The names come from the API; a hardcoded label would drift from the catalog.
+    for role in ROLES:
+        assert role.display_name not in html
