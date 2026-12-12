@@ -1,0 +1,71 @@
+name: Notify Admin
+
+# One plain message to the owner on Telegram, on demand.
+#
+# The HF Space cannot reach api.telegram.org (verified), so every outbound
+# message goes through a host that can. Runners can. Only the owner can start
+# this workflow (workflow_dispatch needs write access), and the default target
+# is the configured admin - never an arbitrary chat.
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: Text to send to the admin
+        required: true
+        type: string
+      chat_id:
+        description: Optional chat id (defaults to TELEGRAM_ADMIN_ID)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Send the message
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_ID: ${{ secrets.TELEGRAM_ADMIN_ID }}
+          MESSAGE: ${{ inputs.message }}
+          CHAT_ID: ${{ inputs.chat_id }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.error
+          import urllib.request
+
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          chat = (os.environ.get("CHAT_ID") or os.environ.get("TELEGRAM_ADMIN_ID", "")).strip()
+          text = os.environ.get("MESSAGE", "").strip()
+          if not token or not chat:
+              raise SystemExit("TELEGRAM_BOT_TOKEN or TELEGRAM_ADMIN_ID is not set")
+          if not text:
+              raise SystemExit("message is empty")
+
+          sent = 0
+          for start in range(0, len(text), 3800):
+              chunk = text[start:start + 3800]
+              payload = json.dumps({
+                  "chat_id": chat,
+                  "text": chunk,
+                  "disable_web_page_preview": True,
+              }).encode()
+              req = urllib.request.Request(
+                  f"https://api.telegram.org/bot{token}/sendMessage",
+                  data=payload,
+                  headers={"Content-Type": "application/json"},
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      ok = json.load(resp).get("ok")
+              except urllib.error.HTTPError as exc:
+                  raise SystemExit(f"sendMessage failed: HTTP {exc.code} {exc.read()[:200]!r}")
+              print(f"chunk {sent + 1}: ok={ok}")
+              sent += 1
+          print(f"RESULT: sent {sent} chunk(s)")
+          PY

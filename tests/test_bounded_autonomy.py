@@ -292,6 +292,25 @@ class TestGovernor:
         assert ResourceGovernor.permits("reduced", "optional") is False
         assert ResourceGovernor.permits("normal", "optional") is True
         assert ResourceGovernor.permits("normal", "unknown-kind") is False
+        # An unrecognised mode is treated as the strictest, never as "normal".
+        assert ResourceGovernor.permits("bogus", "standard") is False
+        assert ResourceGovernor.permits("bogus", "optional") is False
+        assert ResourceGovernor.permits("bogus", "essential") is True
+
+    def test_unknown_governor_mode_refuses_standard_work_at_the_gate(self):
+        # A governor that reports a mode the gate does not recognise must not be
+        # read as "normal": the gate has to refuse standard work (fail closed).
+        class OddGovernor:
+            def evaluate(self):
+                return GovernorState(mode="bogus", reasons=["unexpected"], reading={})
+
+            @staticmethod
+            def permits(mode, work):
+                return ResourceGovernor.permits(mode, work)
+
+        auto = _autonomy(governor=OddGovernor(), limiter=RateLimiter(rate=1000))
+        denied = auto.authorize("a", "x", work="standard")
+        assert denied.allowed is False and "resource mode" in denied.reason
 
 
 # ---------------------------------------------------------------------------
@@ -385,6 +404,50 @@ class TestBoundedAutonomyGate:
         assert auto.authorize("a", "loop", signature="same").allowed is True
         denied = auto.authorize("a", "loop", signature="same")
         assert denied.allowed is False and "runaway" in denied.reason
+
+    def test_unreadable_gates_keep_the_documented_precedence(self):
+        # A gate that cannot be read must refuse, and it must not hand the
+        # decision to a later gate that also fails. Each scenario breaks one
+        # gate and makes a later one refuse; the earlier gate must win.
+        class BrokenSwitch:
+            def is_engaged(self):
+                raise OSError("kill switch unreadable")
+
+        class BrokenGovernor:
+            def evaluate(self):
+                raise OSError("resource snapshot unreadable")
+
+        class BrokenLimiter:
+            def check(self, scope):
+                raise OSError("rate state unreadable")
+
+        class BrokenGuard:
+            def record(self, action, signature, progress):
+                raise OSError("guard state unreadable")
+
+        zero_budget = BudgetLedger(default_limits=BudgetLimits(cost_usd=0.0))
+
+        # unreadable kill switch outranks a governor that would also refuse
+        auto = _autonomy(kill_switch=BrokenSwitch(), governor=_governor(99, 99, 99),
+                         limiter=RateLimiter(rate=0), budgets=zero_budget)
+        assert "kill switch" in auto.authorize("a", "x").reason
+
+        # unreadable governor outranks a rate limiter that would also refuse
+        auto = _autonomy(governor=BrokenGovernor(), limiter=RateLimiter(rate=0),
+                         budgets=zero_budget)
+        assert "resource mode unavailable" in auto.authorize("a", "x").reason
+
+        # unreadable rate limiter outranks a budget that would also refuse
+        auto = _autonomy(limiter=BrokenLimiter(), budgets=zero_budget)
+        assert "rate limiter unavailable" in auto.authorize("a", "x").reason
+
+        # unreadable runaway guard outranks a budget that would also refuse
+        auto = _autonomy(limiter=RateLimiter(rate=1000), budgets=zero_budget)
+        auto._guards["a"] = BrokenGuard()
+        assert "runaway guard unavailable" in auto.authorize("a", "x").reason
+
+        # no refusal consumed anything (a refused action is free)
+        assert zero_budget.for_scope("a").requests == 0
 
     def test_unreadable_kill_switch_fails_closed(self):
         # The emergency stop is the highest-precedence gate: if its state cannot
