@@ -43,10 +43,13 @@ DEFAULT_FILES: Tuple[str, ...] = (
     "data/gluten_audit.jsonl",
     "data/gluten_agents.json",
     "data/gluten_agent_credentials.json",
-    # Encrypted backup containers. Without these the mirror restores live state
-    # but loses every verified backup the vault ever wrote, because a container
-    # lives on the container disk.
-    "data/backups/*.vault",
+    # Encrypted backup containers plus their index. Without these the mirror
+    # restores live state but loses every verified backup the vault ever wrote,
+    # because a container lives on the container disk. The suffix is
+    # `recovery.vault.CONTAINER_SUFFIX` (.gbk); the index carries only metadata,
+    # and without it a restored container is invisible to list_backups().
+    "data/backups/*.gbk",
+    "data/backups/index.jsonl",
 )
 
 

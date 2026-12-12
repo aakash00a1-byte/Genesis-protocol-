@@ -297,39 +297,54 @@ def test_boot_restore_pulls_once_when_enabled(monkeypatch, workspace):
 # -- encrypted backup containers travel with the state ------------------------
 
 
-def test_backup_containers_are_mirrored(workspace):
-    backups = workspace / "data" / "backups"
-    backups.mkdir()
-    (backups / "bk-1.vault").write_bytes(b"sealed-container")
-    (backups / "index.json").write_text("{}")
+def test_a_real_vault_container_is_mirrored(workspace, monkeypatch):
+    """The pattern must match what the vault actually writes, not what we assume."""
+    from genesis_protocol.recovery.vault import BackupVault
+
+    monkeypatch.setenv("GENESIS_BACKUP_KEY", "a-stable-test-passphrase-0123456789")
+    vault = BackupVault(root=str(workspace / "data" / "backups"))
+    record = vault.create({"note.txt": b"hello"}, note="mirror test")
+
     transport = FakeTransport()
     sync = DataSync(transport, repo="owner/data", root=str(workspace))
-
     assert sync.push()["ok"] is True
 
     sent = transport.commits[0]["files"]
-    assert "data/backups/bk-1.vault" in sent
-    # The plaintext index is metadata for the local vault, not state to mirror.
-    assert "data/backups/index.json" not in sent
+    assert f"data/backups/{record['backup_id']}.gbk" in sent
+    # The index is metadata only, and a restored container is invisible to
+    # list_backups() without it, so it travels too.
+    assert "data/backups/index.jsonl" in sent
+
+
+def test_no_unrelated_file_under_backups_is_mirrored(workspace):
+    backups = workspace / "data" / "backups"
+    backups.mkdir()
+    (backups / "notes.txt").write_text("not a container")
+    transport = FakeTransport()
+
+    DataSync(transport, repo="owner/data", root=str(workspace)).push()
+
+    assert "data/backups/notes.txt" not in transport.commits[0]["files"]
 
 
 def test_a_restored_container_lands_where_the_vault_expects_it(tmp_path):
-    remote = {"data/backups/bk-7.vault": b"sealed"}
+    remote = {"data/backups/bk-7.gbk": b"sealed", "data/backups/index.jsonl": b"{}\n"}
     (tmp_path / "data").mkdir()
     sync = DataSync(FakeTransport(remote=remote), repo="owner/data", root=str(tmp_path))
 
     result = sync.pull()
 
     assert result["ok"] is True
-    assert (tmp_path / "data" / "backups" / "bk-7.vault").read_bytes() == b"sealed"
+    assert (tmp_path / "data" / "backups" / "bk-7.gbk").read_bytes() == b"sealed"
+    assert (tmp_path / "data" / "backups" / "index.jsonl").exists()
 
 
 def test_a_path_outside_the_patterns_is_never_pulled(tmp_path):
-    remote = {"data/backups/bk-7.vault": b"sealed", "secrets.txt": b"nope"}
+    remote = {"data/backups/bk-7.gbk": b"sealed", "secrets.txt": b"nope"}
     (tmp_path / "data").mkdir()
     sync = DataSync(FakeTransport(remote=remote), repo="owner/data", root=str(tmp_path))
 
     sync.pull()
 
-    assert (tmp_path / "data" / "backups" / "bk-7.vault").exists()
+    assert (tmp_path / "data" / "backups" / "bk-7.gbk").exists()
     assert not (tmp_path / "secrets.txt").exists()

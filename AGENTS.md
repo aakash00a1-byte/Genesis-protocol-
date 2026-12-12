@@ -1378,8 +1378,13 @@ green-capable but reported `0 backups` forever, because only an owner route
 (`POST /api/recovery/drill`) ever wrote one.
 
 **The durable mirror now carries the containers.** `DEFAULT_FILES` in
-`persistence/hf_data_sync.py` gained the glob `data/backups/*.vault`, so a
-restored Space gets its backups back. Without it the mirror restored live state
+`persistence/hf_data_sync.py` gained `data/backups/*.gbk` and
+`data/backups/index.jsonl`, so a restored Space gets its backups back. The
+suffix is `recovery.vault.CONTAINER_SUFFIX` - a `.vault` glob matches nothing
+and is the trap here; the index must travel too, or a restored container is
+invisible to `list_backups()`. The regression test builds a real `BackupVault`
+and asserts the sync picks up the file it actually wrote, rather than a name
+the test invented. Without it the mirror restored live state
 and silently dropped every backup, because a container lives on the container
 disk. Patterns are expanded on push and matched with `fnmatch` on pull, so a
 path outside the configured patterns is never pulled.
