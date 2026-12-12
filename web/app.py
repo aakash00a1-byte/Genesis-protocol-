@@ -1600,6 +1600,24 @@ def api_skill_get(skill_name):
     return jsonify(info)
 
 
+@app.route('/api/roles', methods=['GET'])
+@login_required
+def api_roles_list():
+    """The specialist roles: what each composes, may use, and never does.
+
+    Read-only. Registration is an owner action (``scripts/seed_roles.py``), so
+    this reports ``registered`` rather than creating anything.
+    """
+    from genesis_protocol.roles import get_role_catalog
+
+    catalog = get_role_catalog()
+    payload = {'count': len(catalog.roles()), 'roles': catalog.roles()}
+    task = (request.args.get('task') or '').strip()
+    if task:
+        payload['routing'] = catalog.route(task[:500])
+    return jsonify(payload)
+
+
 @app.route('/api/agent/skill', methods=['POST'])
 @login_required
 def api_agent_skill():
