@@ -225,6 +225,29 @@ async def test_all_providers_failed_return_names_every_provider():
     assert not result.error.rstrip().endswith(":"), "the message must never end on a bare colon"
 
 
+async def test_all_providers_failed_message_is_bounded():
+    # The aggregate is pasted into the user's chat message, so a deployment with
+    # many configured providers must not produce a 2000-character wall of text.
+    providers = [
+        FakeProvider(f"p{i}", window=200000, error=RuntimeError("down " + "x" * 150))
+        for i in range(8)
+    ]
+    chain = make_chain(*providers)
+
+    result = await chain.call(
+        messages=[{"role": "user", "content": "hi"}], bypass_scoring=True
+    )
+
+    assert result.success is False
+    assert result.failure_kind == FAILURE_UNAVAILABLE
+    assert result.attempts == 8
+    assert "p0: down" in result.error
+    assert "p4: down" in result.error
+    assert "p5:" not in result.error
+    assert "+3 more provider(s) failed" in result.error
+    assert len(result.error) < 1200, result.error
+
+
 async def test_all_providers_failed_with_no_recorded_error_names_a_cause():
     # A provider can report configured for the availability snapshot and then
     # turn unconfigured before the loop runs (a credential reload). The loop
