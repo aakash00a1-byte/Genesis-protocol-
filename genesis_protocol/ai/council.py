@@ -183,8 +183,10 @@ class LLMCouncil:
     @staticmethod
     def _consensus_for(members: list[CouncilMember], winner: CouncilMember) -> float:
         """Fraction of members whose answer broadly matches the winner."""
+        # A lone survivor (every other member failed) is not agreement, so it
+        # must not report 100% consensus to a caller or the UI.
         if len(members) <= 1:
-            return 1.0
+            return 0.0
         agree = sum(1 for m in members if answer_similarity(m.content, winner.content) >= 0.5)
         return agree / len(members)
 
@@ -225,6 +227,11 @@ class LLMCouncil:
         """Run one deliberation and return the reconciled answer."""
         start = time.monotonic()
         query = user_input or (messages[-1]["content"] if messages else "")
+        # `user_input` is an accepted alternative to `messages`, so a caller that
+        # supplies only the question (e.g. /api/sangh/deliberate) must still have
+        # it sent to the members - an empty `messages` list would ask them nothing.
+        if not messages and query:
+            messages = [{"role": "user", "content": query}]
         available = self._chain.get_available_providers()
         if not available:
             return CouncilResult(False, strategy, error="No AI providers configured.")

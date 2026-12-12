@@ -185,6 +185,28 @@ async def test_empty_exception_text_still_names_the_failure():
     assert not result.error.rstrip().endswith("silent:")
 
 
+async def test_no_configured_provider_returns_an_actionable_error():
+    # This early return used to be untested: it named only GROQ_API_KEY and a
+    # retired host, so an operator with a Gemini key was told the wrong thing.
+    class Unconfigured(FakeProvider):
+        def is_configured(self):
+            return False
+
+    chain = make_chain(Unconfigured("groq", window=200000))
+
+    result = await chain.call(
+        messages=[{"role": "user", "content": "hi"}], bypass_scoring=True
+    )
+
+    assert result.success is False
+    assert result.failure_kind == FAILURE_UNAVAILABLE
+    assert result.attempts == 0
+    assert result.error.startswith("No AI providers configured")
+    assert "GROQ_API_KEY" in result.error
+    assert "GEMINI_API_KEY" in result.error
+    assert "Railway" not in result.error
+
+
 async def test_all_providers_failed_return_names_every_provider():
     first = FakeProvider("first", window=200000, error=RuntimeError("first down"))
     second = FakeProvider("second", window=200000, error=RuntimeError("second down"))

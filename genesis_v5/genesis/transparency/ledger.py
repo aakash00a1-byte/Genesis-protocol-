@@ -19,6 +19,18 @@ from dataclasses import dataclass, field
 from typing import Any, Iterator
 
 from genesis.core import new_id, now_ms
+from genesis.security.redaction import redact
+
+
+def _served(value: str) -> str:
+    """Redact secret-shaped text on the way out.
+
+    Every field here is free text a caller or an exception supplied, so a token
+    pasted into a rationale or an error message would otherwise be re-served by
+    a status endpoint. The stored object keeps the original, so internal
+    reporting is unchanged and only the exported copy is redacted.
+    """
+    return redact(value)
 
 
 @dataclass
@@ -39,14 +51,14 @@ class Decision:
     def to_dict(self) -> dict[str, Any]:
         return {
             "decision_id": self.decision_id,
-            "actor": self.actor,
-            "question": self.question,
-            "options": list(self.options),
-            "chosen": self.chosen,
-            "rationale": self.rationale,
-            "expected_benefit": self.expected_benefit,
-            "outcome": self.outcome,
-            "actual_benefit": self.actual_benefit,
+            "actor": _served(self.actor),
+            "question": _served(self.question),
+            "options": [_served(option) for option in self.options],
+            "chosen": _served(self.chosen),
+            "rationale": _served(self.rationale),
+            "expected_benefit": _served(self.expected_benefit),
+            "outcome": _served(self.outcome),
+            "actual_benefit": _served(self.actual_benefit),
             "ts_ms": self.ts_ms,
         }
 
@@ -66,10 +78,10 @@ class Failure:
     def to_dict(self) -> dict[str, Any]:
         return {
             "failure_id": self.failure_id,
-            "component": self.component,
-            "what": self.what,
-            "why": self.why,
-            "impact": self.impact,
+            "component": _served(self.component),
+            "what": _served(self.what),
+            "why": _served(self.why),
+            "impact": _served(self.impact),
             "surfaced": self.surfaced,
             "ts_ms": self.ts_ms,
         }
@@ -136,11 +148,11 @@ class DecisionLedger:
         return [
             {
                 "decision_id": d.decision_id,
-                "question": d.question,
-                "chosen": d.chosen,
-                "expected_benefit": d.expected_benefit,
-                "actual_benefit": d.actual_benefit,
-                "outcome": d.outcome,
+                "question": _served(d.question),
+                "chosen": _served(d.chosen),
+                "expected_benefit": _served(d.expected_benefit),
+                "actual_benefit": _served(d.actual_benefit),
+                "outcome": _served(d.outcome),
                 "benefit_delivered": d.outcome == "success"
                 and bool(d.actual_benefit.strip()),
             }

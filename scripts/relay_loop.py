@@ -423,10 +423,26 @@ def relay_once() -> int:
             seen[reply_id] = None
             sent += 1
 
+    # Persist first, then clear: if the clear fails we still will not re-send,
+    # because the ids are already recorded.
     if sent:
-        # Persist first, then clear: if the clear fails we still will not
-        # re-send, because the ids are already recorded.
         _save_seen(seen)
+
+    # The Space owns the queue and DELETE removes every entry, including ones
+    # this tick failed to deliver. Clear only when everything we tried actually
+    # went out, or a transient failure (Telegram 429 / network) would silently
+    # drop the reply: it was never sent and its id was never recorded, so
+    # nothing could ever retry it. The already-sent ids are in ``seen``, so the
+    # next tick retries only the failures.
+    if attempted and sent < attempted:
+        _log(
+            f"queue kept: {attempted - sent} of {attempted} sends failed; "
+            "unsent replies will be retried"
+        )
+        _log(f"relayed {sent}/{len(replies)} queued replies")
+        return sent
+
+    if sent:
         req = urllib.request.Request(
             f"{HF_SPACE_URL}/api/telegram/queue",
             method="DELETE",

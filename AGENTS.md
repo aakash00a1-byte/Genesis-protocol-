@@ -2603,3 +2603,22 @@ fixes that for free by mirroring the six state files into the private dataset
   200. Restore works, not just push.
 - Only files that exist are backed up, so `data/gluten_audit.jsonl` and the task
   store appear once something writes them. Do not read an absent file as a bug.
+
+## Lattice ultra view and owner notifications (2026-11-24)
+
+- **`/holo/lattice` has a 3D ultra view.** `#lat3d` renders a rotating lattice:
+  drag orbits, wheel zooms, click drops a target and `scan3()` sorts every node
+  by distance so the scan wave *is* the brute force. `buildNodes(d)` keeps 2D a
+  plane (144 nodes) and 3D a cube (343); `d > 3` goes through a fixed seeded
+  basis and is labelled a projection, because it is one. `prefers-reduced-motion`
+  stops the spin. The honesty tests in `tests/test_holo_lattice_demo.py` still
+  forbid "unbreakable"/"military-grade" claims - do not add them back.
+- **Sending the owner a Telegram message: `.github/workflows/notify.yml`.**
+  `workflow_dispatch` with `message` (and optional `chat_id`, defaulting to
+  `TELEGRAM_ADMIN_ID`). It must stay dispatch-only and admin-targeted: the Space
+  cannot reach `api.telegram.org`, so a runner does the send, and an open
+  trigger would be an outbound channel anyone could use. A test asserts the
+  workflow has no `push`/`schedule`/`pull_request` trigger.
+- **A canvas sized only by CSS draws in a 300x150 space.** Set the backing store
+  in JS (`canvas.width = clientWidth * dpr`) and `setTransform(dpr, ...)`, then
+  draw in CSS pixels; otherwise everything renders off-centre and clipped.

@@ -162,12 +162,18 @@ class ProviderChain:
             if prov:
                 logger.info(f"Provider {name}: configured={prov.is_configured()}, should_use={prov.should_use()}")
 
-        # If no providers available, return error
+        # If no providers available, return error. Name several keys rather than
+        # one, and no host: this text reaches the user, and a single provider or
+        # a retired deployment target is a wrong instruction.
         if not available:
-            logger.error("NO AI PROVIDERS CONFIGURED! Set GROQ_API_KEY in Railway.")
+            logger.error("NO AI PROVIDERS CONFIGURED! Set a provider API key on the deployment.")
             return AICallResult(
                 success=False,
-                error="No AI providers configured. Please set GROQ_API_KEY environment variable.",
+                error=(
+                    "No AI providers configured. Set at least one provider API key "
+                    "(for example GROQ_API_KEY, GEMINI_API_KEY or OPENAI_API_KEY) "
+                    "and restart the service."
+                ),
                 attempts=0,
                 failure_kind=FAILURE_UNAVAILABLE,
             )
