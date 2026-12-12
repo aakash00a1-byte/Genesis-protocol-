@@ -37,6 +37,19 @@ def chat_role(query: str) -> Dict[str, object]:
     }
 
 
+def role_ran(routing: Optional[Dict[str, object]], tools_used: Optional[Iterable[str]]) -> bool:
+    """True only when one of the routed role's own tools actually ran.
+
+    The routed role is not the role that did the work: routing a task to
+    ``recovery`` and then running nothing means recovery did nothing, and the
+    JSON must not imply otherwise.
+    """
+    if not routing or routing.get("refused") or not routing.get("role_id"):
+        return False
+    granted = set(routing.get("tools") or [])
+    return any(tool in granted for tool in (tools_used or []))
+
+
 def role_footer(routing: Optional[Dict[str, object]], tools_used: Optional[Iterable[str]]) -> str:
     """One deterministic line naming the role that ran a tool, or the refusal.
 
@@ -55,9 +68,9 @@ def role_footer(routing: Optional[Dict[str, object]], tools_used: Optional[Itera
     role_id = routing.get("role_id")
     if not role_id:
         return ""
+    if not role_ran(routing, tools_used):
+        return ""
     granted = set(routing.get("tools") or [])
     used = [tool for tool in (tools_used or []) if tool in granted]
-    if not used:
-        return ""
     name = routing.get("display_name") or role_id
     return f"\n\n---\nRole: {name} ({role_id}) ran {', '.join(used)}."

@@ -65,6 +65,7 @@ class AgentResponse:
     execution_time_ms: int = 0
     error: Optional[str] = None
     role_id: Optional[str] = None
+    role_ran: bool = False
     
     def __post_init__(self):
         if self.tools_used is None:
@@ -367,6 +368,7 @@ class GenesisAgent:
                 planning_active=is_autonomous,
                 tools_used=tools_used,
                 role_id=(self._role_routing or {}).get("role_id"),
+                role_ran=self._role_ran(),
                 memory_used=bool(memory_context),
                 execution_time_ms=execution_time
             )
@@ -1165,6 +1167,15 @@ class GenesisAgent:
             return chat_role(query)
         except Exception:
             return None
+
+    def _role_ran(self) -> bool:
+        """True only when the routed role's own tool actually ran."""
+        try:
+            from genesis_protocol.roles.integration import role_ran
+
+            return role_ran(getattr(self, '_role_routing', None), self._get_tools_used())
+        except Exception:
+            return False
 
     def _role_footer(self) -> str:
         """Which role ran a tool, or the stated refusal. Empty when neither."""
