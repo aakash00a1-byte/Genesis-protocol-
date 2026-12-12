@@ -539,3 +539,42 @@ def test_secret_in_task_never_reaches_checkpoint(tmp_path) -> None:
     result = loop.run("use sk-abcdef0123456789abcdef as the key")
     raw = open(loop.store.path_for(result.run_id), encoding="utf-8").read()
     assert "sk-abcdef0123456789abcdef" not in raw
+
+
+def test_resume_does_not_reset_the_wall_clock_ceiling(tmp_path) -> None:
+    """A resumed run must keep the wall-clock allowance it already spent.
+
+    ``resume`` continues the same run, and the run's ``elapsed_ms`` is
+    cumulative, so handing it a fresh ``max_wall_clock_seconds`` on every
+    resume would let an agent extend its own deadline indefinitely.
+    """
+    now = {"t": 0.0}
+    kernel = _ScriptedKernel([_fail("boom")])
+    loop = AutonomousLoop(
+        kernel,
+        _enabled(
+            tmp_path,
+            max_iterations=20,
+            max_retries_per_step=0,
+            max_wall_clock_seconds=10.0,
+        ),
+        now=lambda: now["t"],
+        sleep=lambda _seconds: None,
+    )
+
+    first = loop.run("a task that fails")
+    assert first.status is RunStatus.FAILED
+
+    state = loop.store.load(first.run_id)
+    assert state is not None
+    # The run already spent 11s of its 10s allowance before it was parked.
+    state.started_ms = state.updated_ms - 11_000
+    loop.store.save(state)
+
+    calls_before = kernel.calls
+    resumed = loop.resume(first.run_id)
+
+    assert resumed.status is RunStatus.TIMED_OUT
+    assert resumed.ok is False
+    assert kernel.calls == calls_before, "an expired run must not execute another step"
+    assert any("wall-clock" in error for error in resumed.errors)
