@@ -2622,3 +2622,43 @@ fixes that for free by mirroring the six state files into the private dataset
 - **A canvas sized only by CSS draws in a 300x150 space.** Set the backing store
   in JS (`canvas.width = clientWidth * dpr`) and `setTransform(dpr, ...)`, then
   draw in CSS pixels; otherwise everything renders off-centre and clipped.
+
+## Seven specialist roles (2026-11-24)
+
+`genesis_protocol/roles/` binds the seven specialist roles the owner asked for
+onto subsystems that already exist. A role is **not** a new model or a new
+engine: it is a name, the module it composes, a tool ceiling, and an explicit
+list of what it must never do.
+
+| role_id | label (owner-facing) | composes |
+|---|---|---|
+| `research` | Echidna | `research/`, `integrations/key_free_search` |
+| `security` | Satella | `guardian/guardian.py` |
+| `recovery` | Minerva | `recovery/manager.py`, `survival/` |
+| `data` | Daphne | `agentic/sandbox.py`, `agentic/memory.py` |
+| `verify` | Typhon | `evolution/adversarial.py`, `investigation/verification.py` |
+| `interface` | Carmilla | `ai/identity_router.py`, `gluten/identity.py` |
+| `optimize` | Sekhmet | `bounded/autonomy.py`, `bounded/governor.py` |
+
+Rules:
+
+- **The label is not a permission.** Code, manifests and grants use `role_id`.
+  `get_role("Satella")` raises; `get_role("security")` works.
+- **No role holds a privileged tool.** `FORBIDDEN_ROLE_TOOLS` (docker,
+  subprocess, python, file_write, git, gh, http, api, kubectl, aws/gcloud/az/
+  terraform, browser, crontab, pandoc, pdflatex) is refused; a test asserts it.
+  A role reads and reports, then asks the owner.
+- **Registration is an owner action.** `scripts/seed_roles.py --owner-approved`
+  registers one identity per role through `agentic/identity_registry` (so the
+  child-subset rule applies). Re-running skips, never re-grants.
+- **Routing is deterministic and guesses nothing.** `router.route(task)` scores
+  keywords (role `accepts` terms weigh 2, `GENERIC_TERMS` weigh 1), returns the
+  matched terms, and caps confidence below 1 because a keyword is not
+  understanding. A privileged operation is refused *before* any role is
+  considered - routing a deploy to a role would imply the role may do it.
+  No match returns `role_id=None` with a reason, never a guess.
+- **Surface:** `GET /api/roles` (login-scoped, read-only), plus
+  `?task=...` to preview a routing. There is no `/roles` page yet, and no route
+  seeds anything - registration stays an owner script.
+- Do not add a second role/permission engine: `AgentPolicy` still decides
+  whether a tool runs, and `coordination/registry.py` still derives manifests.
