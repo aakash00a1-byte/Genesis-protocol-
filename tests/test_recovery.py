@@ -405,3 +405,62 @@ class TestSafety:
         # evidence rather than trusting the request.
         result = manager.restore(record["backup_id"], str(tmp_path / "out"))
         assert result["ok"] is True and result["integrity"]["ok"] is True
+
+
+# -- the boot backup ---------------------------------------------------------
+
+
+def _boot_backup(monkeypatch, tmp_path, key="a-stable-test-passphrase-0123456789"):
+    import pathlib
+
+    from web.app import _backup_state_on_boot
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GENESIS_VAULT_DIR", str(tmp_path / "vault"))
+    (tmp_path / "data").mkdir(exist_ok=True)
+    (tmp_path / "data" / "gluten_audit.jsonl").write_text('{"event": "boot"}\n')
+    (tmp_path / "data" / "gluten_tasks.json").write_text("{}")
+    if key is None:
+        monkeypatch.delenv("GENESIS_BACKUP_KEY", raising=False)
+    else:
+        monkeypatch.setenv("GENESIS_BACKUP_KEY", key)
+    return _backup_state_on_boot()
+
+
+def test_boot_backup_writes_and_verifies_one(monkeypatch, tmp_path):
+    from genesis_protocol.recovery.manager import RecoveryManager
+
+    result = _boot_backup(monkeypatch, tmp_path)
+
+    assert result["verified"] is True
+    manager = RecoveryManager()
+    assert manager.status()["backups"] == 1
+    assert manager.verify(result["backup_id"]).ok is True
+
+
+def test_boot_backup_is_skipped_without_a_key(monkeypatch, tmp_path):
+    result = _boot_backup(monkeypatch, tmp_path, key=None)
+
+    assert "GENESIS_BACKUP_KEY" in result["skipped"]
+    assert not (tmp_path / "vault").exists() or not list((tmp_path / "vault").glob("*.vault"))
+
+
+def test_boot_backup_does_not_write_one_per_restart(monkeypatch, tmp_path):
+    first = _boot_backup(monkeypatch, tmp_path)
+    second = _boot_backup(monkeypatch, tmp_path)
+
+    assert first["verified"] is True
+    assert "old" in second["skipped"]
+    assert second["backup_id"] == first["backup_id"]
+
+
+def test_a_boot_backup_failure_never_stops_the_boot(monkeypatch, tmp_path):
+    from genesis_protocol.recovery import manager as manager_module
+
+    def explode(self):
+        raise RuntimeError("vault unavailable")
+
+    monkeypatch.setattr(manager_module.RecoveryManager, "status", explode)
+    result = _boot_backup(monkeypatch, tmp_path)
+
+    assert "RuntimeError" in result["skipped"]
