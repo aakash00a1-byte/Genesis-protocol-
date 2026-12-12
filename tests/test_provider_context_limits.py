@@ -219,10 +219,38 @@ async def test_all_providers_failed_return_names_every_provider():
     assert result.success is False
     assert result.failure_kind == FAILURE_UNAVAILABLE
     assert result.attempts == 2
+    assert result.response is None
+    assert result.provider_used is None and result.model_used is None
     assert result.error.startswith("All providers failed")
     assert "first: first down" in result.error
     assert "second: second down" in result.error
     assert not result.error.rstrip().endswith(":"), "the message must never end on a bare colon"
+
+
+async def test_all_providers_failed_reports_too_large_when_nothing_can_fit():
+    # The up-front guard only measures the newest message, so an oversized
+    # system prompt reaches the loop and makes every provider size-skip with
+    # zero attempts. That all-failed return must still say too_large, not
+    # unavailable, or the caller tells the user to retry instead of split.
+    provider = FakeProvider("only", window=1000)
+    chain = make_chain(provider)
+
+    result = await chain.call(
+        messages=[
+            {"role": "system", "content": "s" * 30000},  # ~10000 tokens
+            {"role": "user", "content": "hi"},
+        ],
+        max_tokens=100,
+        bypass_scoring=True,
+    )
+
+    assert result.success is False
+    assert result.failure_kind == FAILURE_TOO_LARGE
+    assert result.attempts == 0
+    assert result.response is None
+    assert provider.requests == [], "nothing should be sent when it cannot fit"
+    assert "prompt too large" in result.error
+    assert "window 1000" in result.error
 
 
 async def test_all_providers_failed_message_is_bounded():
