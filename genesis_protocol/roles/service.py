@@ -21,6 +21,10 @@ from genesis_protocol.roles.catalog import (
 )
 
 
+ROOT_NAME = "gluten"
+ROOT_ROLE = "gluten"
+
+
 class RoleError(ValueError):
     """Raised when a role operation is not allowed (fail closed)."""
 
@@ -104,6 +108,61 @@ class RoleCatalog:
         }
 
     # -- owner-gated registration --------------------------------------------
+
+    def root_identity(self):
+        """The GLUTEN identity the roles hang from, or None."""
+        for agent in self.identities.list_agents():
+            if agent.role == ROOT_ROLE:
+                return agent
+        return None
+
+    def tree(self) -> Dict[str, Any]:
+        root = self.root_identity()
+        children = [r["role_id"] for r in self.roles() if r["registered"]]
+        return {
+            "root": {
+                "name": ROOT_NAME,
+                "role": ROOT_ROLE,
+                "registered": root is not None,
+                "agent_id": root.agent_id if root else None,
+                "tools": list(root.tools) if root else [],
+            },
+            "children": children,
+            "agents": (1 if root else 0) + len(children),
+        }
+
+    def seed_tree(
+        self,
+        owner_approved: bool = False,
+        owner_id: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Register GLUTEN as the root and the seven roles beneath it.
+
+        The root holds the union of the role grants, so every child passes the
+        registry's subset check and privilege can only narrow downward.
+        """
+        if not owner_approved:
+            raise RoleError("registering the specialist roles requires owner approval")
+        root = self.root_identity()
+        root_created = False
+        if root is None:
+            root = self.identities.register(
+                name=ROOT_NAME,
+                role=ROOT_ROLE,
+                owner_id=owner_id,
+                tools=sorted({tool for role in ROLES for tool in role.tools}),
+                owner_approved=True,
+            )
+            root_created = True
+        result = self.seed(owner_approved=True, owner_id=owner_id, parent_id=root.agent_id)
+        return {
+            "root": root.agent_id,
+            "root_created": root_created,
+            "created": result["created"],
+            "skipped": result["skipped"],
+            "count": len(result["created"]) + (1 if root_created else 0),
+            "tree": self.tree(),
+        }
 
     def seed(
         self,

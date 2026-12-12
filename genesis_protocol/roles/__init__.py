@@ -14,6 +14,7 @@ from genesis_protocol.roles.catalog import (
     role_ids,
 )
 from genesis_protocol.roles.router import Routing, route
+from genesis_protocol.roles.bootstrap import maybe_seed_roles, roles_enabled
 from genesis_protocol.roles.service import RoleCatalog, RoleError, get_role_catalog
 
 __all__ = [
@@ -25,6 +26,8 @@ __all__ = [
     "Routing",
     "get_role",
     "get_role_catalog",
+    "maybe_seed_roles",
     "role_ids",
+    "roles_enabled",
     "route",
 ]
