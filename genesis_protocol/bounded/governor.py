@@ -140,7 +140,9 @@ class ResourceGovernor:
         if work == "essential":
             return True
         if work == "standard":
-            return MODE_RANK.get(mode, 0) <= MODE_RANK["reduced"]
+            # An unrecognised mode is not evidence of a healthy one: rank it as
+            # the strictest mode so an unknown state refuses work, never permits it.
+            return MODE_RANK.get(mode, MODE_RANK["halted"]) <= MODE_RANK["reduced"]
         if work == "optional":
             return mode == "normal"
         return False

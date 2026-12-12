@@ -314,6 +314,7 @@ def json_body() -> Dict[str, Any]:
 
 
 MAX_FIELD_LENGTH = 254
+MAX_MEMORY_CONTENT = 4000
 MAX_PAGE_SIZE = 100
 
 
@@ -1351,8 +1352,10 @@ def api_agent_memory_add():
     """Store an approved fact. Credential-shaped content is refused."""
     from genesis_protocol.agentic.memory import MemoryRejected, get_agent_memory
 
-    data = request.get_json(silent=True) or request.form
-    content = (data.get('content') or '').strip()
+    data = json_body() if request.is_json else request.form
+    raw_content = string_field(data, 'content', max_length=MAX_MEMORY_CONTENT)
+    content = raw_content.strip() if raw_content else ''
+    kind = string_field(data, 'kind', max_length=32) or 'fact'
     approved = str(data.get('approved', '')).lower() in ('1', 'true', 'yes', 'on')
     if not content:
         return jsonify({'error': 'content required'}), 400
@@ -1360,7 +1363,7 @@ def api_agent_memory_add():
         return jsonify({'error': 'memory is opt-in; pass approved=true'}), 400
     try:
         memory_id = get_agent_memory().remember(
-            session['user_id'], content, kind=data.get('kind', 'fact'), approved=True
+            session['user_id'], content, kind=kind, approved=True
         )
     except MemoryRejected as exc:
         return jsonify({'error': str(exc)}), 400
@@ -1373,8 +1376,9 @@ def api_agent_memory_correct(memory_id):
     """Correct one of this user's memories."""
     from genesis_protocol.agentic.memory import MemoryRejected, get_agent_memory
 
-    data = request.get_json(silent=True) or {}
-    content = (data.get('content') or '').strip()
+    data = json_body()
+    raw_content = string_field(data, 'content', max_length=MAX_MEMORY_CONTENT)
+    content = raw_content.strip() if raw_content else ''
     if not content:
         return jsonify({'error': 'content required'}), 400
     try:
