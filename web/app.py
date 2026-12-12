@@ -10,6 +10,7 @@ import hmac
 import json
 import logging
 import os
+import pathlib
 import re
 import secrets
 import sys
@@ -2359,6 +2360,74 @@ def _seed_roles_on_boot():
 
 
 _roles_boot = _seed_roles_on_boot()
+
+
+# The state files the durable mirror already carries. A backup of these is the
+# only copy that survives a rebuild, because a container lives on the disk.
+_BACKUP_STATE_FILES = (
+    "genesis.db",
+    "data/gluten_memory.db",
+    "data/gluten_tasks.json",
+    "data/gluten_audit.jsonl",
+    "data/gluten_agents.json",
+    "data/gluten_agent_credentials.json",
+)
+
+
+def _backup_state_on_boot():
+    """Write one verified backup per boot, at most once per interval.
+
+    A backup is only useful if it is recent and provably restorable, so this
+    writes one, verifies it against its manifest, and prunes to the retention
+    policy. It is skipped when no key is configured (a container nobody can
+    decrypt is worse than none) and when the newest backup is still young.
+    """
+    import os as _os
+
+    if not _os.environ.get("GENESIS_BACKUP_KEY"):
+        return {'skipped': 'no GENESIS_BACKUP_KEY'}
+    try:
+        from genesis_protocol.recovery.manager import RecoveryManager
+
+        manager = RecoveryManager()
+        max_age_hours = float(_os.environ.get("GENESIS_BACKUP_MIN_INTERVAL_HOURS", "12"))
+        latest = (manager.status().get('latest') or {})
+        created = latest.get('created_at')
+        if created:
+            from datetime import datetime, timezone
+
+            try:
+                age_h = (datetime.now(timezone.utc)
+                         - datetime.fromisoformat(str(created).replace('Z', '+00:00'))
+                         ).total_seconds() / 3600
+            except ValueError:
+                age_h = max_age_hours
+            if age_h < max_age_hours:
+                return {'skipped': f'newest backup is {age_h:.1f}h old', 'backup_id': latest.get('backup_id')}
+
+        databases = {}
+        files = {}
+        for rel in _BACKUP_STATE_FILES:
+            path = pathlib.Path(rel)
+            if not path.is_file():
+                continue
+            (databases if rel.endswith('.db') else files)[rel] = rel
+        if not files and not databases:
+            return {'skipped': 'no state to back up'}
+
+        record = manager.backup_sources(files=files, databases=databases, note='boot backup')
+        result = manager.verify(record['backup_id'])
+        manager.apply_retention()
+        ok = bool(getattr(result, 'ok', False))
+        print(f"boot backup {record['backup_id']} verified={ok}")
+        return {'backup_id': record['backup_id'], 'verified': ok,
+                'files': len(files) + len(databases)}
+    except Exception as exc:  # a backup problem must not stop the app booting
+        print(f"boot backup skipped: {type(exc).__name__}: {exc}")
+        return {'skipped': f'{type(exc).__name__}: {exc}'}
+
+
+_backup_boot = _backup_state_on_boot()
 
 
 @app.route('/api/debug', methods=['GET'])

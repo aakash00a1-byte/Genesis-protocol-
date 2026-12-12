@@ -292,3 +292,44 @@ def test_boot_restore_pulls_once_when_enabled(monkeypatch, workspace):
     assert sync is not None and sync.enabled()
     assert (workspace / "genesis.db").exists()
     assert web_app._get_data_sync() is sync
+
+
+# -- encrypted backup containers travel with the state ------------------------
+
+
+def test_backup_containers_are_mirrored(workspace):
+    backups = workspace / "data" / "backups"
+    backups.mkdir()
+    (backups / "bk-1.vault").write_bytes(b"sealed-container")
+    (backups / "index.json").write_text("{}")
+    transport = FakeTransport()
+    sync = DataSync(transport, repo="owner/data", root=str(workspace))
+
+    assert sync.push()["ok"] is True
+
+    sent = transport.commits[0]["files"]
+    assert "data/backups/bk-1.vault" in sent
+    # The plaintext index is metadata for the local vault, not state to mirror.
+    assert "data/backups/index.json" not in sent
+
+
+def test_a_restored_container_lands_where_the_vault_expects_it(tmp_path):
+    remote = {"data/backups/bk-7.vault": b"sealed"}
+    (tmp_path / "data").mkdir()
+    sync = DataSync(FakeTransport(remote=remote), repo="owner/data", root=str(tmp_path))
+
+    result = sync.pull()
+
+    assert result["ok"] is True
+    assert (tmp_path / "data" / "backups" / "bk-7.vault").read_bytes() == b"sealed"
+
+
+def test_a_path_outside_the_patterns_is_never_pulled(tmp_path):
+    remote = {"data/backups/bk-7.vault": b"sealed", "secrets.txt": b"nope"}
+    (tmp_path / "data").mkdir()
+    sync = DataSync(FakeTransport(remote=remote), repo="owner/data", root=str(tmp_path))
+
+    sync.pull()
+
+    assert (tmp_path / "data" / "backups" / "bk-7.vault").exists()
+    assert not (tmp_path / "secrets.txt").exists()

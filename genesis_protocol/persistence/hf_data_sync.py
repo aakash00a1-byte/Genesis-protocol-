@@ -22,6 +22,7 @@ Rules:
 from __future__ import annotations
 
 import base64
+import fnmatch
 import json
 import logging
 import os
@@ -31,7 +32,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,16 @@ DEFAULT_FILES: Tuple[str, ...] = (
     "data/gluten_audit.jsonl",
     "data/gluten_agents.json",
     "data/gluten_agent_credentials.json",
+    # Encrypted backup containers. Without these the mirror restores live state
+    # but loses every verified backup the vault ever wrote, because a container
+    # lives on the container disk.
+    "data/backups/*.vault",
 )
+
+
+def matches_pattern(rel: str, patterns: Iterable[str]) -> bool:
+    """True when a stored path is covered by one of the configured patterns."""
+    return any(fnmatch.fnmatch(rel, pattern) for pattern in patterns)
 
 API_ROOT = "https://huggingface.co"
 
@@ -234,12 +244,24 @@ class DataSync:
             return self._sqlite_backup_bytes(path)
         return path.read_bytes()
 
+    def _expand(self, patterns: Iterable[str]) -> List[str]:
+        """Resolve the configured paths, expanding any glob pattern."""
+        out: List[str] = []
+        for pattern in patterns:
+            if any(ch in pattern for ch in "*?["):
+                for found in sorted(self._root.glob(pattern)):
+                    if found.is_file():
+                        out.append(found.relative_to(self._root).as_posix())
+            else:
+                out.append(pattern)
+        return out
+
     def snapshot(self) -> Dict[str, bytes]:
         """Consistent copies of every file that exists, within the size caps."""
         payload: Dict[str, bytes] = {}
         skipped: List[str] = []
         total = 0
-        for rel in self._status.files:
+        for rel in self._expand(self._status.files):
             path = self._root / rel
             if not path.is_file():
                 continue
@@ -293,7 +315,7 @@ class DataSync:
         restored: List[str] = []
         try:
             for remote in self._transport.list_files():
-                if remote not in self._status.files:
+                if not matches_pattern(remote, self._status.files):
                     continue
                 local = self._root / remote
                 if local.exists() and local.stat().st_size > 0:

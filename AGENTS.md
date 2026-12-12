@@ -1359,6 +1359,31 @@ canonical `security.EncryptionService` (Fernet) and `guardian.events.SecurityEve
 - **Surface** (owner-only): `GET /api/recovery/status`, `GET /api/recovery/backups`,
   `GET /api/recovery/audit`, `POST /api/recovery/drill`.
 
+**`GENESIS_BACKUP_KEY` is a passphrase, not a Fernet key.** `EncryptionService`
+derives the 32-byte key with PBKDF2-HMAC-SHA256 (600k rounds, fixed
+domain-separation salt), so any long stable string works - there is no
+base64/Fernet format to generate. It must never change: the same passphrase
+reproduces the same key, and rotating it strands every existing container
+(`scripts/migrate_backup_vault.py --new-key` re-seals them first). It is set on
+the Space and a copy lives outside the repo at `~/.genesis-backup-key` (mode
+600), because the HF API cannot read a secret value back.
+
+**A backup now happens on every boot** (`_backup_state_on_boot()` in
+`web/app.py`): capture the six state files, verify the container against its
+manifest, then apply retention. It is skipped when no key is configured, and
+when the newest backup is younger than `GENESIS_BACKUP_MIN_INTERVAL_HOURS`
+(default 12) so a restart loop cannot fill the vault. A failure is printed and
+returns a reason - it never stops the app booting. Before this, `recovery` was
+green-capable but reported `0 backups` forever, because only an owner route
+(`POST /api/recovery/drill`) ever wrote one.
+
+**The durable mirror now carries the containers.** `DEFAULT_FILES` in
+`persistence/hf_data_sync.py` gained the glob `data/backups/*.vault`, so a
+restored Space gets its backups back. Without it the mirror restored live state
+and silently dropped every backup, because a container lives on the container
+disk. Patterns are expanded on push and matched with `fnmatch` on pull, so a
+path outside the configured patterns is never pulled.
+
 Rules: **fail closed** - no durable key (`GENESIS_BACKUP_KEY`) means no backup is
 written, because a backup nobody can decrypt is worse than none. **Verify before
 restore** - a backup that does not re-hash to its manifest is refused. **Never
