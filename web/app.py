@@ -1138,6 +1138,7 @@ def api_chat():
             'planning': result.planning_active,
             'tools_used': result.tools_used,
             'role': getattr(result, 'role_id', None),
+            'role_ran': bool(getattr(result, 'role_ran', False)),
             'tokens': tokens_estimate
         })
         

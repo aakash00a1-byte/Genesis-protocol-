@@ -574,3 +574,20 @@ def test_agent_response_carries_the_routed_role():
 
     assert AgentResponse(success=True, response="x", mode="normal").role_id is None
     assert AgentResponse(success=True, response="x", mode="normal", role_id="research").role_id == "research"
+
+
+def test_role_ran_is_false_when_the_role_did_nothing():
+    from genesis_protocol.roles.integration import chat_role, role_ran
+
+    routed = chat_role("restore the backup")
+    assert routed["role_id"] == "recovery"
+    # Routed, but no recovery tool ran: the JSON must not imply it did work.
+    assert role_ran(routed, []) is False
+    assert role_ran(routed, ["web_search"]) is False
+    assert role_ran(routed, ["grep"]) is True
+
+
+def test_role_ran_is_false_for_a_refusal():
+    from genesis_protocol.roles.integration import chat_role, role_ran
+
+    assert role_ran(chat_role("deploy the app"), ["web_search"]) is False
