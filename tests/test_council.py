@@ -215,6 +215,53 @@ def test_synthesis_with_a_single_survivor_falls_back_to_that_member():
     assert result.winner.provider == "b"
 
 
+class RecordingProvider(FakeProvider):
+    """Remembers every message list it was asked, to prove the question arrived."""
+
+    def __init__(self, name, answer, fail=False):
+        super().__init__(name, answer, fail)
+        self.seen = []
+
+    async def generate(self, request):
+        self.seen.append([dict(m) for m in request.messages])
+        return await super().generate(request)
+
+
+def _question_only_council(strategy, question="capital of France?"):
+    providers = {
+        "a": FakeProvider("a", "", fail=True),
+        "b": RecordingProvider("b", "the capital of France is Paris"),
+        "c": RecordingProvider("c", "the capital of France is Paris"),
+    }
+    result = run(_council(providers).deliberate(
+        [], user_input=question, strategy=strategy, size=3))
+    return result, providers
+
+
+def test_vote_with_only_user_input_and_a_failing_member_still_asks_the_question():
+    """``user_input`` alone must reach the members; a failed one must not matter."""
+    result, providers = _question_only_council(CouncilStrategy.VOTE)
+    assert result.success
+    assert "Paris" in result.answer
+    assert not [m for m in result.members if m.provider == "a"][0].ok
+    asked = providers["b"].seen
+    assert asked and asked[0][-1]["content"] == "capital of France?"
+
+
+def test_synthesis_with_only_user_input_and_a_failing_member_keeps_the_question():
+    result, providers = _question_only_council(CouncilStrategy.SYNTHESIS)
+    assert result.success
+    assert result.answer
+    assert not [m for m in result.members if m.provider == "a"][0].ok
+    for provider in ("b", "c"):
+        first = providers[provider].seen[0]
+        assert first[-1]["content"] == "capital of France?"
+    # The chair's second call is the merge; it must carry the question too.
+    chair = [p for p in ("b", "c") if len(providers[p].seen) == 2]
+    assert chair, "the strongest member should have been asked to merge"
+    assert "capital of France?" in providers[chair[0]].seen[-1][-1]["content"]
+
+
 def test_consensus_is_low_when_models_disagree():
     providers = {
         "a": FakeProvider("a", "one two three four five"),
