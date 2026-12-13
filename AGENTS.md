@@ -1374,6 +1374,11 @@ owner should set this secret themselves. If they do, delete the old
 `data/backups/*.gbk` + `index.jsonl` from the dataset first, because those
 containers are sealed with the previous key and can never be opened again.
 
+**The mirror only adds and updates; it never deletes a remote file.** So a
+container that the vault prunes or quarantines stays in `GenesisNo/genesis-data`
+until someone removes it (`CommitOperationDelete`). Local cleanup is not
+mirrored - check the dataset, not just `recovery duty`, when the two disagree.
+
 **An unreadable container is quarantined, not counted.** After a verified
 backup is written, the boot step renames every other container the current key
 cannot open to `<id>.gbk.unreadable` and drops its index entry
