@@ -1374,6 +1374,14 @@ owner should set this secret themselves. If they do, delete the old
 `data/backups/*.gbk` + `index.jsonl` from the dataset first, because those
 containers are sealed with the previous key and can never be opened again.
 
+**A container is not a backup until it opens.** `roles/duties.py` verifies the
+newest container with the current key and reports `degraded` ("does not open
+with the current key (rotated?)") instead of `ok`; the boot backup verifies the
+newest before trusting the 12-hour guard, so an unreadable container can never
+suppress a fresh one. This is what makes a key rotation self-healing: the first
+boot with the new key writes a new container and says why. Verified live on
+2026-12-13 by rotating the key on the Space.
+
 **A backup now happens on every boot** (`_backup_state_on_boot()` in
 `web/app.py`): capture the six state files, verify the container against its
 manifest, then apply retention. It is skipped when no key is configured, and

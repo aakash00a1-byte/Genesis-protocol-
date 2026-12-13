@@ -100,7 +100,20 @@ def _recovery_probe():
         return (None, "no GENESIS_BACKUP_KEY: a backup would be refused, so none is claimed")
     latest = status.get("latest") or {}
     age = latest.get("created_at") or "no backup yet"
-    return (True, f"{status.get('backups', 0)} backups, latest {age}")
+    if not latest.get("backup_id"):
+        return (False, "no backup yet: the vault is configured but empty")
+    # A container that does not open with the current key is not a backup. This
+    # is the check that matters after a key rotation, so it is reported, not
+    # assumed from the fact that the file exists.
+    try:
+        result = manager_cls().verify(latest["backup_id"])
+        ok = bool(getattr(result, "ok", False))
+    except Exception as exc:  # noqa: BLE001
+        return (False, f"newest backup could not be checked: {type(exc).__name__}")
+    if not ok:
+        return (False, f"newest backup does not open with the current key "
+                       f"(rotated?), so {status.get('backups', 0)} container(s) are unreadable")
+    return (True, f"{status.get('backups', 0)} backups, latest {age}, verified")
 
 
 def _data_probe():
