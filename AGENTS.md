@@ -1374,6 +1374,17 @@ owner should set this secret themselves. If they do, delete the old
 `data/backups/*.gbk` + `index.jsonl` from the dataset first, because those
 containers are sealed with the previous key and can never be opened again.
 
+**An unreadable container is quarantined, not counted.** After a verified
+backup is written, the boot step renames every other container the current key
+cannot open to `<id>.gbk.unreadable` and drops its index entry
+(`BackupVault.quarantine`). The bytes are kept, so restoring the previous key
+still recovers them, but the file stops being counted, stops being mirrored
+(the glob is `*.gbk`) and cannot be picked by a restore. It only runs once a
+verified backup exists, so a wrong key can never be the reason the only copy
+disappears. `BackupVault.delete` (used by retention) now also drops the index
+entry - it used to unlink the container only, so `list_backups()` counted a
+pruned backup forever.
+
 **A container is not a backup until it opens.** `roles/duties.py` verifies the
 newest container with the current key and reports `degraded` ("does not open
 with the current key (rotated?)") instead of `ok`; the boot backup verifies the

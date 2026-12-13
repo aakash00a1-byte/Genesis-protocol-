@@ -504,3 +504,62 @@ def test_recovery_duty_says_so_when_no_backup_exists(monkeypatch, tmp_path):
 
     assert result["status"] == "degraded"
     assert "no backup yet" in result["detail"]
+
+
+def test_retention_drops_the_index_entry_with_the_container(monkeypatch, tmp_path):
+    """A pruned backup must stop being listed, or the vault counts a ghost."""
+    from genesis_protocol.recovery.vault import BackupVault
+
+    monkeypatch.setenv("GENESIS_BACKUP_KEY", "a-stable-test-passphrase-0123456789")
+    vault = BackupVault(root=str(tmp_path / "vault"))
+    first = vault.create({"a.txt": b"1"})
+    second = vault.create({"a.txt": b"2"})
+
+    removed = vault.apply_retention(keep=1)
+
+    assert removed["removed"] == [first["backup_id"]]
+    assert [r["backup_id"] for r in vault.list_backups()] == [second["backup_id"]]
+    assert not vault.container_path(first["backup_id"]).exists()
+
+
+def test_a_rotated_key_quarantines_the_old_container_without_deleting_it(monkeypatch, tmp_path):
+    from genesis_protocol.recovery.vault import BackupVault
+
+    monkeypatch.setenv("GENESIS_BACKUP_KEY", "the-old-key-aaaaaaaaaaaaaaaaaaaa")
+    vault = BackupVault(root=str(tmp_path / "vault"))
+    old = vault.create({"a.txt": b"old"})
+
+    monkeypatch.setenv("GENESIS_BACKUP_KEY", "the-new-key-bbbbbbbbbbbbbbbbbbbb")
+    rotated = BackupVault(root=str(tmp_path / "vault"))
+    assert rotated.verify(old["backup_id"]).ok is False
+
+    assert rotated.quarantine(old["backup_id"]) is True
+
+    assert rotated.list_backups() == []
+    # The bytes are kept, so the previous key can still recover them.
+    kept = tmp_path / "vault" / f"{old['backup_id']}.gbk.unreadable"
+    assert kept.exists()
+
+    monkeypatch.setenv("GENESIS_BACKUP_KEY", "the-old-key-aaaaaaaaaaaaaaaaaaaa")
+    back = BackupVault(root=str(tmp_path / "vault"))
+    kept.rename(back.container_path(old["backup_id"]))
+    assert back.verify(old["backup_id"]).ok is True
+
+
+def test_the_boot_backup_quarantines_only_unreadable_siblings(monkeypatch, tmp_path):
+    from genesis_protocol.recovery.vault import BackupVault
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "gluten_tasks.json").write_text("{}")
+    monkeypatch.setenv("GENESIS_BACKUP_KEY", "the-old-key-aaaaaaaaaaaaaaaaaaaa")
+    old = BackupVault(root=str(tmp_path / "data" / "backups")).create({"a.txt": b"old"})
+
+    result = _boot_backup(monkeypatch, tmp_path, key="the-new-key-bbbbbbbbbbbbbbbbbbbb")
+
+    assert result["verified"] is True
+    vault = BackupVault(root=str(tmp_path / "data" / "backups"))
+    ids = [r["backup_id"] for r in vault.list_backups()]
+    assert result["backup_id"] in ids
+    assert old["backup_id"] not in ids
+    assert (tmp_path / "data" / "backups" / f"{old['backup_id']}.gbk.unreadable").exists()
