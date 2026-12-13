@@ -2392,6 +2392,17 @@ def _backup_state_on_boot():
         manager = RecoveryManager()
         max_age_hours = float(_os.environ.get("GENESIS_BACKUP_MIN_INTERVAL_HOURS", "12"))
         latest = (manager.status().get('latest') or {})
+        if latest.get('backup_id'):
+            # Never let an unreadable container suppress a fresh backup: after a
+            # key rotation the old one cannot be opened, so it is not "recent".
+            try:
+                if not bool(getattr(manager.verify(latest['backup_id']), 'ok', False)):
+                    print(f"boot backup: newest {latest['backup_id']} does not open with "
+                          f"the current key; writing a fresh one")
+                    latest = {}
+            except Exception as exc:  # noqa: BLE001
+                print(f"boot backup: could not verify {latest['backup_id']}: {type(exc).__name__}")
+                latest = {}
         created = latest.get('created_at')
         if created:
             from datetime import datetime, timezone

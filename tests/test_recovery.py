@@ -464,3 +464,43 @@ def test_a_boot_backup_failure_never_stops_the_boot(monkeypatch, tmp_path):
     result = _boot_backup(monkeypatch, tmp_path)
 
     assert "RuntimeError" in result["skipped"]
+
+
+def test_boot_backup_ignores_a_container_the_current_key_cannot_open(monkeypatch, tmp_path):
+    """A rotated key must not let an unreadable container suppress a backup."""
+    import json
+
+    first = _boot_backup(monkeypatch, tmp_path)
+    assert first["verified"] is True
+
+    second = _boot_backup(monkeypatch, tmp_path,
+                          key="a-different-passphrase-after-rotation")
+
+    assert second.get("backup_id") and second["backup_id"] != first["backup_id"]
+    assert second["verified"] is True
+
+
+def test_recovery_duty_reports_an_unreadable_backup(monkeypatch, tmp_path):
+    from genesis_protocol.roles import duties
+
+    _boot_backup(monkeypatch, tmp_path)
+    healthy = duties.pulse("recovery")[0]
+    assert healthy["status"] == "ok"
+    assert "verified" in healthy["detail"]
+
+    monkeypatch.setenv("GENESIS_BACKUP_KEY", "a-different-passphrase-after-rotation")
+    rotated = duties.pulse("recovery")[0]
+    assert rotated["status"] == "degraded"
+    assert "does not open with the current key" in rotated["detail"]
+
+
+def test_recovery_duty_says_so_when_no_backup_exists(monkeypatch, tmp_path):
+    from genesis_protocol.roles import duties
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GENESIS_VAULT_DIR", str(tmp_path / "vault"))
+    monkeypatch.setenv("GENESIS_BACKUP_KEY", "a-stable-test-passphrase-0123456789")
+    result = duties.pulse("recovery")[0]
+
+    assert result["status"] == "degraded"
+    assert "no backup yet" in result["detail"]
