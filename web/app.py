@@ -2431,6 +2431,21 @@ def _backup_state_on_boot():
         manager.apply_retention()
         ok = bool(getattr(result, 'ok', False))
         print(f"boot backup {record['backup_id']} verified={ok}")
+        if ok:
+            # A container the current key cannot open is not a backup: it hides
+            # the real one and would be mirrored as if it were restorable. Only
+            # done once a verified backup exists, so a wrong key can never be the
+            # reason the only copy disappears.
+            for sibling in manager.vault.list_backups():
+                sid = sibling.get('backup_id')
+                if not sid or sid == record['backup_id']:
+                    continue
+                try:
+                    if not bool(getattr(manager.vault.verify(sid), 'ok', False)):
+                        if manager.vault.quarantine(sid):
+                            print(f"boot backup: quarantined unreadable container {sid}")
+                except Exception:  # noqa: BLE001
+                    continue
         return {'backup_id': record['backup_id'], 'verified': ok,
                 'files': len(files) + len(databases)}
     except Exception as exc:  # a backup problem must not stop the app booting

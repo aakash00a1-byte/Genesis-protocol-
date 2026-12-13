@@ -490,12 +490,9 @@ class BackupVault:
                 and _age_days(record.get("created_at", ""), reference) > max_age_days
             )
             if too_many or too_old:
-                try:
-                    self.container_path(bid).unlink()
+                if self.delete(bid):
                     removed.append(bid)
-                except FileNotFoundError:
-                    removed.append(bid)
-                except OSError:
+                else:
                     kept.append(record)
             else:
                 kept.append(record)
@@ -504,6 +501,63 @@ class BackupVault:
             self._record("backup_pruned", backup_id=",".join(removed),
                          count=len(removed), keep=keep, max_age_days=max_age_days)
         return {"removed": removed, "kept": [r.get("backup_id") for r in kept]}
+
+    def delete(self, backup_id: str) -> bool:
+        """Remove a container *and* its index entry.
+
+        Retention used to unlink the container only, leaving the index pointing
+        at a file that no longer existed - so `list_backups()` and `status()`
+        kept counting a backup that had been pruned.
+        """
+        removed = False
+        try:
+            self.container_path(backup_id).unlink()
+            removed = True
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return False
+        with self._lock:
+            records = self.records()
+            kept = [r for r in records if r.get("backup_id") != backup_id]
+            if len(kept) != len(records):
+                self._write_index(kept)
+                removed = True
+        if removed:
+            self._record("backup_deleted", backup_id=backup_id)
+        return removed
+
+    def quarantine(self, backup_id: str) -> bool:
+        """Move a container the current key cannot open out of the vault.
+
+        The file is kept (renamed to ``<id>.gbk.unreadable``), so restoring the
+        previous key still recovers it, but it stops being counted as a backup
+        and stops being mirrored: a container nobody can decrypt is not a
+        backup, and leaving it in place hides the real one.
+        """
+        path = self.container_path(backup_id)
+        if not path.is_file():
+            return False
+        target = path.with_suffix(path.suffix + ".unreadable")
+        try:
+            os.replace(path, target)
+        except OSError:
+            return False
+        with self._lock:
+            records = self.records()
+            kept = [r for r in records if r.get("backup_id") != backup_id]
+            if len(kept) != len(records):
+                self._write_index(kept)
+        self._record("backup_quarantined", severity="medium", backup_id=backup_id,
+                     detail="container does not open with the current key")
+        return True
+
+    def _write_index(self, records: List[Dict[str, Any]]) -> None:
+        tmp = f"{self.index_path}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            for record in records:
+                fh.write(json.dumps(record, sort_keys=True) + "\n")
+        os.replace(tmp, self.index_path)
 
     # -- helpers --------------------------------------------------------------
 
