@@ -5,6 +5,7 @@ Flask-based web server with authentication and AI chat API.
 Channel isolation: Web users ONLY receive web responses.
 """
 
+import base64
 import hashlib
 import hmac
 import json
