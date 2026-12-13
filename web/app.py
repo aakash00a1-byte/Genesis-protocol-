@@ -2374,6 +2374,25 @@ _BACKUP_STATE_FILES = (
 )
 
 
+def _quarantine_unreadable(manager, keep_id):
+    """Move containers the current key cannot open out of the vault.
+
+    Only called once a container is known to open, so a wrong key can never be
+    the reason the last readable backup disappears. The bytes are kept as
+    `<id>.gbk.unreadable`, so rolling the key back still recovers them.
+    """
+    for sibling in manager.vault.list_backups():
+        sid = sibling.get('backup_id')
+        if not sid or sid == keep_id:
+            continue
+        try:
+            if not bool(getattr(manager.vault.verify(sid), 'ok', False)):
+                if manager.vault.quarantine(sid):
+                    print(f"boot backup: quarantined unreadable container {sid}")
+        except Exception:  # noqa: BLE001
+            continue
+
+
 def _backup_state_on_boot():
     """Write one verified backup per boot, at most once per interval.
 
@@ -2414,6 +2433,9 @@ def _backup_state_on_boot():
             except ValueError:
                 age_h = max_age_hours
             if age_h < max_age_hours:
+                # The newest opens, so the vault is usable: any other container
+                # that does not open is dead weight here.
+                _quarantine_unreadable(manager, latest.get('backup_id'))
                 return {'skipped': f'newest backup is {age_h:.1f}h old', 'backup_id': latest.get('backup_id')}
 
         databases = {}
@@ -2432,20 +2454,7 @@ def _backup_state_on_boot():
         ok = bool(getattr(result, 'ok', False))
         print(f"boot backup {record['backup_id']} verified={ok}")
         if ok:
-            # A container the current key cannot open is not a backup: it hides
-            # the real one and would be mirrored as if it were restorable. Only
-            # done once a verified backup exists, so a wrong key can never be the
-            # reason the only copy disappears.
-            for sibling in manager.vault.list_backups():
-                sid = sibling.get('backup_id')
-                if not sid or sid == record['backup_id']:
-                    continue
-                try:
-                    if not bool(getattr(manager.vault.verify(sid), 'ok', False)):
-                        if manager.vault.quarantine(sid):
-                            print(f"boot backup: quarantined unreadable container {sid}")
-                except Exception:  # noqa: BLE001
-                    continue
+            _quarantine_unreadable(manager, record['backup_id'])
         return {'backup_id': record['backup_id'], 'verified': ok,
                 'files': len(files) + len(databases)}
     except Exception as exc:  # a backup problem must not stop the app booting

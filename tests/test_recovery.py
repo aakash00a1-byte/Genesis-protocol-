@@ -563,3 +563,26 @@ def test_the_boot_backup_quarantines_only_unreadable_siblings(monkeypatch, tmp_p
     assert result["backup_id"] in ids
     assert old["backup_id"] not in ids
     assert (tmp_path / "data" / "backups" / f"{old['backup_id']}.gbk.unreadable").exists()
+
+
+def test_the_skip_path_also_quarantines_unreadable_siblings(monkeypatch, tmp_path):
+    """A recent backup means no write, but a dead container must still be cleared."""
+    from genesis_protocol.recovery.vault import BackupVault
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "gluten_tasks.json").write_text("{}")
+    root = str(tmp_path / "data" / "backups")
+
+    monkeypatch.setenv("GENESIS_BACKUP_KEY", "a-third-key-cccccccccccccccccccc")
+    third = BackupVault(root=root).create({"a.txt": b"third"})
+    monkeypatch.setenv("GENESIS_BACKUP_KEY", "the-new-key-bbbbbbbbbbbbbbbbbbbb")
+    fresh = BackupVault(root=root).create({"a.txt": b"new"})
+
+    result = _boot_backup(monkeypatch, tmp_path, key="the-new-key-bbbbbbbbbbbbbbbbbbbb")
+
+    assert "skipped" in result, result
+    ids = [r["backup_id"] for r in BackupVault(root=root).list_backups()]
+    assert fresh["backup_id"] in ids
+    assert third["backup_id"] not in ids
+    assert (tmp_path / "data" / "backups" / f"{third['backup_id']}.gbk.unreadable").exists()
