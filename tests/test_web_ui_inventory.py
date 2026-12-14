@@ -40,3 +40,13 @@ def test_template_inventory_counts_controls(tmp_path: Path):
     assert report["inputs"] == 2
     assert report["canvases"] == 1
     assert report["inline_handlers"] == 1
+
+
+def test_every_primary_navigation_link_has_a_registered_route():
+    from scripts.audit_web_ui import build_report
+
+    root = Path(__file__).resolve().parents[1]
+    report = build_report(root)
+    assert report["navigation"]["count"] >= 15
+    assert report["navigation"]["unregistered"] == []
+    assert report["templates"]["count"] >= 20
