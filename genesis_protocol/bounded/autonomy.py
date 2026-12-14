@@ -148,8 +148,17 @@ class BoundedAutonomy:
             return AutonomyDecision(False, "runaway guard unavailable", scope, action,
                                     mode=state.mode)
         if finding is not None:
-            return AutonomyDecision(False, f"runaway {finding.kind}: {finding.reason}",
-                                    scope, action, mode=state.mode, runaway=finding.to_dict())
+            # A guard that returns something that cannot be read is as unusable
+            # as one that raises: refuse, do not let the formatting raise past
+            # the gate.
+            try:
+                reason = f"runaway {finding.kind}: {finding.reason}"
+                detail = finding.to_dict()
+            except Exception:
+                return AutonomyDecision(False, "runaway guard unavailable", scope, action,
+                                        mode=state.mode)
+            return AutonomyDecision(False, reason, scope, action, mode=state.mode,
+                                    runaway=detail)
 
         # 5. budget - an unreadable ledger denies work rather than raising past
         #    the gate, and nothing is consumed on a refusal.
@@ -184,8 +193,14 @@ class BoundedAutonomy:
                 self.cost_tracker.track("bounded", tokens, cost_usd, model=action)
             except Exception:
                 pass
+        # The decision is already "allowed" and the budget already charged, so
+        # an unreadable remaining() must not raise past the gate; report empty.
+        try:
+            remaining = budget.remaining()
+        except Exception:
+            remaining = {}
         return AutonomyDecision(True, "within all bounds", scope, action, mode=state.mode,
-                                remaining=budget.remaining())
+                                remaining=remaining)
 
     # -- provider recovery ----------------------------------------------------
 
