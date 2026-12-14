@@ -1374,10 +1374,19 @@ owner should set this secret themselves. If they do, delete the old
 `data/backups/*.gbk` + `index.jsonl` from the dataset first, because those
 containers are sealed with the previous key and can never be opened again.
 
-**The mirror only adds and updates; it never deletes a remote file.** So a
-container that the vault prunes or quarantines stays in `GenesisNo/genesis-data`
-until someone removes it (`CommitOperationDelete`). Local cleanup is not
-mirrored - check the dataset, not just `recovery duty`, when the two disagree.
+**The mirror prunes only containers, and only with evidence.** `DataSync.push()`
+deletes a remote `data/backups/*.gbk` that the local snapshot no longer has,
+through the NDJSON `deletedFile` key. Three guards keep it from being a way to
+lose backups: the process must have completed a `pull()` first, the local vault
+must still hold at least one container, and nothing outside
+`PRUNABLE_PATTERNS` is ever deleted. State files and `index.jsonl` are never
+pruned. A prune failure is logged and does not fail the push. `status()["pruned"]`
+lists what was removed.
+
+**The mirror adds and updates before it prunes.** Order matters: `pull()` runs
+first, so a container still present remotely is restored locally and therefore
+survives the prune. A container that only exists remotely *and* is absent from
+the local vault is the one that gets deleted.
 
 **An unreadable container is quarantined, not counted.** After a verified
 backup is written, the boot step renames every other container the current key
@@ -1389,6 +1398,12 @@ verified backup exists, so a wrong key can never be the reason the only copy
 disappears. `BackupVault.delete` (used by retention) now also drops the index
 entry - it used to unlink the container only, so `list_backups()` counted a
 pruned backup forever.
+
+**Freshness is part of the claim.** Backups are written at boot and nowhere
+else, so a Space that runs for a week has a week-old backup while the duty says
+`ok`. `_recovery_probe` now reports `degraded` when the newest verified backup is
+older than `GENESIS_BACKUP_STALE_HOURS` (default 48), naming the cause: a restart
+is what writes one.
 
 **A container is not a backup until it opens.** `roles/duties.py` verifies the
 newest container with the current key and reports `degraded` ("does not open

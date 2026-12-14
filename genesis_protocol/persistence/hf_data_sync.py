@@ -53,6 +53,11 @@ DEFAULT_FILES: Tuple[str, ...] = (
 )
 
 
+# Only containers are ever deleted from the mirror. State files are the point of
+# the mirror; the index is always written locally, so it is never pruned either.
+PRUNABLE_PATTERNS: Tuple[str, ...] = ("data/backups/*.gbk",)
+
+
 def matches_pattern(rel: str, patterns: Iterable[str]) -> bool:
     """True when a stored path is covered by one of the configured patterns."""
     return any(fnmatch.fnmatch(rel, pattern) for pattern in patterns)
@@ -102,6 +107,7 @@ class DataSyncStatus:
     last_push_bytes: int = 0
     last_error: Optional[str] = None
     skipped: List[str] = field(default_factory=list)
+    pruned: List[str] = field(default_factory=list)
     running: bool = False
 
     def to_dict(self) -> Dict:
@@ -115,6 +121,7 @@ class DataSyncStatus:
             "last_push_bytes": self.last_push_bytes,
             "last_error": self.last_error,
             "skipped": list(self.skipped),
+            "pruned": list(self.pruned),
             "background": self.running,
         }
 
@@ -151,6 +158,15 @@ class HFTransport:
                     "encoding": "base64",
                 },
             }))
+        body = ("\n".join(lines) + "\n").encode("utf-8")
+        url = f"{self._api}/api/datasets/{self._repo}/commit/main"
+        _, raw = self._request(url, data=body, headers={"Content-Type": "application/x-ndjson"})
+        return json.loads(raw or b"{}")
+
+    def delete(self, paths: List[str], summary: str) -> Dict:
+        lines = [json.dumps({"key": "header", "value": {"summary": summary}})]
+        for path in paths:
+            lines.append(json.dumps({"key": "deletedFile", "value": {"path": path}}))
         body = ("\n".join(lines) + "\n").encode("utf-8")
         url = f"{self._api}/api/datasets/{self._repo}/commit/main"
         _, raw = self._request(url, data=body, headers={"Content-Type": "application/x-ndjson"})
@@ -304,12 +320,38 @@ class DataSync:
                 self._status.last_push_files = len(payload)
                 self._status.last_push_bytes = sum(len(v) for v in payload.values())
                 self._status.last_error = None
+                self._status.pruned = self._prune_remote(payload)
                 logger.info("data sync pushed %s file(s)", len(payload))
                 return {"ok": True, **self._status.to_dict()}
             except Exception as exc:
                 self._status.last_error = f"push failed: {_classify(exc)}"
                 logger.warning("data sync push failed: %s", exc, exc_info=True)
                 return {"ok": False, "reason": self._status.last_error, **self._status.to_dict()}
+
+    def _prune_remote(self, payload: Dict[str, bytes]) -> List[str]:
+        """Delete mirrored containers the vault no longer holds.
+
+        Guarded on purpose: only containers, only after this process restored
+        from the mirror, and only when the local vault still holds one. A failed
+        or empty restore can therefore never delete the backups it exists to
+        protect.
+        """
+        if not self._status.last_pull:
+            return []
+        if not any(matches_pattern(rel, PRUNABLE_PATTERNS) for rel in payload):
+            return []
+        try:
+            remote = self._transport.list_files()
+            stale = [path for path in remote
+                     if matches_pattern(path, PRUNABLE_PATTERNS) and path not in payload]
+            if not stale:
+                return []
+            self._transport.delete(stale, f"genesis: prune {len(stale)} container(s) the vault no longer holds")
+        except Exception as exc:  # a prune failure must not fail the push
+            logger.info("data sync prune skipped: %s", _classify(exc))
+            return []
+        logger.info("data sync pruned %s", ", ".join(stale))
+        return stale
 
     # -- restore --------------------------------------------------------
     def pull(self) -> Dict:

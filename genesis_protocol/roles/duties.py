@@ -12,9 +12,11 @@ a number.
 """
 from __future__ import annotations
 
+import os
 import sqlite3
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -88,6 +90,18 @@ def _security_probe():
     return (True, f"{len(entries)} recent entries, {denied} denied by policy")
 
 
+def _age_hours(stamp) -> Optional[float]:
+    if not stamp:
+        return None
+    try:
+        then = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if then.tzinfo is None:
+        then = then.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - then).total_seconds() / 3600
+
+
 def _recovery_probe():
     mod = _try("genesis_protocol.recovery.manager")
     if mod is None:
@@ -113,6 +127,12 @@ def _recovery_probe():
     if not ok:
         return (False, f"newest backup does not open with the current key "
                        f"(rotated?), so {status.get('backups', 0)} container(s) are unreadable")
+    stale_hours = float(os.environ.get("GENESIS_BACKUP_STALE_HOURS", "48") or "48")
+    hours = _age_hours(latest.get("created_at"))
+    if hours is not None and hours > stale_hours:
+        # Backups are written at boot, so a long-running Space silently drifts.
+        return (False, f"newest backup is {hours:.0f}h old (limit {stale_hours:.0f}h): "
+                       f"the Space has not restarted since, so a restart is what writes one")
     return (True, f"{status.get('backups', 0)} backups, latest {age}, verified")
 
 
