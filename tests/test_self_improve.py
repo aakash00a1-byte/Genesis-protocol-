@@ -958,3 +958,51 @@ def test_main_stops_at_the_wall_clock_ceiling(monkeypatch) -> None:
     assert clock["t"] >= 3, "the loop must run up to its ceiling"
     assert clock["t"] <= 3 + 1 + 1e-9, "the loop must not overshoot the ceiling"
     assert slept and all(0 < seconds <= 1 for seconds in slept)
+
+
+def _fake_time(monkeypatch, module):
+    from types import SimpleNamespace
+
+    clock = {"t": 0.0}
+    slept: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        clock["t"] += seconds
+
+    monkeypatch.setattr(
+        module,
+        "time",
+        SimpleNamespace(time=lambda: clock["t"], sleep=sleep),
+    )
+    return clock, slept
+
+
+def test_poll_until_ready_stops_at_its_wall_clock_ceiling(monkeypatch) -> None:
+    """A start-task that never becomes ready must not block past POLL_TIMEOUT_SECONDS."""
+    module = _load()
+    monkeypatch.setattr(module, "POLL_TIMEOUT_SECONDS", 10)
+    monkeypatch.setattr(module, "POLL_SECONDS", 3)
+    monkeypatch.setattr(module, "_safe_process_approvals", lambda: None)
+    monkeypatch.setattr(module, "_api", lambda *a, **k: {"status": "RUNNING"})
+    clock, slept = _fake_time(monkeypatch, module)
+
+    assert module.poll_until_ready({"id": "task-1"}) is None
+    assert clock["t"] >= 10, "the poll must run up to its ceiling"
+    assert clock["t"] <= 10 + 3, "at most one poll interval of overshoot"
+    assert slept and all(seconds == 3 for seconds in slept)
+
+
+def test_wait_until_finished_stops_at_its_wall_clock_ceiling(monkeypatch) -> None:
+    """A conversation that never finishes must not block past RUN_TIMEOUT_SECONDS."""
+    module = _load()
+    monkeypatch.setattr(module, "RUN_TIMEOUT_SECONDS", 10)
+    monkeypatch.setattr(module, "POLL_SECONDS", 3)
+    monkeypatch.setattr(module, "_safe_process_approvals", lambda: None)
+    monkeypatch.setattr(module, "_conversation", lambda app_id: {"execution_status": "running"})
+    clock, slept = _fake_time(monkeypatch, module)
+
+    assert module.wait_until_finished("app1") is False
+    assert clock["t"] >= 10, "the wait must run up to its ceiling"
+    assert clock["t"] <= 10 + 3, "at most one poll interval of overshoot"
+    assert slept and all(seconds == 3 for seconds in slept)
