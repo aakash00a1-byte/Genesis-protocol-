@@ -45,17 +45,24 @@
             var acc = vx.el('div', 'vx-acc');
             var head = vx.el('button', 'vx-acc__head');
             head.type = 'button';
-            head.appendChild(vx.el('span', 'vx-dot vx-dot--on'));
+            var instructionOnly = s.status === 'instruction_only';
+            head.appendChild(vx.el('span', 'vx-dot ' + (instructionOnly ? 'vx-dot--miss' : 'vx-dot--on')));
             var name = vx.el('strong', '', s.name);
             name.style.flex = '1';
             head.appendChild(name);
-            head.appendChild(vx.el('span', 'vx-tag', s.category || 'general'));
+            head.appendChild(vx.el('span', 'vx-tag', instructionOnly ? 'instruction pack' : (s.category || 'general')));
             var tools = (s.runnable_tools || []).length;
-            head.appendChild(vx.el('span', 'vx-tag ' + (tools ? 'vx-tag--ok' : 'vx-tag--miss'), tools + ' tools'));
+            head.appendChild(vx.el('span', 'vx-tag ' + (instructionOnly ? 'vx-tag--miss' : (tools ? 'vx-tag--ok' : 'vx-tag--miss')),
+                instructionOnly ? 'not executable' : (tools + ' tools')));
             acc.appendChild(head);
 
             var body = vx.el('div', 'vx-acc__body');
             var inner = vx.el('div', 'vx-acc__inner');
+            if (instructionOnly) {
+                var status = vx.el('p', '', 'Instruction-only · execution adapter not connected · disabled by default');
+                status.style.cssText = 'margin:0 0 10px;font-size:12px;color:var(--muted,#94a3b8)';
+                inner.appendChild(status);
+            }
             if (s.description) {
                 var desc = vx.el('p', '', s.description);
                 desc.style.cssText = 'margin:0 0 10px;font-size:13px;color:var(--muted,#94a3b8)';
@@ -64,6 +71,7 @@
             var chips = vx.el('div', 'vx-chips');
             (s.runnable_tools || []).forEach(function (t) { chips.appendChild(vx.el('span', 'vx-tag vx-tag--ok', t)); });
             (s.unavailable_tools || []).forEach(function (t) { chips.appendChild(vx.el('span', 'vx-tag vx-tag--miss', t)); });
+            if (instructionOnly) chips.appendChild(vx.el('span', 'vx-tag vx-tag--miss', 'runtime adapter pending'));
             if (!chips.children.length) chips.appendChild(vx.el('span', 'vx-tag', 'declares no tools'));
             inner.appendChild(chips);
             body.appendChild(inner);
