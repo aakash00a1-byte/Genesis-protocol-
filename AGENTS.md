@@ -1399,6 +1399,14 @@ disappears. `BackupVault.delete` (used by retention) now also drops the index
 entry - it used to unlink the container only, so `list_backups()` counted a
 pruned backup forever.
 
+**One lock guards `index.jsonl`, not one per vault.** `create()` appends while
+`apply_retention()`/`quarantine()` rewrite the whole file. Every
+`RecoveryManager()` builds a new `BackupVault`, so per-instance locks let two of
+them interleave: an appended entry disappears, the container becomes invisible
+to `list_backups()`, and the next retention deletes it as an orphan. The lock is
+now module-level (`vault._INDEX_LOCK`). Found by churning the scheduler at a
+60-second interval; a daily cadence would have hidden it for a long time.
+
 **Retention runs on the skip path too.** It used to be applied only after a new
 backup was written, so a Space that skipped (the 12-hour guard) never enforced
 `GENESIS_BACKUP_KEEP` - the vault grew past the cap until a write happened.

@@ -108,6 +108,13 @@ def check_sqlite(data: bytes) -> DatabaseReport:
             pass
 
 
+# One lock for every vault instance in the process. `index.jsonl` is a shared
+# read-modify-write file: retention and quarantine rewrite it while a create()
+# appends. Per-instance locks let two instances interleave and lose an entry,
+# which makes a container invisible and lets retention delete it as an orphan.
+_INDEX_LOCK = threading.RLock()
+
+
 class BackupVault:
     """Create, verify, restore and retain encrypted backups."""
 
@@ -123,7 +130,7 @@ class BackupVault:
         self._key = key
         self._encryption = encryption
         self._audit = audit
-        self._lock = threading.Lock()
+        self._lock = _INDEX_LOCK
 
     # -- collaborators --------------------------------------------------------
 

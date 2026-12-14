@@ -713,3 +713,41 @@ def test_the_scheduler_interval_overrides_the_boot_minimum(monkeypatch, tmp_path
     again = _boot_backup(monkeypatch, tmp_path, min_interval_hours=0)
     assert again["verified"] is True
     assert again["backup_id"] != first["backup_id"]
+
+
+def test_two_vault_instances_share_the_index_lock(tmp_path):
+    """index.jsonl is one file: a per-instance lock lets writers clobber it."""
+    from genesis_protocol.recovery.vault import BackupVault
+
+    a = BackupVault(root=str(tmp_path / "vault"), key="a-stable-test-passphrase-0123456789")
+    b = BackupVault(root=str(tmp_path / "vault"), key="a-stable-test-passphrase-0123456789")
+    assert a._lock is b._lock
+
+
+def test_concurrent_writes_from_separate_instances_keep_every_entry(tmp_path):
+    import threading
+
+    from genesis_protocol.recovery.vault import BackupVault
+
+    root = str(tmp_path / "vault")
+    ids, errors = [], []
+
+    def write():
+        try:
+            vault = BackupVault(root=root, key="a-stable-test-passphrase-0123456789")
+            for _ in range(3):
+                ids.append(vault.create({"a.txt": b"x"})["backup_id"])
+                vault.apply_retention(keep=99)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=write) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert not errors
+    records = BackupVault(root=root, key="a-stable-test-passphrase-0123456789").records()
+    assert len(records) == len(ids) == 12
+    assert {r["backup_id"] for r in records} == set(ids)
