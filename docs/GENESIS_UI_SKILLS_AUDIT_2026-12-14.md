@@ -19,7 +19,7 @@ that every button works or that production routes are healthy.
 | Primary navigation entries | 18 | 17 normal entries plus conditional admin Control Room |
 | Navigation sections | 4 | Science, Instruments, System, Restricted |
 | Feature-page registrations | 12 | `_FEATURE_PAGES` in `web/app.py` |
-| Top-level `.agents/skills` folders | 60 | Folder inventory; not proof of executable skills |
+| Top-level `.agents/skills` folders / SKILL.md packs | 61 | Each current folder contains a SKILL.md; not proof of executable skills |
 | Runtime skill categories | 7 | coding, file_management, web_browser, automation, devops, specialized, document |
 
 ### Navigation-to-page mapping
@@ -78,11 +78,11 @@ CI-verified, and it does not yet provide distinct 3D scenes across all major pag
 
 ## Skills findings
 
-- There are 60 top-level skill folders under `.agents/skills`.
+- There are now 61 top-level skill folders under `.agents/skills`; all 61 contain a `SKILL.md` at this audit point. The new `socratic-tutor` pack is pinned to Jane Street's MIT-licensed source commit and includes upstream attribution and license.
 - `genesis_protocol/skills/__init__.py` separately loads seven Python skill domains.
   The markdown skill folder count and the Python runtime-domain count are different
   inventories and must not be added together as if they were equivalent.
-- Markdown instructions are not executable integrations. Each candidate needs
+- Markdown instructions are not executable integrations. The added `socratic-tutor` pack is discovered as instruction-only and remains non-executable. Each candidate needs
   provenance, license, dependency, script and permission review before runtime enablement.
 - The existing skill registry should be the execution boundary. Do not dynamically
   import or execute arbitrary scripts from a skill folder.
