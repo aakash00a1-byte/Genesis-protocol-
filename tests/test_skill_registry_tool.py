@@ -119,7 +119,7 @@ def test_skill_pack_registry_reads_only_valid_pack_metadata(tmp_path):
     pack_dir = tmp_path / ".agents" / "skills" / "sample-pack"
     pack_dir.mkdir(parents=True)
     (pack_dir / "SKILL.md").write_text(
-        "---\\nname: sample-pack\\ndescription: >\\n  A safe sample pack.\\ntriggers:\\n  - sample\\n---\\n# Instructions\\n",
+        "---\nname: sample-pack\ndescription: >\n  A safe sample pack.\ntriggers:\n  - sample\n---\n# Instructions\n",
         encoding="utf-8",
     )
     packs = SkillPackRegistry(tmp_path).list_packs()
