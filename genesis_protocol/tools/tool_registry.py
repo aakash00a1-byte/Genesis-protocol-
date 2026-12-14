@@ -439,6 +439,102 @@ class SkillRegistryTool(Tool):
         return {"success": True, "count": len(skills), "skills": skills}
 
 
+class SkillSearchTool(Tool):
+    """Search registered skills by name, description, or category."""
+
+    @property
+    def name(self) -> str:
+        return "skill_search"
+
+    @property
+    def description(self) -> str:
+        return "Search the Genesis skill catalog by query and optional category"
+
+    @property
+    def category(self) -> str:
+        return "skills"
+
+    @property
+    def permission(self) -> ToolPermission:
+        return ToolPermission.SAFE
+
+    @property
+    def parameters(self) -> Dict[str, str]:
+        return {"query": "Optional text to match skill name or description", "category": "Optional exact skill category"}
+
+    def execute(self, query: str = "", category: str = "") -> Dict[str, Any]:
+        from genesis_protocol.skills import get_skill_registry
+
+        needle = (query or "").strip().casefold()
+        matches = []
+        for skill in get_skill_registry().list_all_skills():
+            if category and skill.category.value != category:
+                continue
+            haystack = f"{skill.name} {skill.description}".casefold()
+            if needle and needle not in haystack:
+                continue
+            matches.append({
+                "skill": skill.name,
+                "category": skill.category.value,
+                "description": skill.description,
+                "enabled": bool(skill.enabled),
+                "version": skill.version,
+            })
+        return {"success": True, "query": query, "category": category, "count": len(matches), "skills": matches}
+
+
+class SkillHealthTool(Tool):
+    """Report actual skill/tool availability without executing skills."""
+
+    @property
+    def name(self) -> str:
+        return "skill_health"
+
+    @property
+    def description(self) -> str:
+        return "Report enabled, disabled, runnable and unavailable skill tool counts"
+
+    @property
+    def category(self) -> str:
+        return "skills"
+
+    @property
+    def permission(self) -> ToolPermission:
+        return ToolPermission.SAFE
+
+    def execute(self) -> Dict[str, Any]:
+        from genesis_protocol.skills import get_skill_registry
+        from genesis_protocol.agentic.skills import SkillRunner
+
+        registry = get_skill_registry()
+        runner = SkillRunner()
+        skills = registry.list_all_skills()
+        categories: Dict[str, int] = {}
+        runnable = unavailable = 0
+        details = []
+        for skill in skills:
+            info = runner.resolve(skill.name)
+            categories[skill.category.value] = categories.get(skill.category.value, 0) + 1
+            runnable += len(info["runnable_tools"])
+            unavailable += len(info["unavailable_tools"])
+            details.append({
+                "skill": skill.name,
+                "enabled": bool(skill.enabled),
+                "runnable_tools": len(info["runnable_tools"]),
+                "unavailable_tools": len(info["unavailable_tools"]),
+            })
+        return {
+            "success": True,
+            "total_skills": len(skills),
+            "enabled_skills": sum(1 for skill in skills if skill.enabled),
+            "disabled_skills": sum(1 for skill in skills if not skill.enabled),
+            "runnable_tool_links": runnable,
+            "unavailable_tool_links": unavailable,
+            "categories": categories,
+            "skills": details,
+        }
+
+
 class ToolRegistry:
     """Central registry for all tools."""
     
@@ -460,6 +556,8 @@ class ToolRegistry:
             FileReaderTool(),
             ImageAnalyzerTool(),
             SkillRegistryTool(),
+            SkillSearchTool(),
+            SkillHealthTool(),
         ]
         
         for tool in tools:
