@@ -295,7 +295,11 @@ class AutonomousLoop:
             status="success",
             details={"run_id": state.run_id, "from_iteration": state.iteration},
         )
-        return self._loop(state, start=self._now())
+        # The wall-clock ceiling bounds the whole run, not each resume: shift
+        # the start back by the work already spent so a resumed run cannot
+        # grant itself a fresh allowance.
+        spent = max(0.0, (state.updated_ms - state.started_ms) / 1000.0)
+        return self._loop(state, start=self._now() - spent)
 
     # ------------------------------------------------------------------
     def _loop(self, state: TaskState, *, start: float) -> AutonomyRunResult:

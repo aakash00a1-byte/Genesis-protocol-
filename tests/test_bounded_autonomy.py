@@ -537,6 +537,45 @@ class TestBoundedAutonomyGate:
         auto.budgets = BudgetLedger(default_limits=BudgetLimits())
         assert auto.authorize("a", "x").allowed is True
 
+    def test_unwritable_budget_fails_closed_without_consuming_rate(self):
+        # The ledger can answer check() but raises while consuming. That must
+        # refuse like any other unreadable budget - not raise past the gate, and
+        # not record a rate hit for work that did not run.
+        limiter = RateLimiter(rate=1)
+
+        class UnwritableBudget:
+            def check(self, **kw):
+                return BudgetCheck(True, "ok", [], {"requests": 1})
+
+            def consume(self, **kw):
+                raise OSError("ledger write failed")
+
+            def remaining(self):
+                return {"requests": 1}
+
+        class Ledger:
+            def for_scope(self, scope):
+                return UnwritableBudget()
+
+        auto = _autonomy(limiter=limiter, budgets=Ledger())
+        denied = auto.authorize("a", "x")
+        assert denied.allowed is False and "budget unavailable" in denied.reason
+        assert limiter.check("a").remaining == 1
+
+    def test_unrecordable_rate_hit_fails_closed(self):
+        # Every gate passed, but the rate hit cannot be recorded. Proceeding
+        # would run uncounted work, so the gate must refuse it.
+        class UnrecordableLimiter:
+            def check(self, scope):
+                return RateDecision(True, 0.0, 1, "ok")
+
+            def allow(self, scope, consume=True):
+                raise OSError("rate state unwritable")
+
+        auto = _autonomy(limiter=UnrecordableLimiter())
+        denied = auto.authorize("a", "x")
+        assert denied.allowed is False and "rate limiter unavailable" in denied.reason
+
     def test_gates_run_in_documented_order_and_stop_at_first_refusal(self):
         log = []
 
