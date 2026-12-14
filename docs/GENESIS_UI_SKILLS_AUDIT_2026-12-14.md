@@ -58,9 +58,10 @@ accessibility pass rather than silently counted as primary navigation pages.
 - The shared shell loads multiple full-site stylesheets and animation scripts
   (`app.css`, `views.css`, `stitch.css`, `holo.css`, `cinematic.css`, `alien.css`).
   This creates a bundle/performance review requirement.
-- `stitch.js` and `holo-core.js` use 2D canvas contexts.
+- At the audited baseline, `stitch.js` and the original `holo-core.js` used 2D Canvas. This branch replaces the Control Room `holo-core.js` renderer with WebGL; `stitch.js` and the per-page hero renderer in `holo.js` remain Canvas-based.
 - The Control Room hero labels its central scene “Schematic” and explicitly says it
-  is not live telemetry. Its current core renderer is 2D Canvas, not a WebGL scene.
+  is not live telemetry. The baseline core renderer was 2D Canvas; this branch adds a
+  WebGL wireframe planetary-network scene with a static 2D fallback.
 - The Lattice page has an interactive perspective projection, drag/zoom and node scan,
   but it is drawn through a 2D canvas context. It is a projected 3D-style visualization,
   not a GPU-backed WebGL scene.
@@ -87,7 +88,7 @@ CI-verified, and it does not yet provide distinct 3D scenes across all major pag
 - The existing skill registry should be the execution boundary. Do not dynamically
   import or execute arbitrary scripts from a skill folder.
 - The registry's default loader imports the seven domain modules; it does not, in this
-  file, load the 60 markdown folders as executable Python modules.
+  file, load the 61 markdown folders as executable Python modules.
 
 ## Work required next
 
@@ -102,7 +103,7 @@ CI-verified, and it does not yet provide distinct 3D scenes across all major pag
    after the first scene passes those checks.
 4. Reuse small scene presets across pages; bind every live visual to an actual endpoint.
    Keep owner-only controls off public/mobile surfaces and never display invented telemetry.
-5. Inventory the 60 skill folders by manifest, source, license, dependencies, scripts,
+5. Inventory the 61 skill folders by manifest, source, license, dependencies, scripts,
    requested permissions and overlap with the seven runtime domains. Only reviewed,
    allow-listed tools should be executable.
 6. Run the project's actual CI and browser/mobile tests before claiming implementation
