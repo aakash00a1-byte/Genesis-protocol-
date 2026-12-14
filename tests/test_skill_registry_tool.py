@@ -10,7 +10,7 @@ def test_skill_registry_tool_is_registered_and_lists_skills():
     assert result["success"] is True
     assert result["count"] == len(result["skills"])
     assert result["count"] > 0
-    assert all("name" not in item or item["name"] for item in result["skills"])
+    assert all(item.get("skill") for item in result["skills"])
 
 
 def test_skill_registry_tool_inspects_a_known_skill():
