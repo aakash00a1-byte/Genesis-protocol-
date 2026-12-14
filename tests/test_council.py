@@ -215,6 +215,46 @@ def test_synthesis_with_a_single_survivor_falls_back_to_that_member():
     assert result.winner.provider == "b"
 
 
+def test_vote_ignores_a_member_that_returns_nothing():
+    """A provider that answers with no content has failed, not voted."""
+    providers = {
+        "a": FakeProvider("a", ""),
+        "b": FakeProvider("b", "the capital of France is Paris"),
+        "c": FakeProvider("c", "the capital of France is Paris"),
+    }
+    result = run(_council(providers).deliberate(
+        [{"role": "user", "content": "capital of France?"}], strategy=CouncilStrategy.VOTE, size=3))
+    assert result.success
+    assert "Paris" in result.answer
+    silent = [m for m in result.members if m.provider == "a"][0]
+    assert not silent.ok
+    assert silent.error == "empty response"
+    # Consensus is over the members that answered, not the silent one.
+    assert result.consensus == 1.0
+
+
+def test_synthesis_ignores_a_member_that_returns_nothing():
+    providers = {
+        "a": FakeProvider("a", ""),
+        "b": FakeProvider("b", "answer from b"),
+        "c": FakeProvider("c", "answer from c"),
+    }
+    result = run(_council(providers).deliberate(
+        [{"role": "user", "content": "hi"}], strategy=CouncilStrategy.SYNTHESIS, size=3))
+    assert result.success
+    assert result.answer in {"answer from b", "answer from c"}
+    assert result.winner.provider != "a"
+
+
+def test_all_members_returning_nothing_names_the_reason():
+    providers = {"a": FakeProvider("a", ""), "b": FakeProvider("b", "   ")}
+    result = run(_council(providers).deliberate(
+        [{"role": "user", "content": "hi"}], strategy=CouncilStrategy.BEST, size=2))
+    assert not result.success
+    assert "empty response" in result.error
+    assert "None" not in result.error
+
+
 class RecordingProvider(FakeProvider):
     """Remembers every message list it was asked, to prove the question arrived."""
 
