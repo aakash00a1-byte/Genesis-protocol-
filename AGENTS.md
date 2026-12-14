@@ -1407,6 +1407,12 @@ to `list_backups()`, and the next retention deletes it as an orphan. The lock is
 now module-level (`vault._INDEX_LOCK`). Found by churning the scheduler at a
 60-second interval; a daily cadence would have hidden it for a long time.
 
+**The skills page needs its manifests in the image.** `hf_deploy.sh` excludes
+`.agents` (it holds a PDF and helper scripts, and HF's pre-receive hook rejects
+binaries), which left `SkillPackRegistry` with zero packs on the live Space
+while the tests passed locally - the page silently showed runtime skills only.
+The deploy now copies just `.agents/skills/*/SKILL.md` into the staged tree, so
+the catalog works in production and no binary is ever pushed.
 **Retention runs on the skip path too.** It used to be applied only after a new
 backup was written, so a Space that skipped (the 12-hour guard) never enforced
 `GENESIS_BACKUP_KEEP` - the vault grew past the cap until a write happened.
