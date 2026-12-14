@@ -128,3 +128,16 @@ def test_skill_pack_registry_reads_only_valid_pack_metadata(tmp_path):
     assert packs[0]["description"] == "A safe sample pack."
     assert packs[0]["triggers"] == ["sample"]
     assert packs[0]["execution_ready"] is False
+
+
+def test_every_state_class_used_by_the_skills_page_is_defined():
+    """A template must not use a class the stylesheet never defines."""
+    import re
+    from pathlib import Path
+
+    html = Path("web/templates/agents.html").read_text(encoding="utf-8")
+    css = Path("web/static/css/views.css").read_text(encoding="utf-8")
+    used = set(re.findall(r"vx-(?:dot|tag)--[a-z0-9-]+", html))
+    assert used, "expected the skills page to render state classes"
+    missing = sorted(cls for cls in used if f".{cls}" not in css)
+    assert not missing, f"undefined classes in views.css: {missing}"
