@@ -126,4 +126,5 @@ def test_skill_pack_registry_reads_only_valid_pack_metadata(tmp_path):
     assert len(packs) == 1
     assert packs[0]["name"] == "sample-pack"
     assert packs[0]["description"] == "A safe sample pack."
+    assert packs[0]["triggers"] == ["sample"]
     assert packs[0]["execution_ready"] is False
