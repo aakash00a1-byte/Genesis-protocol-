@@ -262,6 +262,14 @@ class ProviderChain:
                 )
                 
                 response = await provider.generate(request)
+                if response is None:
+                    # A provider that returns None instead of raising would
+                    # otherwise be reported as success with no response, which
+                    # crashes the caller on `result.response.content` and skips
+                    # the fallback chain entirely.
+                    errors.append(f"{provider_name}: provider returned no response")
+                    logger.warning(f"{provider_name} returned no response")
+                    continue
                 total_latency = int((datetime.utcnow() - start_time).total_seconds() * 1000)
                 
                 # Log successful request

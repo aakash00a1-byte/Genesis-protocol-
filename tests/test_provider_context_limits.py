@@ -221,10 +221,36 @@ async def test_all_providers_failed_return_names_every_provider():
     assert result.attempts == 2
     assert result.response is None
     assert result.provider_used is None and result.model_used is None
+    assert result.total_cost == 0.0, "a failed call must not be billed"
+    assert result.total_latency_ms >= 0
     assert result.error.startswith("All providers failed")
     assert "first: first down" in result.error
     assert "second: second down" in result.error
     assert not result.error.rstrip().endswith(":"), "the message must never end on a bare colon"
+
+
+async def test_provider_returning_none_is_treated_as_a_failure():
+    # A provider that swallows its own error and returns None must not be
+    # reported as success; that would hand the caller `response=None` and skip
+    # the fallback chain. It should fail over and land on the all-failed return.
+    class SilentProvider(FakeProvider):
+        async def generate(self, request):
+            self.requests.append(request)
+            return None
+
+    provider = SilentProvider("silent", window=200000)
+    chain = make_chain(provider)
+
+    result = await chain.call(
+        messages=[{"role": "user", "content": "hi"}], bypass_scoring=True
+    )
+
+    assert result.success is False
+    assert result.failure_kind == FAILURE_UNAVAILABLE
+    assert result.attempts == 1
+    assert result.response is None
+    assert result.error.startswith("All providers failed")
+    assert "silent: provider returned no response" in result.error
 
 
 async def test_all_providers_failed_reports_too_large_when_nothing_can_fit():
