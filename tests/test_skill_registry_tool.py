@@ -50,3 +50,43 @@ def test_skill_health_tool_reports_consistent_counts():
     assert result["total_skills"] == len(result["skills"])
     assert result["runnable_tool_links"] >= 0
     assert result["unavailable_tool_links"] >= 0
+
+
+def test_skill_validate_tool_checks_registry_without_mutating_it():
+    registry = get_tool_registry()
+    tool = registry.get_tool("skill_validate")
+    assert tool is not None
+    before = [(skill.name, skill.enabled) for skill in __import__(
+        "genesis_protocol.skills", fromlist=["get_skill_registry"]
+    ).get_skill_registry().list_all_skills()]
+    result = tool.execute()
+    after = [(skill.name, skill.enabled) for skill in __import__(
+        "genesis_protocol.skills", fromlist=["get_skill_registry"]
+    ).get_skill_registry().list_all_skills()]
+    assert result["success"] is True
+    assert result["checked"] > 0
+    assert result["error_count"] >= 0
+    assert result["warning_count"] >= 0
+    assert before == after
+
+
+def test_skill_validate_tool_rejects_unknown_skill():
+    tool = get_tool_registry().get_tool("skill_validate")
+    result = tool.execute(skill_name="not_a_real_skill")
+    assert result["success"] is False
+    assert result["valid"] is False
+
+
+def test_skill_dependency_map_reports_dependencies_and_dependents():
+    tool = get_tool_registry().get_tool("skill_dependency_map")
+    assert tool is not None
+    result = tool.execute()
+    assert result["success"] is True
+    assert result["count"] == len(result["skills"])
+    assert all("dependencies" in item and "dependents" in item for item in result["skills"])
+
+
+def test_skill_dependency_map_rejects_unknown_skill():
+    tool = get_tool_registry().get_tool("skill_dependency_map")
+    result = tool.execute(skill_name="not_a_real_skill")
+    assert result["success"] is False
