@@ -12,7 +12,7 @@
     var raf = null;
     var visible = true;
     var disposed = false;
-    var scenes = [];
+    var scenes = [];\n    var fallbackCanvases = [];
 
     function fallback(canvas) {
         var ctx = canvas.getContext('2d');
@@ -56,7 +56,7 @@
         ctx.beginPath();
         ctx.arc(cx, cy, r * 0.4, 0, Math.PI * 2);
         ctx.fill();
-        canvas.setAttribute('data-holo-state', '2d-fallback');
+        canvas.setAttribute('data-holo-state', '2d-fallback');\n        fallbackCanvases.push(canvas);
     }
 
     function shader(gl, type, source) {
