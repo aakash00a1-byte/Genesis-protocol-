@@ -1409,7 +1409,10 @@ ticks every `GENESIS_BACKUP_TICK_SECONDS` (900) and calls the same
 `_write_backup_if_due()` the boot uses when `_backup_due()` says the newest is
 older than `GENESIS_BACKUP_INTERVAL_HOURS` (24). The tick only reads the index -
 the key derivation and capture happen only when a backup is actually due - and a
-failure is printed, never fatal. `GENESIS_BACKUP_SCHEDULER=0` turns it off; no
+failure is printed, never fatal. The tick passes `min_interval_hours=0` to the
+writer: it has already decided the backup is due, so the coarser boot guard
+(`GENESIS_BACKUP_MIN_INTERVAL_HOURS`, 12) must not veto it. Getting that wrong
+made the first version of the scheduler a no-op. `GENESIS_BACKUP_SCHEDULER=0` turns it off; no
 key means it never starts. This is what stops a long-running Space from sitting
 on a week-old backup.
 

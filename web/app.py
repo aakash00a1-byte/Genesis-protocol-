@@ -2431,7 +2431,7 @@ def _start_backup_scheduler():
             try:
                 if not _backup_due(interval_h):
                     continue
-                print(f'backup scheduler: {_write_backup_if_due()}')
+                print(f'backup scheduler: {_write_backup_if_due(min_interval_hours=0)}')
             except Exception as exc:  # noqa: BLE001 - the timer must outlive one failure
                 print(f'backup scheduler: {type(exc).__name__}: {exc}')
 
@@ -2466,7 +2466,7 @@ def _quarantine_unreadable(manager, keep_id):
             continue
 
 
-def _write_backup_if_due():
+def _write_backup_if_due(min_interval_hours=None):
     """Write one verified backup per boot, at most once per interval.
 
     A backup is only useful if it is recent and provably restorable, so this
@@ -2482,7 +2482,10 @@ def _write_backup_if_due():
         from genesis_protocol.recovery.manager import RecoveryManager
 
         manager = RecoveryManager()
-        max_age_hours = float(_os.environ.get("GENESIS_BACKUP_MIN_INTERVAL_HOURS", "12"))
+        # The scheduler already decided it is due, so it passes 0: a boot keeps
+        # the coarser default so a deploy does not write a backup every time.
+        max_age_hours = float(_os.environ.get("GENESIS_BACKUP_MIN_INTERVAL_HOURS", "12")) \
+            if min_interval_hours is None else float(min_interval_hours)
         latest = (manager.status().get('latest') or {})
         if latest.get('backup_id'):
             # Never let an unreadable container suppress a fresh backup: after a

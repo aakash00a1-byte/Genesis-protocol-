@@ -410,7 +410,7 @@ class TestSafety:
 # -- the boot backup ---------------------------------------------------------
 
 
-def _boot_backup(monkeypatch, tmp_path, key="a-stable-test-passphrase-0123456789"):
+def _boot_backup(monkeypatch, tmp_path, key="a-stable-test-passphrase-0123456789", **kwargs):
     import pathlib
 
     from web.app import _write_backup_if_due
@@ -424,7 +424,7 @@ def _boot_backup(monkeypatch, tmp_path, key="a-stable-test-passphrase-0123456789
         monkeypatch.delenv("GENESIS_BACKUP_KEY", raising=False)
     else:
         monkeypatch.setenv("GENESIS_BACKUP_KEY", key)
-    return _write_backup_if_due()
+    return _write_backup_if_due(**kwargs)
 
 
 def test_boot_backup_writes_and_verifies_one(monkeypatch, tmp_path):
@@ -700,3 +700,16 @@ def test_due_when_there_is_no_backup_at_all(monkeypatch, tmp_path):
     monkeypatch.setenv("GENESIS_BACKUP_KEY", "a-stable-test-passphrase-0123456789")
 
     assert _backup_due(24) is True
+
+
+def test_the_scheduler_interval_overrides_the_boot_minimum(monkeypatch, tmp_path):
+    """A due scheduler tick must not be blocked by the coarser boot guard."""
+    first = _boot_backup(monkeypatch, tmp_path)
+    assert first["verified"] is True
+
+    skipped = _boot_backup(monkeypatch, tmp_path)
+    assert "skipped" in skipped
+
+    again = _boot_backup(monkeypatch, tmp_path, min_interval_hours=0)
+    assert again["verified"] is True
+    assert again["backup_id"] != first["backup_id"]
