@@ -410,10 +410,10 @@ class TestSafety:
 # -- the boot backup ---------------------------------------------------------
 
 
-def _boot_backup(monkeypatch, tmp_path, key="a-stable-test-passphrase-0123456789"):
+def _boot_backup(monkeypatch, tmp_path, key="a-stable-test-passphrase-0123456789", **kwargs):
     import pathlib
 
-    from web.app import _backup_state_on_boot
+    from web.app import _write_backup_if_due
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("GENESIS_VAULT_DIR", str(tmp_path / "vault"))
@@ -424,7 +424,7 @@ def _boot_backup(monkeypatch, tmp_path, key="a-stable-test-passphrase-0123456789
         monkeypatch.delenv("GENESIS_BACKUP_KEY", raising=False)
     else:
         monkeypatch.setenv("GENESIS_BACKUP_KEY", key)
-    return _backup_state_on_boot()
+    return _write_backup_if_due(**kwargs)
 
 
 def test_boot_backup_writes_and_verifies_one(monkeypatch, tmp_path):
@@ -638,3 +638,116 @@ def test_the_skip_path_still_applies_retention(monkeypatch, tmp_path):
     ids = [r["backup_id"] for r in BackupVault(root=root).list_backups()]
     assert ids == [newest["backup_id"], mid["backup_id"]]
     assert old["backup_id"] not in ids
+
+
+# -- the backup scheduler ----------------------------------------------------
+
+
+def test_the_scheduler_is_off_without_a_key(monkeypatch):
+    from web.app import _start_backup_scheduler, _stop_backup_scheduler
+
+    monkeypatch.delenv("GENESIS_BACKUP_KEY", raising=False)
+    try:
+        assert _start_backup_scheduler() is False
+    finally:
+        _stop_backup_scheduler()
+
+
+def test_the_scheduler_can_be_switched_off(monkeypatch):
+    from web.app import _start_backup_scheduler, _stop_backup_scheduler
+
+    monkeypatch.setenv("GENESIS_BACKUP_KEY", "a-stable-test-passphrase-0123456789")
+    monkeypatch.setenv("GENESIS_BACKUP_SCHEDULER", "0")
+    try:
+        assert _start_backup_scheduler() is False
+    finally:
+        _stop_backup_scheduler()
+
+
+def test_the_scheduler_starts_and_stops_with_a_key(monkeypatch):
+    import web.app as webapp
+
+    monkeypatch.setenv("GENESIS_BACKUP_KEY", "a-stable-test-passphrase-0123456789")
+    monkeypatch.delenv("GENESIS_BACKUP_SCHEDULER", raising=False)
+    monkeypatch.setenv("GENESIS_BACKUP_TICK_SECONDS", "3600")
+    try:
+        assert webapp._start_backup_scheduler() is True
+        first = webapp._BACKUP_THREAD
+        assert first is not None and first.daemon is True and first.is_alive()
+        assert webapp._start_backup_scheduler() is True  # idempotent, no second thread
+        assert webapp._BACKUP_THREAD is first
+    finally:
+        webapp._stop_backup_scheduler()
+
+
+def test_due_only_when_the_newest_backup_is_older_than_the_interval(monkeypatch, tmp_path):
+    from web.app import _backup_due
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data").mkdir()
+    monkeypatch.setenv("GENESIS_BACKUP_KEY", "a-stable-test-passphrase-0123456789")
+    _boot_backup(monkeypatch, tmp_path)
+
+    assert _backup_due(24) is False   # just written
+    assert _backup_due(0) is True     # interval of zero means always due
+
+
+def test_due_when_there_is_no_backup_at_all(monkeypatch, tmp_path):
+    from web.app import _backup_due
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data").mkdir()
+    monkeypatch.setenv("GENESIS_BACKUP_KEY", "a-stable-test-passphrase-0123456789")
+
+    assert _backup_due(24) is True
+
+
+def test_the_scheduler_interval_overrides_the_boot_minimum(monkeypatch, tmp_path):
+    """A due scheduler tick must not be blocked by the coarser boot guard."""
+    first = _boot_backup(monkeypatch, tmp_path)
+    assert first["verified"] is True
+
+    skipped = _boot_backup(monkeypatch, tmp_path)
+    assert "skipped" in skipped
+
+    again = _boot_backup(monkeypatch, tmp_path, min_interval_hours=0)
+    assert again["verified"] is True
+    assert again["backup_id"] != first["backup_id"]
+
+
+def test_two_vault_instances_share_the_index_lock(tmp_path):
+    """index.jsonl is one file: a per-instance lock lets writers clobber it."""
+    from genesis_protocol.recovery.vault import BackupVault
+
+    a = BackupVault(root=str(tmp_path / "vault"), key="a-stable-test-passphrase-0123456789")
+    b = BackupVault(root=str(tmp_path / "vault"), key="a-stable-test-passphrase-0123456789")
+    assert a._lock is b._lock
+
+
+def test_concurrent_writes_from_separate_instances_keep_every_entry(tmp_path):
+    import threading
+
+    from genesis_protocol.recovery.vault import BackupVault
+
+    root = str(tmp_path / "vault")
+    ids, errors = [], []
+
+    def write():
+        try:
+            vault = BackupVault(root=root, key="a-stable-test-passphrase-0123456789")
+            for _ in range(3):
+                ids.append(vault.create({"a.txt": b"x"})["backup_id"])
+                vault.apply_retention(keep=99)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=write) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert not errors
+    records = BackupVault(root=root, key="a-stable-test-passphrase-0123456789").records()
+    assert len(records) == len(ids) == 12
+    assert {r["backup_id"] for r in records} == set(ids)

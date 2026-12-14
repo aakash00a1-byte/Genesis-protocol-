@@ -1399,9 +1399,30 @@ disappears. `BackupVault.delete` (used by retention) now also drops the index
 entry - it used to unlink the container only, so `list_backups()` counted a
 pruned backup forever.
 
+**One lock guards `index.jsonl`, not one per vault.** `create()` appends while
+`apply_retention()`/`quarantine()` rewrite the whole file. Every
+`RecoveryManager()` builds a new `BackupVault`, so per-instance locks let two of
+them interleave: an appended entry disappears, the container becomes invisible
+to `list_backups()`, and the next retention deletes it as an orphan. The lock is
+now module-level (`vault._INDEX_LOCK`). Found by churning the scheduler at a
+60-second interval; a daily cadence would have hidden it for a long time.
+
 **Retention runs on the skip path too.** It used to be applied only after a new
 backup was written, so a Space that skipped (the 12-hour guard) never enforced
 `GENESIS_BACKUP_KEEP` - the vault grew past the cap until a write happened.
+
+**A timer writes the daily backup.** `_start_backup_scheduler()` (called at the
+end of `web/app.py`, next to `_start_data_sync()`) runs one daemon thread that
+ticks every `GENESIS_BACKUP_TICK_SECONDS` (900) and calls the same
+`_write_backup_if_due()` the boot uses when `_backup_due()` says the newest is
+older than `GENESIS_BACKUP_INTERVAL_HOURS` (24). The tick only reads the index -
+the key derivation and capture happen only when a backup is actually due - and a
+failure is printed, never fatal. The tick passes `min_interval_hours=0` to the
+writer: it has already decided the backup is due, so the coarser boot guard
+(`GENESIS_BACKUP_MIN_INTERVAL_HOURS`, 12) must not veto it. Getting that wrong
+made the first version of the scheduler a no-op. `GENESIS_BACKUP_SCHEDULER=0` turns it off; no
+key means it never starts. This is what stops a long-running Space from sitting
+on a week-old backup.
 
 **Freshness is part of the claim.** Backups are written at boot and nowhere
 else, so a Space that runs for a week has a week-old backup while the duty says
