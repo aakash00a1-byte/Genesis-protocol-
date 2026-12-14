@@ -153,3 +153,16 @@ def test_the_deployed_image_carries_the_skill_manifests():
 
     assert "COPY .agents/" in Path("Dockerfile.hf").read_text(encoding="utf-8")
     assert ".agents/skills" in Path("scripts/hf_deploy.sh").read_text(encoding="utf-8")
+
+
+def test_socratic_tutor_pack_is_discovered_but_not_executable():
+    tool = get_tool_registry().get_tool("skill_pack_catalog")
+    assert tool is not None
+    result = tool.execute(action="inspect", skill_name="socratic-tutor")
+    assert result["success"] is True
+    pack = result["pack"]
+    assert pack["name"] == "socratic-tutor"
+    assert pack["status"] == "instruction_only"
+    assert pack["execution_ready"] is False
+    assert pack["enabled"] is False
+    assert pack["content_sha256"]
