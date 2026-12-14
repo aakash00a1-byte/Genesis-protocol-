@@ -535,6 +535,131 @@ class SkillHealthTool(Tool):
         }
 
 
+class SkillValidateTool(Tool):
+    """Read-only structural validator for registered skill definitions."""
+
+    @property
+    def name(self) -> str:
+        return "skill_validate"
+
+    @property
+    def description(self) -> str:
+        return "Validate skill metadata, declared tools, dependencies and runtime availability"
+
+    @property
+    def category(self) -> str:
+        return "skills"
+
+    @property
+    def permission(self) -> ToolPermission:
+        return ToolPermission.SAFE
+
+    @property
+    def parameters(self) -> Dict[str, str]:
+        return {"skill_name": "Optional skill identifier; omit to validate all skills"}
+
+    def execute(self, skill_name: str = "") -> Dict[str, Any]:
+        from genesis_protocol.skills import get_skill_registry
+        from genesis_protocol.agentic.skills import SkillRunner
+
+        skills = get_skill_registry().list_all_skills()
+        by_name = {skill.name: skill for skill in skills}
+        selected = [by_name[skill_name]] if skill_name in by_name else skills if not skill_name else []
+        if skill_name and not selected:
+            return {"success": False, "error": f"unknown skill '{skill_name}'", "valid": False}
+
+        runner = SkillRunner()
+        reports = []
+        for skill in selected:
+            issues = []
+            if not skill.name.strip():
+                issues.append({"code": "empty_name", "severity": "error"})
+            if not skill.description.strip():
+                issues.append({"code": "empty_description", "severity": "error"})
+            if not skill.version.strip():
+                issues.append({"code": "empty_version", "severity": "error"})
+            if len(skill.tools or []) != len(set(skill.tools or [])):
+                issues.append({"code": "duplicate_tool", "severity": "error"})
+            if len(skill.dependencies or []) != len(set(skill.dependencies or [])):
+                issues.append({"code": "duplicate_dependency", "severity": "error"})
+            for dependency in skill.dependencies or []:
+                if dependency not in by_name:
+                    issues.append({"code": "missing_dependency", "dependency": dependency, "severity": "error"})
+            info = runner.resolve(skill.name)
+            for missing in info["unavailable_tools"]:
+                issues.append({
+                    "code": "unavailable_tool",
+                    "tool": missing["name"],
+                    "reason": missing["reason"],
+                    "severity": "warning",
+                })
+            reports.append({
+                "skill": skill.name,
+                "valid": not any(issue["severity"] == "error" for issue in issues),
+                "enabled": bool(skill.enabled),
+                "issues": issues,
+            })
+
+        errors = sum(1 for report in reports for issue in report["issues"] if issue["severity"] == "error")
+        warnings = sum(1 for report in reports for issue in report["issues"] if issue["severity"] == "warning")
+        return {
+            "success": True,
+            "scope": skill_name or "all",
+            "checked": len(reports),
+            "valid": errors == 0,
+            "error_count": errors,
+            "warning_count": warnings,
+            "skills": reports,
+        }
+
+
+class SkillDependencyMapTool(Tool):
+    """Read-only dependency map for registered skills."""
+
+    @property
+    def name(self) -> str:
+        return "skill_dependency_map"
+
+    @property
+    def description(self) -> str:
+        return "Show skill dependencies and reverse dependents without changing registry state"
+
+    @property
+    def category(self) -> str:
+        return "skills"
+
+    @property
+    def permission(self) -> ToolPermission:
+        return ToolPermission.SAFE
+
+    @property
+    def parameters(self) -> Dict[str, str]:
+        return {"skill_name": "Optional skill identifier to inspect"}
+
+    def execute(self, skill_name: str = "") -> Dict[str, Any]:
+        from genesis_protocol.skills import get_skill_registry
+
+        skills = get_skill_registry().list_all_skills()
+        by_name = {skill.name: skill for skill in skills}
+        if skill_name and skill_name not in by_name:
+            return {"success": False, "error": f"unknown skill '{skill_name}'"}
+        selected = [by_name[skill_name]] if skill_name else skills
+        rows = []
+        for skill in selected:
+            dependencies = list(skill.dependencies or [])
+            dependents = sorted(
+                candidate.name for candidate in skills
+                if skill.name in (candidate.dependencies or [])
+            )
+            rows.append({
+                "skill": skill.name,
+                "dependencies": dependencies,
+                "dependents": dependents,
+                "missing_dependencies": [name for name in dependencies if name not in by_name],
+            })
+        return {"success": True, "count": len(rows), "skills": rows}
+
+
 class ToolRegistry:
     """Central registry for all tools."""
     
@@ -558,6 +683,8 @@ class ToolRegistry:
             SkillRegistryTool(),
             SkillSearchTool(),
             SkillHealthTool(),
+            SkillValidateTool(),
+            SkillDependencyMapTool(),
         ]
         
         for tool in tools:
