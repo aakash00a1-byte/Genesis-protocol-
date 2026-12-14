@@ -2434,8 +2434,10 @@ def _backup_state_on_boot():
                 age_h = max_age_hours
             if age_h < max_age_hours:
                 # The newest opens, so the vault is usable: any other container
-                # that does not open is dead weight here.
+                # that does not open is dead weight here. Retention is a policy,
+                # not a side effect of writing, so it applies on this path too.
                 _quarantine_unreadable(manager, latest.get('backup_id'))
+                manager.apply_retention()
                 return {'skipped': f'newest backup is {age_h:.1f}h old', 'backup_id': latest.get('backup_id')}
 
         databases = {}

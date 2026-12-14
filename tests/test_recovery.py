@@ -615,3 +615,26 @@ def test_a_fresh_backup_is_not_reported_as_stale(monkeypatch, tmp_path):
 
     assert result["status"] == "ok"
     assert "verified" in result["detail"]
+
+
+def test_the_skip_path_still_applies_retention(monkeypatch, tmp_path):
+    """Retention is a policy, not a side effect of writing a backup."""
+    from genesis_protocol.recovery.vault import BackupVault
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "gluten_tasks.json").write_text("{}")
+    root = str(tmp_path / "data" / "backups")
+    monkeypatch.setenv("GENESIS_BACKUP_KEY", "a-stable-test-passphrase-0123456789")
+    vault = BackupVault(root=root)
+    old = vault.create({"a.txt": b"1"})
+    mid = vault.create({"a.txt": b"2"})
+    newest = vault.create({"a.txt": b"3"})
+    monkeypatch.setenv("GENESIS_BACKUP_KEEP", "2")
+
+    result = _boot_backup(monkeypatch, tmp_path)
+
+    assert "skipped" in result, result
+    ids = [r["backup_id"] for r in BackupVault(root=root).list_backups()]
+    assert ids == [newest["backup_id"], mid["backup_id"]]
+    assert old["backup_id"] not in ids
