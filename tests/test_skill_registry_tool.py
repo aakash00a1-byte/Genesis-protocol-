@@ -141,3 +141,15 @@ def test_every_state_class_used_by_the_skills_page_is_defined():
     assert used, "expected the skills page to render state classes"
     missing = sorted(cls for cls in used if f".{cls}" not in css)
     assert not missing, f"undefined classes in views.css: {missing}"
+
+
+def test_the_deployed_image_carries_the_skill_manifests():
+    """The catalog reads .agents/skills, so both legs of the deploy must ship it.
+
+    Regression: the manifests reached the Space repo but not the image, and the
+    live page reported instruction_pack_count: 0 while these tests passed.
+    """
+    from pathlib import Path
+
+    assert "COPY .agents/" in Path("Dockerfile.hf").read_text(encoding="utf-8")
+    assert ".agents/skills" in Path("scripts/hf_deploy.sh").read_text(encoding="utf-8")

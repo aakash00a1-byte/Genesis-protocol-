@@ -52,6 +52,10 @@ for e in "${EXCLUDES[@]}"; do tar_args+=(--exclude="$e"); done
 # The skills page catalogs the repository's instruction packs. Ship the
 # manifests only: `.agents` also holds a PDF and helper scripts, and HF's
 # pre-receive hook rejects binaries (see EXCLUDES above).
+# Dockerfile.hf copies .agents/, so the directory must exist even when the
+# source tree has no manifests: git does not track empty directories.
+mkdir -p "$WORK/space/.agents/skills"
+touch "$WORK/space/.agents/skills/.keep"
 if [ -d "$SRC/.agents/skills" ]; then
   while IFS= read -r -d '' manifest; do
     rel="${manifest#"$SRC/"}"
