@@ -4715,6 +4715,7 @@ def api_investigation_defence():
 _FEATURE_PAGES = [
     ('/capabilities', 'capabilities.html'),
     ('/agents', 'agents.html'),
+    ('/skills', 'agents.html'),
     ('/roles', 'roles.html'),
     ('/models', 'models.html'),
     ('/knowledge', 'knowledge.html'),
