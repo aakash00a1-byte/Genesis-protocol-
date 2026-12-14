@@ -31,7 +31,7 @@ def navigation_links(source: str) -> list[str]:
 
 def template_inventory(path: Path) -> dict[str, Any]:
     source = path.read_text(encoding="utf-8")
-    count = lambda pattern: len(re.findall(pattern, source, re.I))
+    def count(pattern: str) -> int:\n        return len(re.findall(pattern, source, re.I))
     return {
         "template": path.name,
         "bytes": len(source.encode("utf-8")),
