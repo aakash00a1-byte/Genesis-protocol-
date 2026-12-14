@@ -217,7 +217,6 @@
                 gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 0, 0);
                 gl.uniform4f(color, 1.0, 0.88, 0.40, 0.95);
                 gl.drawArrays(gl.POINTS, 0, pointCount);
-                if (!reduced) raf = window.requestAnimationFrame(draw);
             }
 
             canvas.addEventListener('webglcontextlost', function (event) {
@@ -245,10 +244,13 @@
             return;
         }
         if (raf === null && scenes.length) {
-            raf = window.requestAnimationFrame(function tick(now) {
+            var tick = function (now) {
                 raf = null;
+                if (disposed || document.hidden || !visible) return;
                 scenes.forEach(function (scene) { scene.draw(now); });
-            });
+                if (!reduced) raf = window.requestAnimationFrame(tick);
+            };
+            raf = window.requestAnimationFrame(tick);
         }
     }
 
