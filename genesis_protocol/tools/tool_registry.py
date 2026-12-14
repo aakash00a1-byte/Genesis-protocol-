@@ -660,6 +660,45 @@ class SkillDependencyMapTool(Tool):
         return {"success": True, "count": len(rows), "skills": rows}
 
 
+class SkillPackCatalogTool(Tool):
+    """Read-only catalog for instruction-only Agent Skill packs."""
+
+    @property
+    def name(self) -> str:
+        return "skill_pack_catalog"
+
+    @property
+    def description(self) -> str:
+        return "List or inspect repository-local Agent Skill packs; packs are not executable"
+
+    @property
+    def category(self) -> str:
+        return "skills"
+
+    @property
+    def permission(self) -> ToolPermission:
+        return ToolPermission.SAFE
+
+    @property
+    def parameters(self) -> Dict[str, str]:
+        return {"action": "list or inspect", "skill_name": "Optional pack name for inspect"}
+
+    def execute(self, action: str = "list", skill_name: str = "") -> Dict[str, Any]:
+        from genesis_protocol.skills.agent_skill_packs import get_skill_pack_registry
+
+        registry = get_skill_pack_registry()
+        action = (action or "list").strip().lower()
+        if action == "inspect":
+            pack = registry.inspect(skill_name)
+            if pack is None:
+                return {"success": False, "error": f"unknown skill pack '{skill_name}'"}
+            return {"success": True, "pack": pack}
+        if action != "list":
+            return {"success": False, "error": "action must be 'list' or 'inspect'"}
+        packs = registry.list_packs()
+        return {"success": True, "count": len(packs), "packs": packs}
+
+
 class ToolRegistry:
     """Central registry for all tools."""
     
@@ -685,6 +724,7 @@ class ToolRegistry:
             SkillHealthTool(),
             SkillValidateTool(),
             SkillDependencyMapTool(),
+            SkillPackCatalogTool(),
         ]
         
         for tool in tools:
