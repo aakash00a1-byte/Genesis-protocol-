@@ -22,8 +22,15 @@ class FakeTransport:
     def __init__(self, remote=None, fail_commit=False, fail_list=False):
         self.remote = dict(remote or {})
         self.commits = []
+        self.deleted = []
         self.fail_commit = fail_commit
         self.fail_list = fail_list
+
+    def delete(self, paths, summary):
+        self.deleted.append(list(paths))
+        for path in paths:
+            self.remote.pop(path, None)
+        return {"commitOid": "fake-delete"}
 
     def commit(self, files, summary):
         if self.fail_commit:
@@ -348,3 +355,67 @@ def test_a_path_outside_the_patterns_is_never_pulled(tmp_path):
 
     assert (tmp_path / "data" / "backups" / "bk-7.gbk").exists()
     assert not (tmp_path / "secrets.txt").exists()
+
+
+# -- pruning the mirror ------------------------------------------------------
+
+
+def _vault_workspace(tmp_path):
+    (tmp_path / "data" / "backups").mkdir(parents=True)
+    (tmp_path / "data" / "backups" / "bk-1.gbk").write_bytes(b"current")
+    (tmp_path / "data" / "backups" / "index.jsonl").write_text('{"backup_id": "bk-1"}\n')
+    return tmp_path
+
+
+def test_push_prunes_a_container_the_vault_no_longer_holds(tmp_path):
+    workspace = _vault_workspace(tmp_path)
+    transport = FakeTransport(remote={"data/backups/bk-1.gbk": b"current"})
+    sync = DataSync(transport, repo="owner/data", root=str(workspace))
+    sync.pull()
+    # A container an earlier run left in the mirror, which the vault has since
+    # pruned or quarantined locally.
+    transport.remote["data/backups/bk-0.gbk"] = b"left behind"
+
+    result = sync.push()
+
+    assert result["ok"] is True
+    assert transport.deleted == [["data/backups/bk-0.gbk"]]
+    assert "data/backups/bk-0.gbk" not in transport.remote
+    assert result["pruned"] == ["data/backups/bk-0.gbk"]
+
+
+def test_push_never_prunes_without_a_restore_first(tmp_path):
+    """An unread state must not be a reason to delete remote backups."""
+    workspace = _vault_workspace(tmp_path)
+    transport = FakeTransport(remote={"data/backups/bk-0.gbk": b"remote only"})
+    sync = DataSync(transport, repo="owner/data", root=str(workspace))
+
+    sync.push()
+
+    assert transport.deleted == []
+    assert "data/backups/bk-0.gbk" in transport.remote
+
+
+def test_push_never_prunes_when_the_local_vault_is_empty(tmp_path):
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "gluten_tasks.json").write_text("{}")
+    transport = FakeTransport(remote={})
+    sync = DataSync(transport, repo="owner/data", root=str(tmp_path))
+    sync.pull()
+    transport.remote["data/backups/bk-0.gbk"] = b"remote only"
+
+    sync.push()
+
+    assert transport.deleted == []
+    assert "data/backups/bk-0.gbk" in transport.remote
+
+
+def test_pruning_never_touches_state_files(tmp_path):
+    workspace = _vault_workspace(tmp_path)
+    transport = FakeTransport(remote={"genesis.db": b"db", "data/gluten_tasks.json": b"{}"})
+    sync = DataSync(transport, repo="owner/data", root=str(workspace))
+    sync.pull()
+
+    sync.push()
+
+    assert transport.deleted == []

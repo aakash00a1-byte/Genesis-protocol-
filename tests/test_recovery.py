@@ -586,3 +586,32 @@ def test_the_skip_path_also_quarantines_unreadable_siblings(monkeypatch, tmp_pat
     assert fresh["backup_id"] in ids
     assert third["backup_id"] not in ids
     assert (tmp_path / "data" / "backups" / f"{third['backup_id']}.gbk.unreadable").exists()
+
+
+def test_a_stale_backup_is_reported_instead_of_called_healthy(monkeypatch, tmp_path):
+    """Backups are written at boot, so a long-running Space drifts silently."""
+    import json
+
+    from genesis_protocol.roles import duties
+
+    _boot_backup(monkeypatch, tmp_path)
+    index = tmp_path / "data" / "backups" / "index.jsonl"
+    records = [json.loads(line) for line in index.read_text().splitlines() if line.strip()]
+    records[0]["created_at"] = "2020-01-01T00:00:00+00:00"
+    index.write_text("\n".join(json.dumps(r) for r in records) + "\n")
+
+    result = duties.pulse("recovery")[0]
+
+    assert result["status"] == "degraded"
+    assert "old (limit 48h)" in result["detail"]
+
+
+def test_a_fresh_backup_is_not_reported_as_stale(monkeypatch, tmp_path):
+    from genesis_protocol.roles import duties
+
+    _boot_backup(monkeypatch, tmp_path)
+
+    result = duties.pulse("recovery")[0]
+
+    assert result["status"] == "ok"
+    assert "verified" in result["detail"]
