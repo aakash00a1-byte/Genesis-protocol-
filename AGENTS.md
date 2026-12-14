@@ -1403,6 +1403,16 @@ pruned backup forever.
 backup was written, so a Space that skipped (the 12-hour guard) never enforced
 `GENESIS_BACKUP_KEEP` - the vault grew past the cap until a write happened.
 
+**A timer writes the daily backup.** `_start_backup_scheduler()` (called at the
+end of `web/app.py`, next to `_start_data_sync()`) runs one daemon thread that
+ticks every `GENESIS_BACKUP_TICK_SECONDS` (900) and calls the same
+`_write_backup_if_due()` the boot uses when `_backup_due()` says the newest is
+older than `GENESIS_BACKUP_INTERVAL_HOURS` (24). The tick only reads the index -
+the key derivation and capture happen only when a backup is actually due - and a
+failure is printed, never fatal. `GENESIS_BACKUP_SCHEDULER=0` turns it off; no
+key means it never starts. This is what stops a long-running Space from sitting
+on a week-old backup.
+
 **Freshness is part of the claim.** Backups are written at boot and nowhere
 else, so a Space that runs for a week has a week-old backup while the duty says
 `ok`. `_recovery_probe` now reports `degraded` when the newest verified backup is

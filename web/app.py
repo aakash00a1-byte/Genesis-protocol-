@@ -2374,6 +2374,79 @@ _BACKUP_STATE_FILES = (
 )
 
 
+def _hours_since(stamp):
+    """Hours since an ISO timestamp, or None when it cannot be read."""
+    from datetime import datetime, timezone
+
+    if not stamp:
+        return None
+    try:
+        then = datetime.fromisoformat(str(stamp).replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    if then.tzinfo is None:
+        then = then.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - then).total_seconds() / 3600
+
+
+def _backup_due(interval_hours):
+    """True when the newest backup is older than the scheduler interval."""
+    try:
+        from genesis_protocol.recovery.manager import RecoveryManager
+
+        latest = (RecoveryManager().status().get('latest') or {})
+    except Exception:  # noqa: BLE001 - an unreadable vault is a reason to try
+        return True
+    hours = _hours_since(latest.get('created_at'))
+    return hours is None or hours >= interval_hours
+
+
+_BACKUP_THREAD = None
+_BACKUP_STOP = None
+
+
+def _start_backup_scheduler():
+    """Write a backup on a timer, so freshness does not depend on restarts.
+
+    Backups used to be written only at boot, so a Space that ran for a week had
+    a week-old backup. The tick only reads the index; the expensive part (derive
+    the key, capture, verify) happens when a backup is actually due.
+    """
+    import os as _os
+    import threading
+
+    global _BACKUP_THREAD, _BACKUP_STOP
+    if _BACKUP_THREAD is not None and _BACKUP_THREAD.is_alive():
+        return True
+    if str(_os.environ.get('GENESIS_BACKUP_SCHEDULER', '1')).lower() in {'0', 'false', 'no', 'off'}:
+        return False
+    if not _os.environ.get('GENESIS_BACKUP_KEY'):
+        return False
+    interval_h = float(_os.environ.get('GENESIS_BACKUP_INTERVAL_HOURS', '24') or '24')
+    tick = max(30.0, float(_os.environ.get('GENESIS_BACKUP_TICK_SECONDS', '900') or '900'))
+    _BACKUP_STOP = threading.Event()
+
+    def loop():
+        while not _BACKUP_STOP.wait(tick):
+            try:
+                if not _backup_due(interval_h):
+                    continue
+                print(f'backup scheduler: {_write_backup_if_due()}')
+            except Exception as exc:  # noqa: BLE001 - the timer must outlive one failure
+                print(f'backup scheduler: {type(exc).__name__}: {exc}')
+
+    _BACKUP_THREAD = threading.Thread(target=loop, name='genesis-backup', daemon=True)
+    _BACKUP_THREAD.start()
+    return True
+
+
+def _stop_backup_scheduler():
+    global _BACKUP_THREAD
+    if _BACKUP_STOP is not None:
+        _BACKUP_STOP.set()
+    _BACKUP_THREAD = None
+
+
 def _quarantine_unreadable(manager, keep_id):
     """Move containers the current key cannot open out of the vault.
 
@@ -2393,7 +2466,7 @@ def _quarantine_unreadable(manager, keep_id):
             continue
 
 
-def _backup_state_on_boot():
+def _write_backup_if_due():
     """Write one verified backup per boot, at most once per interval.
 
     A backup is only useful if it is recent and provably restorable, so this
@@ -2424,13 +2497,8 @@ def _backup_state_on_boot():
                 latest = {}
         created = latest.get('created_at')
         if created:
-            from datetime import datetime, timezone
-
-            try:
-                age_h = (datetime.now(timezone.utc)
-                         - datetime.fromisoformat(str(created).replace('Z', '+00:00'))
-                         ).total_seconds() / 3600
-            except ValueError:
+            age_h = _hours_since(created)
+            if age_h is None:
                 age_h = max_age_hours
             if age_h < max_age_hours:
                 # The newest opens, so the vault is usable: any other container
@@ -2464,7 +2532,7 @@ def _backup_state_on_boot():
         return {'skipped': f'{type(exc).__name__}: {exc}'}
 
 
-_backup_boot = _backup_state_on_boot()
+_backup_boot = _write_backup_if_due()
 
 
 @app.route('/api/debug', methods=['GET'])
@@ -5178,6 +5246,9 @@ def api_backup_sync():
 
 
 _start_data_sync()
+_backup_scheduler = _start_backup_scheduler()
+if _backup_scheduler:
+    print('backup scheduler: running (GENESIS_BACKUP_INTERVAL_HOURS)')
 
 
 if __name__ == '__main__':
