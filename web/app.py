@@ -1585,7 +1585,18 @@ def api_skills_list():
     from genesis_protocol.tools.skill_tools import tools_for_skill
 
     out, error = _load_skills_with_tools(get_skill_registry, tools_for_skill, detailed=True)
-    payload = {'count': len(out), 'skills': out}
+    from genesis_protocol.skills.agent_skill_packs import get_skill_pack_registry
+
+    packs = get_skill_pack_registry().list_packs()
+    for pack in packs:
+        pack['description'] = pack.get('description') or 'Repository instruction pack; runtime execution adapter not connected.'
+    combined = out + packs
+    payload = {
+        'count': len(combined),
+        'skills': combined,
+        'runtime_skill_count': len(out),
+        'instruction_pack_count': len(packs),
+    }
     if error:
         payload['error'] = error
     return jsonify(payload)
@@ -1598,9 +1609,16 @@ def api_skill_get(skill_name):
     from genesis_protocol.agentic.skills import SkillRunner
 
     info = SkillRunner().resolve(skill_name)
-    if not info.get('found'):
-        return jsonify({'error': f"unknown skill '{skill_name}'"}), 404
-    return jsonify(info)
+    if info.get('found'):
+        info['status'] = 'tool_backed'
+        info['execution_ready'] = bool(info.get('runnable_tools'))
+        return jsonify(info)
+    from genesis_protocol.skills.agent_skill_packs import get_skill_pack_registry
+
+    pack = get_skill_pack_registry().inspect(skill_name)
+    if pack is not None:
+        return jsonify(pack)
+    return jsonify({'error': f"unknown skill '{skill_name}'"}), 404
 
 
 @app.route('/api/roles', methods=['GET'])
@@ -1660,6 +1678,16 @@ def api_agent_skill():
         return jsonify({'error': 'skill required'}), 400
     if not isinstance(tool_params, dict):
         return jsonify({'error': 'tool_params must be an object'}), 400
+
+    from genesis_protocol.skills.agent_skill_packs import get_skill_pack_registry
+
+    if get_skill_pack_registry().inspect(skill_name) is not None:
+        return jsonify({
+            'skill': skill_name,
+            'success': False,
+            'executed': False,
+            'error': 'instruction-only skill pack; execution adapter is not connected',
+        }), 409
 
     user_id = session['user_id']
     # Server-side identity, not a client flag.
