@@ -56,7 +56,7 @@
         ctx.beginPath();
         ctx.arc(cx, cy, r * 0.4, 0, Math.PI * 2);
         ctx.fill();
-        canvas.setAttribute('data-holo-state', '2d-fallback');\n        fallbackCanvases.push(canvas);
+        canvas.setAttribute('data-holo-state', '2d-fallback');\n        if (fallbackCanvases.indexOf(canvas) === -1) fallbackCanvases.push(canvas);
     }
 
     function shader(gl, type, source) {
