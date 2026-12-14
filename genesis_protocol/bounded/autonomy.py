@@ -167,9 +167,18 @@ class BoundedAutonomy:
             budget.consume(cost_usd=cost_usd, tokens=tokens, tool_calls=tool_calls)
         except BudgetExceeded as exc:  # race between check and consume
             return AutonomyDecision(False, str(exc), scope, action, mode=state.mode)
+        except Exception:
+            # The ledger could be checked but not written (e.g. a disk error).
+            # Refuse rather than raise past the gate; the cost stays charged.
+            return AutonomyDecision(False, "budget unavailable", scope, action, mode=state.mode)
 
-        # All gates passed: record the rate hit and the cost.
-        self.limiter.allow(scope, consume=True)
+        # All gates passed: record the rate hit and the cost. If the hit cannot
+        # be recorded the action is uncounted, so refuse it.
+        try:
+            self.limiter.allow(scope, consume=True)
+        except Exception:
+            return AutonomyDecision(False, "rate limiter unavailable", scope, action,
+                                    mode=state.mode)
         if cost_usd > 0:
             try:
                 self.cost_tracker.track("bounded", tokens, cost_usd, model=action)

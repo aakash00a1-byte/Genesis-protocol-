@@ -1407,6 +1407,20 @@ to `list_backups()`, and the next retention deletes it as an orphan. The lock is
 now module-level (`vault._INDEX_LOCK`). Found by churning the scheduler at a
 60-second interval; a daily cadence would have hidden it for a long time.
 
+**The skills page needs its manifests in the image.** `hf_deploy.sh` excludes
+`.agents` (it holds a PDF and helper scripts, and HF's pre-receive hook rejects
+binaries), which left `SkillPackRegistry` with zero packs on the live Space
+while the tests passed locally - the page silently showed runtime skills only.
+The deploy now copies just `.agents/skills/*/SKILL.md` into the staged tree, so
+the catalog works in production and no binary is ever pushed.
+**Shipping to the Space repo is not shipping to the image.** `Dockerfile.hf`
+copies `genesis_protocol/`, `web/`, `*.py`, `supervisord.hf.conf` and `scripts/`
+- a selective COPY - so the manifests were in the Space's git tree but never in
+the running container, and `/api/skills` still said `instruction_pack_count: 0`.
+It now carries `COPY .agents/ ./.agents/`, and `hf_deploy.sh` creates the
+directory (with a `.keep`) because git does not track empty directories and a
+missing COPY source fails the build. When a page reads a path, check *both*
+legs: what the deploy stages and what the Dockerfile copies.
 **Retention runs on the skip path too.** It used to be applied only after a new
 backup was written, so a Space that skipped (the 12-hour guard) never enforced
 `GENESIS_BACKUP_KEEP` - the vault grew past the cap until a write happened.

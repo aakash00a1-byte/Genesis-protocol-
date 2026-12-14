@@ -49,6 +49,21 @@ tar_args=()
 for e in "${EXCLUDES[@]}"; do tar_args+=(--exclude="$e"); done
 ( cd "$SRC" && tar "${tar_args[@]}" -cf - . ) | ( cd "$WORK/space" && tar -xf - )
 
+# The skills page catalogs the repository's instruction packs. Ship the
+# manifests only: `.agents` also holds a PDF and helper scripts, and HF's
+# pre-receive hook rejects binaries (see EXCLUDES above).
+# Dockerfile.hf copies .agents/, so the directory must exist even when the
+# source tree has no manifests: git does not track empty directories.
+mkdir -p "$WORK/space/.agents/skills"
+touch "$WORK/space/.agents/skills/.keep"
+if [ -d "$SRC/.agents/skills" ]; then
+  while IFS= read -r -d '' manifest; do
+    rel="${manifest#"$SRC/"}"
+    mkdir -p "$WORK/space/$(dirname "$rel")"
+    cp "$manifest" "$WORK/space/$rel"
+  done < <(find "$SRC/.agents/skills" -mindepth 2 -maxdepth 2 -name SKILL.md -print0)
+fi
+
 # Record the source commit inside the Space, so /api/debug reports the code
 # that is actually running instead of a hardcoded literal.
 SHA="$(cd "$SRC" && git rev-parse HEAD 2>/dev/null || echo unknown)"

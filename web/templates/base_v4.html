@@ -106,7 +106,7 @@
                     <a href="/agent" class="gx-nav__link {% if request.path == '/agent' %}is-active{% endif %}">
                         <span class="gx-nav__icon" aria-hidden="true">⟡</span><span>Agent</span>
                     </a>
-                    <a href="/agents" class="gx-nav__link {% if request.path == '/agents' %}is-active{% endif %}">
+                    <a href="/skills" class="gx-nav__link {% if request.path in ['/skills', '/agents'] %}is-active{% endif %}">
                         <span class="gx-nav__icon" aria-hidden="true">◇</span><span>Skills</span>
                     </a>
                     <a href="/roles" class="gx-nav__link {% if request.path == '/roles' %}is-active{% endif %}">
