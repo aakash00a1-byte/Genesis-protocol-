@@ -384,6 +384,61 @@ class ImageAnalyzerTool(Tool):
             return {"success": False, "error": str(e)}
 
 
+class SkillRegistryTool(Tool):
+    """Read-only discovery tool for the registered Genesis skills."""
+
+    @property
+    def name(self) -> str:
+        return "skill_registry"
+
+    @property
+    def description(self) -> str:
+        return "List registered skills or inspect one skill and its runnable tools"
+
+    @property
+    def category(self) -> str:
+        return "skills"
+
+    @property
+    def permission(self) -> ToolPermission:
+        return ToolPermission.SAFE
+
+    @property
+    def parameters(self) -> Dict[str, str]:
+        return {
+            "action": "list or inspect (default: list)",
+            "skill_name": "Skill identifier required for inspect",
+            "category": "Optional category filter for list",
+        }
+
+    def execute(self, action: str = "list", skill_name: str = "", category: str = "") -> Dict[str, Any]:
+        from genesis_protocol.skills import get_skill_registry
+        from genesis_protocol.agentic.skills import SkillRunner
+
+        registry = get_skill_registry()
+        action = (action or "list").strip().lower()
+        if action == "inspect":
+            if not skill_name:
+                return {"success": False, "error": "skill_name is required for inspect"}
+            info = SkillRunner().resolve(skill_name)
+            if not info.get("found"):
+                return {"success": False, "error": f"unknown skill '{skill_name}'"}
+            skill = registry.get_skill(skill_name)
+            info["enabled"] = bool(skill.enabled)
+            return {"success": True, "skill": info}
+        if action != "list":
+            return {"success": False, "error": "action must be 'list' or 'inspect'"}
+
+        skills = []
+        for skill in registry.list_all_skills():
+            if category and skill.category.value != category:
+                continue
+            info = SkillRunner().resolve(skill.name)
+            info["enabled"] = bool(skill.enabled)
+            skills.append(info)
+        return {"success": True, "count": len(skills), "skills": skills}
+
+
 class ToolRegistry:
     """Central registry for all tools."""
     
@@ -404,6 +459,7 @@ class ToolRegistry:
             HistorySearchTool(),
             FileReaderTool(),
             ImageAnalyzerTool(),
+            SkillRegistryTool(),
         ]
         
         for tool in tools:
