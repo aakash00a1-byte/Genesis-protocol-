@@ -54,14 +54,16 @@ class SkillPackRegistry:
         return values
 
     def list_packs(self) -> List[Dict[str, Any]]:
-        if not self.root.is_dir():
+        if self.root.is_symlink() or not self.root.is_dir():
             return []
         packs = []
         for file_path in sorted(self.root.glob("*/SKILL.md")):
             try:
+                if file_path.is_symlink():
+                    continue
                 resolved = file_path.resolve(strict=True)
                 resolved.relative_to(self.root.resolve(strict=True))
-                if not resolved.is_file() or resolved.is_symlink():
+                if not resolved.is_file():
                     continue
                 content = resolved.read_text(encoding="utf-8")
                 metadata = self._frontmatter(content)
