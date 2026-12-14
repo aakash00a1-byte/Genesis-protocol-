@@ -30,3 +30,23 @@ def test_skill_registry_tool_fails_closed_for_unknown_or_invalid_actions():
     assert missing["success"] is False
     assert "unknown skill" in missing["error"]
     assert invalid["success"] is False
+
+
+def test_skill_search_tool_finds_registered_skills():
+    tool = get_tool_registry().get_tool("skill_search")
+    assert tool is not None
+    result = tool.execute(query="web")
+    assert result["success"] is True
+    assert result["count"] == len(result["skills"])
+    assert any("web" in item["skill"].lower() for item in result["skills"])
+
+
+def test_skill_health_tool_reports_consistent_counts():
+    tool = get_tool_registry().get_tool("skill_health")
+    assert tool is not None
+    result = tool.execute()
+    assert result["success"] is True
+    assert result["total_skills"] == result["enabled_skills"] + result["disabled_skills"]
+    assert result["total_skills"] == len(result["skills"])
+    assert result["runnable_tool_links"] >= 0
+    assert result["unavailable_tool_links"] >= 0
