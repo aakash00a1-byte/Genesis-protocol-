@@ -45,7 +45,7 @@ class SkillPackRegistry:
                 current_list = key
         # Fold YAML block scalars used by the repository's skill metadata.
         description_match = re.search(
-            r"(?ms)^description:\s*[>|]\s*\n((?:^[ \t]+.*\n?)*)", content[4:end]
+            r"(?m)^description:\s*[>|]\s*\n((?:^[ \t]+[^\n]*\n?)*)", content[4:end]
         )
         if description_match:
             values["description"] = " ".join(
