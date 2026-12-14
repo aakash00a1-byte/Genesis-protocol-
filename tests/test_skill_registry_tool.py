@@ -90,3 +90,40 @@ def test_skill_dependency_map_rejects_unknown_skill():
     tool = get_tool_registry().get_tool("skill_dependency_map")
     result = tool.execute(skill_name="not_a_real_skill")
     assert result["success"] is False
+
+
+def test_skill_pack_catalog_lists_instruction_only_packs():
+    tool = get_tool_registry().get_tool("skill_pack_catalog")
+    assert tool is not None
+    result = tool.execute(action="list")
+    assert result["success"] is True
+    assert result["count"] >= 10
+    assert all(pack["status"] == "instruction_only" for pack in result["packs"])
+    assert all(pack["execution_ready"] is False for pack in result["packs"])
+    assert all(pack["enabled"] is False for pack in result["packs"])
+
+
+def test_skill_pack_catalog_inspects_and_rejects_unknown_pack():
+    tool = get_tool_registry().get_tool("skill_pack_catalog")
+    found = tool.execute(action="inspect", skill_name="scientific-research")
+    missing = tool.execute(action="inspect", skill_name="not-a-real-pack")
+    assert found["success"] is True
+    assert found["pack"]["name"] == "scientific-research"
+    assert found["pack"]["content_sha256"]
+    assert missing["success"] is False
+
+
+def test_skill_pack_registry_reads_only_valid_pack_metadata(tmp_path):
+    from genesis_protocol.skills.agent_skill_packs import SkillPackRegistry
+
+    pack_dir = tmp_path / ".agents" / "skills" / "sample-pack"
+    pack_dir.mkdir(parents=True)
+    (pack_dir / "SKILL.md").write_text(
+        "---\\nname: sample-pack\\ndescription: >\\n  A safe sample pack.\\ntriggers:\\n  - sample\\n---\\n# Instructions\\n",
+        encoding="utf-8",
+    )
+    packs = SkillPackRegistry(tmp_path).list_packs()
+    assert len(packs) == 1
+    assert packs[0]["name"] == "sample-pack"
+    assert packs[0]["description"] == "A safe sample pack."
+    assert packs[0]["execution_ready"] is False
