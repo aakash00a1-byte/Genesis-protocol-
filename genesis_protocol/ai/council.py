@@ -187,12 +187,18 @@ class LLMCouncil:
 
     @staticmethod
     def _consensus_for(members: list[CouncilMember], winner: CouncilMember) -> float:
-        """Fraction of members whose answer broadly matches the winner."""
+        """Fraction of the convened members whose answer broadly matches the winner.
+
+        Measured over every member the council asked, not only the survivors: a
+        member that failed did not agree, so leaving it out of the denominator
+        would report 100% agreement for a council where one model was down.
+        """
         # A lone survivor (every other member failed) is not agreement, so it
         # must not report 100% consensus to a caller or the UI.
         if len(members) <= 1:
             return 0.0
-        agree = sum(1 for m in members if answer_similarity(m.content, winner.content) >= 0.5)
+        agree = sum(1 for m in members
+                    if m.ok and answer_similarity(m.content, winner.content) >= 0.5)
         return agree / len(members)
 
     def _vote(self, members: list[CouncilMember]) -> CouncilMember:
@@ -267,7 +273,7 @@ class LLMCouncil:
             winner = max(ok, key=lambda m: m.score)
             answer = winner.content
 
-        consensus = self._consensus_for(ok, winner) if strategy is not CouncilStrategy.SYNTHESIS else 0.0
+        consensus = self._consensus_for(members, winner) if strategy is not CouncilStrategy.SYNTHESIS else 0.0
         total = int((time.monotonic() - start) * 1000)
         logger.info(f"Council ({strategy.value}) answered by {winner.provider}/{winner.model} "
                     f"in {total}ms; {len(ok)}/{len(members)} members ok")
