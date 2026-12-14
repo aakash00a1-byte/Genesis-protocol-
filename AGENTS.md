@@ -1399,6 +1399,10 @@ disappears. `BackupVault.delete` (used by retention) now also drops the index
 entry - it used to unlink the container only, so `list_backups()` counted a
 pruned backup forever.
 
+**Retention runs on the skip path too.** It used to be applied only after a new
+backup was written, so a Space that skipped (the 12-hour guard) never enforced
+`GENESIS_BACKUP_KEEP` - the vault grew past the cap until a write happened.
+
 **Freshness is part of the claim.** Backups are written at boot and nowhere
 else, so a Space that runs for a week has a week-old backup while the duty says
 `ok`. `_recovery_probe` now reports `degraded` when the newest verified backup is
