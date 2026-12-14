@@ -67,9 +67,14 @@ accessibility pass rather than silently counted as primary navigation pages.
 - `_holo_hero.html` allows an endpoint-backed status chip, and explicitly labels
   scenes without a source as schematic. Preserve that truthfulness.
 
-**Gap:** the requested central rotating Earth/network scene and reusable, genuinely
-3D interactive scenes for major pages are not demonstrated by the inspected core
-renderer. Do not describe the current 2D canvas effects as full 3D/WebGL.
+**Gap at audit time:** the requested central rotating Earth/network scene and reusable,
+genuinely 3D interactive scenes for major pages were not demonstrated by the original
+core renderer. A progressive WebGL planetary-network renderer has since been added to
+the Control Room core canvas on this branch. It includes a low-power WebGL context,
+reduced-motion handling, visibility/intersection pausing, a capped device-pixel ratio,
+and a static 2D fallback when WebGL is unavailable. The page caption remains explicit
+that this is a schematic, not live telemetry. This change is not yet browser-tested or
+CI-verified, and it does not yet provide distinct 3D scenes across all major pages.
 
 ## Skills findings
 
@@ -91,9 +96,10 @@ renderer. Do not describe the current 2D canvas effects as full 3D/WebGL.
 2. Enumerate nested controls for each page and verify each action against its API,
    HTTP method, permission and error state. Add browser-level smoke tests for dead links,
    dead buttons, keyboard use and mobile layout.
-3. Replace or augment the 2D-only hero renderer with a progressive WebGL scene:
-   graceful 2D/static fallback, reduced-motion support, device-pixel-ratio cap,
-   visibility pause, lazy initialization, and a no-WebGL failure state.
+3. Browser-test the new progressive WebGL Control Room scene on desktop and mobile;
+   verify context-loss/error handling, reduced motion, visibility pause, fallback,
+   resizing and GPU/resource use. Extend scene presets to the other major pages only
+   after the first scene passes those checks.
 4. Reuse small scene presets across pages; bind every live visual to an actual endpoint.
    Keep owner-only controls off public/mobile surfaces and never display invented telemetry.
 5. Inventory the 60 skill folders by manifest, source, license, dependencies, scripts,
