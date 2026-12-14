@@ -603,6 +603,130 @@ class TestBoundedAutonomyGate:
         assert build(denying).authorize("a", "x").allowed is False
         assert log == ["kill_switch", "governor", "rate"]
 
+    def test_each_gate_short_circuits_and_refusal_consumes_nothing(self):
+        # The documented order is kill switch -> governor -> rate -> runaway ->
+        # budget. Every gate must be able to refuse on its own, a refusal at one
+        # gate must stop every later gate from being consulted, and a refusal
+        # must consume nothing (refused-is-free). This pins the ordering at every
+        # position, not just at the rate gate.
+        class Finding:
+            kind = "repetition"
+            reason = "repeated"
+
+            def to_dict(self):
+                return {"kind": self.kind}
+
+        class Switch:
+            def __init__(self, log, engage=False):
+                self.log, self.engage = log, engage
+
+            def is_engaged(self):
+                self.log.append("kill_switch")
+                return self.engage
+
+        class Governor:
+            def __init__(self, log, block=False):
+                self.log, self.block = log, block
+
+            def evaluate(self):
+                self.log.append("governor")
+                return GovernorState(mode="normal", reasons=[], reading={})
+
+            def permits(self, mode, work):
+                self.log.append("governor_permits")
+                return not self.block
+
+        class Limiter:
+            def __init__(self, log, deny=False):
+                self.log, self.deny = log, deny
+
+            def check(self, scope):
+                self.log.append("rate")
+                return RateDecision(not self.deny, 0.0, 0,
+                                    "rate limit reached" if self.deny else "ok")
+
+            def allow(self, scope, consume=True):
+                self.log.append("rate_consume")
+                return RateDecision(True, 0.0, 0, "ok")
+
+        class Guard:
+            def __init__(self, log, flag=False):
+                self.log, self.flag = log, flag
+
+            def record(self, action, signature, progress):
+                self.log.append("runaway")
+                return Finding() if self.flag else None
+
+        class BudgetSpy:
+            def __init__(self, log, deny=False):
+                self.log, self.deny = log, deny
+
+            def check(self, **kw):
+                self.log.append("budget_check")
+                return BudgetCheck(not self.deny,
+                                   "budget exhausted" if self.deny else "ok",
+                                   [], {"requests": 0})
+
+            def consume(self, **kw):
+                self.log.append("budget_consume")
+
+            def remaining(self):
+                return {"requests": 0}
+
+        class Ledger:
+            def __init__(self, log, deny=False):
+                self.log, self.deny = log, deny
+
+            def for_scope(self, scope):
+                self.log.append("budget")
+                return BudgetSpy(self.log, deny=self.deny)
+
+        def run(engage=False, block=False, deny_rate=False, flag=False, deny_budget=False):
+            log = []
+            auto = BoundedAutonomy(
+                budgets=Ledger(log, deny=deny_budget),
+                limiter=Limiter(log, deny=deny_rate),
+                governor=Governor(log, block=block),
+                kill_switch=Switch(log, engage=engage),
+            )
+            auto._guards["a"] = Guard(log, flag=flag)
+            return auto.authorize("a", "x"), log
+
+        # Success consults every gate in order and only then consumes.
+        decision, log = run()
+        assert decision.allowed is True
+        assert log == ["kill_switch", "governor", "governor_permits", "rate",
+                       "runaway", "budget", "budget_check", "budget_consume",
+                       "rate_consume"]
+
+        # Kill switch refusal: nothing after the switch is consulted.
+        decision, log = run(engage=True)
+        assert decision.allowed is False and "kill switch" in decision.reason
+        assert log == ["kill_switch"]
+
+        # Governor refusal: rate, runaway, budget and all consumption skipped.
+        decision, log = run(block=True)
+        assert decision.allowed is False and "resource mode" in decision.reason
+        assert log == ["kill_switch", "governor", "governor_permits"]
+
+        # Rate refusal: runaway, budget and consumption skipped.
+        decision, log = run(deny_rate=True)
+        assert decision.allowed is False and "rate limit" in decision.reason
+        assert log == ["kill_switch", "governor", "governor_permits", "rate"]
+
+        # Runaway refusal: the budget is never consulted or charged.
+        decision, log = run(flag=True)
+        assert decision.allowed is False and "runaway" in decision.reason
+        assert log == ["kill_switch", "governor", "governor_permits", "rate",
+                       "runaway"]
+
+        # Budget refusal: checked but not consumed, and the rate hit is not
+        # recorded either (a refused action is free).
+        decision, log = run(deny_budget=True)
+        assert decision.allowed is False and "budget" in decision.reason
+        assert log == ["kill_switch", "governor", "governor_permits", "rate",
+                       "runaway", "budget", "budget_check"]
+
     def test_degraded_mode_blocks_optional_but_allows_essential(self):
         auto = _autonomy(governor=_governor(99, 20, 30))
         assert auto.authorize("a", "x", work="optional").allowed is False
