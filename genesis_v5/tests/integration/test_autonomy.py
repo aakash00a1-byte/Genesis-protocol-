@@ -378,6 +378,37 @@ def test_wall_clock_ceiling_rechecked_before_starting_step(tmp_path) -> None:
     assert kernel.calls == 0
 
 
+def test_wall_clock_ceiling_trips_exactly_at_the_deadline_before_a_step(tmp_path) -> None:
+    """The top-of-loop deadline check is inclusive (``>=``), not ``>``.
+
+    Pin the boundary with a non-zero ceiling so an off-by-one here cannot ship
+    unnoticed: a clock reading exactly at the deadline must stop the run before
+    another step starts, not permit one final iteration.
+    """
+    reads = {"n": 0}
+
+    def clock() -> float:
+        reads["n"] += 1
+        return 0.0 if reads["n"] == 1 else 10.0
+
+    kernel = _ScriptedKernel([_ok("must not run")])
+    loop = AutonomousLoop(
+        kernel,
+        _enabled(tmp_path, max_wall_clock_seconds=10.0, step_timeout_seconds=60.0),
+        recon=[],
+        now=clock,
+        sleep=lambda _seconds: None,
+    )
+
+    result = loop.run("a task whose clock starts exactly at its deadline")
+
+    assert result.status is RunStatus.TIMED_OUT
+    assert result.ok is False
+    assert kernel.calls == 0, "no step may start at the deadline"
+    assert reads["n"] == 2, "the top-of-loop check must stop before another step"
+    assert any("wall-clock" in e for e in result.errors)
+
+
 def test_wall_clock_ceiling_rejects_a_fast_result_returned_after_deadline(tmp_path) -> None:
     """A quick worker result is still timed out if its work crossed the ceiling."""
     now = {"t": 0.0}
