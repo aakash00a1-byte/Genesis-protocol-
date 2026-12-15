@@ -757,6 +757,50 @@ anchor conflict. Anchor new sections to a stable heading instead.
   `start_all_telegram_bots.py` returns after the webhook call times out; the
   webhook is registered by GitHub Actions instead. Only `web` must reach RUNNING.
 
+## One web design system (2026-11-24)
+
+The web UI was rebuilt as a single system; do not reintroduce layers.
+
+- **One stylesheet pair.** `web/static/css/genesis-ui.css` (tokens, shell,
+  components, console) plus `web/static/css/views.css` (view primitives). Both
+  `base_v4.html` and `auth_base.html` load `genesis-ui.css`. The seven stacked
+  sheets (`app`, `stitch`, `holo`, `cinematic`, `alien`, `holo-v2`,
+  `control-room`) and the decorative scripts (`stitch.js`, `holo.js`,
+  `holo-data.js`, `alien.js`, `holo-core.js`, `cinematic.js`) are deleted. They
+  each redefined the same classes, so which rule won depended on load order, and
+  several referenced tokens that no longer existed.
+- **Tokens live only in `:root`.** A stylesheet or template that uses
+  `var(--x)` where `--x` is undefined renders nothing for that property; that is
+  how the old stack rotted. `tests/test_design_parity.py` now fails on any
+  undefined token in any CSS file or template. `:root` ends with a documented
+  block of **transition aliases** (`--border`, `--text-muted`, `--gx-*`, ...) so
+  templates written against the old names keep working; delete an alias once no
+  template uses it.
+- **Palette:** near-black green-tinted surfaces, one acid-lime accent
+  (`--accent: #c6ff3d`), and a single state vocabulary (`live`/`verified`/
+  `owner`/`unavailable`/`error`) mapped to `--ok`/`--accent`/`--warn`/`--text-dim`/
+  `--danger`. Purple/cyan is gone from the web. Android (`ui/Theme.kt`) was not
+  restyled and keeps its own palette; web/Android token parity is no longer
+  asserted, only that each side is internally consistent.
+- **Shell:** `.gx-shell` = sticky rail + topbar + `.gx-content`. The rail
+  collapses to a drawer under 1024px (`is-rail-open` + `.gx-scrim`), driven by
+  `[data-gx-rail-toggle]` in `base_v4.html`; `nav-search.js` only filters and
+  clicks that toggle.
+- **Console (`/chat`)** is the only full-height view: `.gx-content.flush` drops
+  the max width, `.console-head` + `.console-stats` + `.chat-shell`. Its runtime
+  strip is bound by `control-room.js`; the template no longer carries the
+  decorative cockpit (orbits, molecule art, SFU clock) that made it look like a
+  second product.
+- **Compatibility aliases:** the 21 routed pages still emit `holo-*` and `vx-*`
+  classes; those names are mapped onto the new tokens in the "compatibility
+  layer" section of `genesis-ui.css`. New markup should use `gx-*`.
+- **Service worker** precaches `genesis-ui.css` + `views.css` under cache
+  `gluten-static-v2`; bump the cache name when the shell changes.
+- Regression: `tests/test_design_parity.py` (one system, no removed asset, every
+  token defined, reduced motion), `tests/test_holo_shell.py` (five states),
+  `tests/test_holo_data_binding.py` (values bound or absent),
+  `tests/test_view_motion.py` (per-view scene + no JS-only content).
+
 ## The acceptance gate rejects any patch touching a token-shaped file
 
 Verified 2026-11-20. `AcceptanceGate.evaluate()` (`genesis_v5/genesis/autonomy/acceptance.py`)

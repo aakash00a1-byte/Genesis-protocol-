@@ -19,8 +19,7 @@ STATIC = ROOT / "web" / "static"
 
 HOME = TEMPLATES / "control_room_home.html"
 BASE = TEMPLATES / "base_v4.html"
-CSS = STATIC / "css" / "holo.css"
-JS = STATIC / "js" / "holo-core.js"
+CSS = STATIC / "css" / "genesis-ui.css"
 
 STATES = ("live", "verified", "owner", "unavailable", "error")
 
@@ -41,17 +40,15 @@ def client(tmp_path, monkeypatch):
         yield c
 
 
-def test_the_base_shell_loads_the_holo_layer_and_links_the_home(client):
+def test_the_base_shell_loads_the_design_system_and_links_the_home(client):
     text = BASE.read_text()
-    assert "css/holo.css" in text
-    assert "js/holo-core.js" in text
+    assert "css/genesis-ui.css" in text
     assert 'href="/dashboard"' in text
     assert ">Command<" in text
 
-    # the layer is part of every routed page, not only the new home
+    # the system is part of every routed page, not only the home
     html = client.get("/knowledge").data.decode()
-    assert "css/holo.css" in html
-    assert "js/holo-core.js" in html
+    assert "css/genesis-ui.css" in html
 
 
 def test_control_room_home_renders_with_real_endpoints_and_the_five_states(client):
@@ -94,10 +91,9 @@ def test_control_room_home_invents_nothing(client):
         assert re.search(rf'id="{ident}">unavailable<', html), ident
 
 
-def test_holo_css_defines_the_tokens_the_five_states_and_reduced_motion():
+def test_the_design_system_defines_the_five_states_and_reduced_motion():
     css = CSS.read_text()
-    for token in ("--gx-core", "--gx-live", "--gx-warn", "--gx-alert", "--gx-ok",
-                  "--gx-void", "--gx-chamfer"):
+    for token in ("--ok", "--warn", "--danger", "--accent", "--text-dim"):
         assert token in css, token
     for state in STATES:
         assert f".holo-state.is-{state}" in css, state
@@ -105,9 +101,10 @@ def test_holo_css_defines_the_tokens_the_five_states_and_reduced_motion():
     assert "prefers-reduced-motion" in css
 
 
-def test_holo_core_is_a_schematic_that_respects_the_device():
-    js = JS.read_text()
-    assert "data-holo-core" in js
-    assert "document.hidden" in js, "the loop must stop in a hidden tab"
-    assert "prefers-reduced-motion" in js
-    assert "fetch(" not in js, "the schematic must not read an endpoint as telemetry"
+def test_the_state_vocabulary_is_documented_on_the_page():
+    """The five states are a legend, so a reader knows what "live" means. The
+    badges themselves start unavailable (see test_control_room_home_invents_nothing)."""
+    html = HOME.read_text()
+    legend = html.split("holo-state-row", 1)[1].split("</div>", 1)[0]
+    for state in STATES:
+        assert f"is-{state}" in legend, state

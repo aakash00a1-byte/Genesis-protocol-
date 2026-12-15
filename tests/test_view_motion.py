@@ -1,8 +1,17 @@
-"""Holographic layer: a scene and a plain-language meaning per option.
+"""Per-view identity and motion.
 
-Each view names its own scene, so no two options look alike, and every scene
-the templates ask for must exist in the renderer — a missing scene would leave
-a blank hero that looks like a broken page.
+Each view names a scene and says, in plain language, what the view is for. The
+decorative renderers that used to draw those scenes (holo.js, alien.js, the
+holo-data binder) were removed with the seven-layer stylesheet stack, so the
+scene name now only distinguishes views in the markup and the hero partial binds
+it to a real endpoint.
+
+What survives from the old motion contract, and is tested here:
+
+- motion is CSS-only, so a page works with JS disabled;
+- every animation is disabled under ``prefers-reduced-motion``;
+- a view's script never looks up an id its markup does not contain (that throws
+  before the first fetch and leaves the page permanently empty).
 """
 
 import re
@@ -14,6 +23,8 @@ from web.app import app
 
 TEMPLATES = Path(__file__).parent.parent / "web" / "templates"
 STATIC = Path(__file__).parent.parent / "web" / "static"
+CSS = STATIC / "css" / "genesis-ui.css"
+VIEWS_CSS = STATIC / "css" / "views.css"
 
 PAGES = {
     "/models": "models.html",
@@ -40,21 +51,9 @@ def client():
         yield c
 
 
-def _scenes_defined():
-    source = (STATIC / "js" / "holo.js").read_text()
-    body = source.split("var scenes = {")[1].split("\n  };\n")[0]
-    return set(re.findall(r"^\s{4}(\w+): function", body, re.M))
-
-
 def _scene_for(name):
     match = re.search(r"holo_scene = '([\w-]+)'", (TEMPLATES / name).read_text())
     return match.group(1) if match else None
-
-
-def test_renderer_defines_every_scene_a_view_can_ask_for():
-    defined = _scenes_defined()
-    wanted = {_scene_for(name) for name in PAGES.values()}
-    assert wanted <= defined, f"missing scenes: {sorted(wanted - defined)}"
 
 
 def test_every_view_names_a_scene_and_a_meaning():
@@ -78,71 +77,29 @@ def test_page_renders_its_hero(client, path):
     assert "Matlab" in html, f"{path} does not explain the option"
 
 
-def test_base_template_ships_transition_and_ripple():
+def test_motion_is_css_only_and_degradable():
+    for sheet in (CSS, VIEWS_CSS):
+        text = sheet.read_text()
+        assert "prefers-reduced-motion: reduce" in text, sheet.name
+        reduced = text.split("prefers-reduced-motion: reduce")[-1]
+        assert "animation" in reduced or "transition" in reduced, (
+            f"{sheet.name} declares a reduced-motion block that does nothing")
+
+
+def test_base_ships_no_decoration_layer():
     base = (TEMPLATES / "base_v4.html").read_text()
-    assert "js/holo.js" in base
-    assert "is-leaving" in base and "is-entering" in base
-    assert "vx-ripple" in base
-    assert "prefers-reduced-motion" in base
-
-
-def test_motion_css_is_complete():
-    css = (STATIC / "css" / "views.css").read_text()
-    for token in ("vx-hero", "vx-page-in", "vx-ripple", "vx-bar"):
-        assert token in css, f"{token} missing from views.css"
-    reduced = css.split("prefers-reduced-motion: reduce")[-1]
-    assert "vx-ripple" in reduced, "ripple must be disabled for reduced motion"
-
-
-def test_renderer_pauses_when_the_tab_is_hidden():
-    js = (STATIC / "js" / "holo.js").read_text()
-    assert "document.hidden" in js, "the loop must stop drawing in a hidden tab"
-    assert "matchMedia" in js, "the renderer must honour prefers-reduced-motion"
+    for asset in ("holo.js", "alien.js", "holo-data.js", "stitch.js", "holo-core.js"):
+        assert asset not in base, f"{asset} must not come back"
+    assert "<canvas" not in base, "the shell no longer paints a background canvas"
+    assert "js/nav-search.js" in base
 
 
 def test_scripts_only_reference_mount_points_that_exist():
     """A view whose script looks up an id that is not in its markup throws
-    before it fetches, which leaves the page permanently empty. Catch it here
-    instead of in a browser."""
+    before it fetches, which leaves the page permanently empty."""
     for name in PAGES.values():
         source = (TEMPLATES / name).read_text()
         ids = set(re.findall(r'id="([\w-]+)"', source))
         used = set(re.findall(r"getElementById\('([\w-]+)'\)", source))
         missing = used - ids
         assert not missing, f"{name} scripts reference missing ids: {sorted(missing)}"
-
-
-ALIEN_CSS = STATIC / "css" / "alien.css"
-ALIEN_JS = STATIC / "js" / "alien.js"
-
-
-def test_alien_skin_ships_hud_pieces():
-    css = ALIEN_CSS.read_text()
-    for token in ("#alienSky", ".vx-telemetry", "#alienBoot", "#alienReticle", "alien-scan", "clip-path"):
-        assert token in css, f"{token} missing from alien.css"
-    assert "prefers-reduced-motion" in css
-    reduced = css.split("prefers-reduced-motion: reduce")[-1]
-    for token in ("#alienBoot", "#alienReticle"):
-        assert token in reduced, f"{token} must be off under reduced motion"
-
-
-def test_alien_layer_respects_the_device():
-    js = ALIEN_JS.read_text()
-    assert "(pointer: fine)" in js, "the reticle must never appear on a touch device"
-    assert "document.hidden" in js, "the sky must stop drawing in a hidden tab"
-    assert "prefers-reduced-motion" in js
-    assert "sessionStorage" in js, "the boot sequence must run once per session"
-
-
-def test_holo_scenes_are_framed_by_hud_chrome():
-    js = (STATIC / "js" / "holo.js").read_text()
-    assert "function hud(" in js, "scenes need the instrument overlay"
-    assert js.count("hud(ctx, box.w, box.h") == 1, "the overlay is drawn once per frame"
-
-
-def test_base_loads_the_alien_layer(client):
-    html = client.get("/models").data.decode()
-    assert "css/alien.css" in html
-    assert "js/alien.js" in html
-    assert 'id="alienSky"' in html
-    assert "Orbitron" in html

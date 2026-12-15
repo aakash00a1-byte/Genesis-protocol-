@@ -3,33 +3,9 @@
 {% block title %}Settings — GLUTEN{% endblock %}
 {% block header_title %}Settings{% endblock %}
 
-{% block extra_head %}
-<style>
-.settings-grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
-.setting-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 13px 0;
-    border-bottom: 1px solid var(--border);
-}
-.setting-row:last-child { border-bottom: none; }
-.setting-name { font-size: 14px; color: var(--text); }
-.setting-desc { font-size: 12.5px; color: var(--text-muted); margin-top: 2px; }
-.setting-value { font-family: var(--mono); font-size: 12.5px; color: var(--text-secondary); text-align: right; }
-</style>
-{% endblock %}
 
-{% block page_intro %}
-<section class="gx-panel" data-gx-reveal style="margin-bottom:16px;">
-    <div class="gx-panel__head">
-        <span class="gx-panel__title">Settings</span>
-        <span class="gx-panel__meta">session and runtime</span>
-    </div>
-    <p class="gx-card__body">What this deployment reports about your account and the runtime. Values come from the live service; nothing here is a default written into the page.</p>
-</section>
-{% endblock %}
+
+
 
 {% block content %}
 {% set holo_scene = 'cube' %}

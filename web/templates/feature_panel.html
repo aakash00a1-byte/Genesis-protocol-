@@ -1,4 +1,7 @@
 <style>
+/* Instrument panel. Uses the shell's tokens (genesis-ui.css) so it cannot drift
+   into a second palette; the old block referenced --gx-* variables that no
+   longer existed and a purple gradient that clashed with the shell. */
 .fp-wrap { display: flex; flex-direction: column; gap: 16px; }
 .fp-split { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .fp-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -6,136 +9,102 @@
     .fp-split.has-side { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; }
 }
 .fp-hero {
-    position: relative;
-    overflow: hidden;
-    background:
-        radial-gradient(ellipse 70% 120% at 12% 0%, rgba(168, 85, 247, 0.16), transparent 62%),
-        var(--gx-surface);
-    border: 1px solid var(--gx-outline-variant);
-    border-radius: var(--gx-radius-lg);
-    padding: 22px 24px;
-}
-.fp-hero::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background-image:
-        linear-gradient(to right, rgba(168, 85, 247, 0.10) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(168, 85, 247, 0.10) 1px, transparent 1px);
-    background-size: 40px 40px;
-    mask-image: linear-gradient(105deg, transparent 45%, #000 100%);
-    pointer-events: none;
+    padding: 20px 22px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent 60%), var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
 }
 .fp-hero .kicker {
-    position: relative;
-    font-family: var(--gx-font-mono);
-    font-size: 10.5px;
-    letter-spacing: 0.14em;
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.15em;
     text-transform: uppercase;
-    color: var(--gx-accent);
-    margin-bottom: 6px;
+    color: var(--accent);
+    margin-bottom: 8px;
 }
-.fp-hero h2 {
-    position: relative;
-    font-family: var(--gx-font-display);
-    font-size: 22px;
-    font-weight: 600;
-    letter-spacing: -0.2px;
-    margin-bottom: 6px;
-}
-.fp-hero p {
-    position: relative;
-    color: var(--gx-on-surface-muted);
-    font-size: 13.5px;
-    line-height: 20px;
-    max-width: 70ch;
-}
+.fp-hero h2 { font-size: 1.3rem; margin-bottom: 6px; }
+.fp-hero p { color: var(--text-dim); font-size: 0.88rem; line-height: 1.6; max-width: 70ch; }
 .fp-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .fp-actions .btn,
 .fp-actions button {
-    font-family: var(--gx-font-body);
-    font-size: 13px;
-    font-weight: 600;
+    font-size: 0.84rem;
+    font-weight: 550;
     padding: 8px 14px;
-    border-radius: var(--gx-radius);
-    border: 1px solid var(--gx-outline-variant);
-    background: var(--gx-surface);
-    color: var(--gx-on-surface);
+    border-radius: 10px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-2);
+    color: var(--text);
     cursor: pointer;
-    transition: border-color var(--gx-motion-state), background var(--gx-motion-state);
+    transition: border-color 120ms var(--ease), background 120ms var(--ease);
 }
 .fp-actions .btn:hover,
-.fp-actions button:hover {
-    border-color: var(--gx-primary);
-    background: var(--gx-surface-container);
-}
+.fp-actions button:hover { border-color: var(--accent-line); background: var(--surface-3); }
 .fp-log {
-    background: var(--gx-background);
-    border: 1px solid var(--gx-outline-variant);
-    border-radius: var(--gx-radius-md);
+    background: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
     padding: 14px 16px;
-    font-family: var(--gx-font-mono);
-    font-size: 12px;
-    color: var(--gx-on-surface-muted);
+    font-family: var(--mono);
+    font-size: 0.76rem;
+    color: var(--text-soft);
     white-space: pre-wrap;
     word-break: break-word;
     max-height: 440px;
     overflow-y: auto;
-    line-height: 1.6;
+    line-height: 1.65;
 }
-.fp-log.is-live { border-color: rgba(52, 211, 153, 0.35); }
-.fp-log.is-error { border-color: rgba(255, 84, 73, 0.4); }
+.fp-log.is-live { border-color: rgba(61, 220, 132, 0.35); }
+.fp-log.is-error { border-color: rgba(255, 95, 109, 0.4); }
 .fp-card {
-    background: var(--gx-surface);
-    border: 1px solid var(--gx-outline-variant);
-    border-radius: var(--gx-radius-lg);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
     padding: 18px;
 }
 .fp-card h3 {
-    font-family: var(--gx-font-mono);
-    font-size: 10.5px;
+    font-family: var(--mono);
+    font-size: 0.68rem;
     text-transform: uppercase;
-    letter-spacing: 0.12em;
-    color: var(--gx-on-surface-muted);
+    letter-spacing: 0.13em;
+    color: var(--text-dim);
     margin-bottom: 10px;
 }
 .fp-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .fp-item {
-    border: 1px solid var(--gx-outline-variant);
-    border-radius: var(--gx-radius);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
     padding: 12px 14px;
-    background: var(--gx-surface-container);
+    background: var(--surface-2);
 }
-.fp-item .t { font-family: var(--gx-font-display); font-size: 14px; color: var(--gx-on-surface); margin-bottom: 4px; }
-.fp-item .d { font-size: 12.5px; color: var(--gx-on-surface-muted); line-height: 1.5; }
+.fp-item .t { font-size: 0.9rem; color: var(--text); margin-bottom: 4px; }
+.fp-item .d { font-size: 0.8rem; color: var(--text-dim); line-height: 1.5; }
 .fp-row {
     display: flex;
     justify-content: space-between;
     gap: 14px;
     padding: 9px 0;
-    border-bottom: 1px solid var(--gx-outline-variant);
-    font-size: 13px;
+    border-bottom: 1px solid var(--line);
+    font-size: 0.86rem;
 }
 .fp-row:last-child { border-bottom: none; }
-.fp-row .k { color: var(--gx-on-surface-muted); }
-.fp-row .v { color: var(--gx-on-surface); text-align: right; font-family: var(--gx-font-mono); font-size: 12px; }
-.fp-note { color: var(--gx-on-surface-muted); font-size: 12.5px; line-height: 1.65; }
+.fp-row .k { color: var(--text-dim); }
+.fp-row .v { color: var(--text); text-align: right; font-family: var(--mono); font-size: 0.78rem; }
+.fp-note { color: var(--text-dim); font-size: 0.8rem; line-height: 1.65; }
 .fp-input { display: flex; gap: 8px; flex-wrap: wrap; }
 .fp-input input {
     flex: 1;
     min-width: 200px;
     padding: 9px 12px;
-    border-radius: var(--gx-radius);
-    border: 1px solid var(--gx-outline-variant);
-    background: var(--gx-surface-container);
-    color: var(--gx-on-surface);
-    font-family: var(--gx-font-body);
-    font-size: 14px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 0.9rem;
 }
 .fp-input input:focus {
     outline: none;
-    border-color: var(--gx-primary);
-    box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.18);
+    border-color: var(--accent-line);
+    box-shadow: 0 0 0 3px rgba(198, 255, 61, 0.1);
 }
 </style>
 
