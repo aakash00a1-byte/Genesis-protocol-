@@ -83,6 +83,16 @@ class AICallResult:
     total_cost: float = 0.0
     failure_kind: Optional[str] = None
 
+    def __post_init__(self):
+        # Callers read `.success` and then `.response.content`, so the two must
+        # agree. A success with no response crashes them, and a failure that
+        # carries a response invites using it; refuse both at construction
+        # rather than trusting every caller to check `.success` first.
+        if self.success and self.response is None:
+            raise ValueError("AICallResult: success=True requires a response")
+        if not self.success and self.response is not None:
+            raise ValueError("AICallResult: a failed call must not carry a response")
+
 
 class ProviderChain:
     """
