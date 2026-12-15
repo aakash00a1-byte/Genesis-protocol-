@@ -514,6 +514,45 @@ class TestBoundedAutonomyGate:
         assert denied.allowed is False and "runaway guard unavailable" in denied.reason
         assert ledger.for_scope("a").requests == 0
 
+    def test_malformed_runaway_finding_refuses_instead_of_raising(self):
+        # A guard that returns something unreadable is as unusable as one that
+        # raises: the gate must refuse, not let the formatting raise past it.
+        class MalformedFinding:
+            def to_dict(self):
+                raise OSError("finding unreadable")
+
+        class MalformedGuard:
+            def record(self, action, signature, progress):
+                return MalformedFinding()
+
+        ledger = BudgetLedger(default_limits=BudgetLimits())
+        auto = _autonomy(limiter=RateLimiter(rate=1000), budgets=ledger)
+        auto._guards["a"] = MalformedGuard()
+        denied = auto.authorize("a", "x")
+        assert denied.allowed is False and "runaway guard unavailable" in denied.reason
+        assert ledger.for_scope("a").requests == 0  # refused before any consumption
+
+    def test_unreadable_remaining_does_not_raise_after_allow(self):
+        # Every gate passed and the budget was charged; an unreadable report
+        # must not turn an allowed action into an exception.
+        class OddBudget:
+            def check(self, **kw):
+                return BudgetCheck(True, "ok", [], {"requests": 0})
+
+            def consume(self, **kw):
+                return None
+
+            def remaining(self):
+                raise OSError("remaining unreadable")
+
+        class Ledger:
+            def for_scope(self, scope):
+                return OddBudget()
+
+        auto = _autonomy(limiter=RateLimiter(rate=1000), budgets=Ledger())
+        decision = auto.authorize("a", "x")
+        assert decision.allowed is True and decision.remaining == {}
+
     def test_unreadable_budget_fails_closed(self):
         class BrokenLedger:
             def for_scope(self, scope):
@@ -536,6 +575,45 @@ class TestBoundedAutonomyGate:
         assert auto.authorize("a", "x").allowed is False
         auto.budgets = BudgetLedger(default_limits=BudgetLimits())
         assert auto.authorize("a", "x").allowed is True
+
+    def test_unwritable_budget_fails_closed_without_consuming_rate(self):
+        # The ledger can answer check() but raises while consuming. That must
+        # refuse like any other unreadable budget - not raise past the gate, and
+        # not record a rate hit for work that did not run.
+        limiter = RateLimiter(rate=1)
+
+        class UnwritableBudget:
+            def check(self, **kw):
+                return BudgetCheck(True, "ok", [], {"requests": 1})
+
+            def consume(self, **kw):
+                raise OSError("ledger write failed")
+
+            def remaining(self):
+                return {"requests": 1}
+
+        class Ledger:
+            def for_scope(self, scope):
+                return UnwritableBudget()
+
+        auto = _autonomy(limiter=limiter, budgets=Ledger())
+        denied = auto.authorize("a", "x")
+        assert denied.allowed is False and "budget unavailable" in denied.reason
+        assert limiter.check("a").remaining == 1
+
+    def test_unrecordable_rate_hit_fails_closed(self):
+        # Every gate passed, but the rate hit cannot be recorded. Proceeding
+        # would run uncounted work, so the gate must refuse it.
+        class UnrecordableLimiter:
+            def check(self, scope):
+                return RateDecision(True, 0.0, 1, "ok")
+
+            def allow(self, scope, consume=True):
+                raise OSError("rate state unwritable")
+
+        auto = _autonomy(limiter=UnrecordableLimiter())
+        denied = auto.authorize("a", "x")
+        assert denied.allowed is False and "rate limiter unavailable" in denied.reason
 
     def test_gates_run_in_documented_order_and_stop_at_first_refusal(self):
         log = []

@@ -26,6 +26,9 @@ COPY web/ ./web/
 COPY *.py ./
 COPY supervisord.hf.conf ./
 COPY scripts/ ./scripts/
+# Instruction packs cataloged by /skills. Only SKILL.md manifests are staged
+# (see hf_deploy.sh), so this never carries the PDF that lives in .agents/.
+COPY .agents/ ./.agents/
 
 # HF Spaces runs as a non-root user (uid 1000). Match permissions.
 RUN useradd -m -u 1000 user \

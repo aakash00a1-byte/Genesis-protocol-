@@ -148,8 +148,17 @@ class BoundedAutonomy:
             return AutonomyDecision(False, "runaway guard unavailable", scope, action,
                                     mode=state.mode)
         if finding is not None:
-            return AutonomyDecision(False, f"runaway {finding.kind}: {finding.reason}",
-                                    scope, action, mode=state.mode, runaway=finding.to_dict())
+            # A guard that returns something that cannot be read is as unusable
+            # as one that raises: refuse, do not let the formatting raise past
+            # the gate.
+            try:
+                reason = f"runaway {finding.kind}: {finding.reason}"
+                detail = finding.to_dict()
+            except Exception:
+                return AutonomyDecision(False, "runaway guard unavailable", scope, action,
+                                        mode=state.mode)
+            return AutonomyDecision(False, reason, scope, action, mode=state.mode,
+                                    runaway=detail)
 
         # 5. budget - an unreadable ledger denies work rather than raising past
         #    the gate, and nothing is consumed on a refusal.
@@ -167,16 +176,31 @@ class BoundedAutonomy:
             budget.consume(cost_usd=cost_usd, tokens=tokens, tool_calls=tool_calls)
         except BudgetExceeded as exc:  # race between check and consume
             return AutonomyDecision(False, str(exc), scope, action, mode=state.mode)
+        except Exception:
+            # The ledger could be checked but not written (e.g. a disk error).
+            # Refuse rather than raise past the gate; the cost stays charged.
+            return AutonomyDecision(False, "budget unavailable", scope, action, mode=state.mode)
 
-        # All gates passed: record the rate hit and the cost.
-        self.limiter.allow(scope, consume=True)
+        # All gates passed: record the rate hit and the cost. If the hit cannot
+        # be recorded the action is uncounted, so refuse it.
+        try:
+            self.limiter.allow(scope, consume=True)
+        except Exception:
+            return AutonomyDecision(False, "rate limiter unavailable", scope, action,
+                                    mode=state.mode)
         if cost_usd > 0:
             try:
                 self.cost_tracker.track("bounded", tokens, cost_usd, model=action)
             except Exception:
                 pass
+        # The decision is already "allowed" and the budget already charged, so
+        # an unreadable remaining() must not raise past the gate; report empty.
+        try:
+            remaining = budget.remaining()
+        except Exception:
+            remaining = {}
         return AutonomyDecision(True, "within all bounds", scope, action, mode=state.mode,
-                                remaining=budget.remaining())
+                                remaining=remaining)
 
     # -- provider recovery ----------------------------------------------------
 
