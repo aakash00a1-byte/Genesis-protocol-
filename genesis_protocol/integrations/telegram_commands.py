@@ -10,6 +10,9 @@ answer matches ``/api/identity`` and ``/api/capabilities``:
   not run a long autonomous job; it records the goal in the durable task store
   so ``/task_status`` can show it, and reports the real task id.
 * ``/task_status [id]`` - show a task's durable state, or list recent tasks.
+* ``/target ...``   - standing mission targets: list, add, on, off, rm, tick
+  (owner only). A target is the owner's standing instruction, so creating one
+  spawns autonomous runs; only the owner may do that.
 
 Design rules match the rest of the agentic layer: fail closed, never reveal a
 secret, never merge/push/deploy, and report ``UNKNOWN`` rather than guess.
@@ -28,6 +31,10 @@ HELP_LINES = (
     "/prs - open pull requests (read-only)\n"
     "/task <goal> - record a bounded task (owner)\n"
     "/task_status [id] - task state (owner)\n"
+    "/target - standing targets (owner)\n"
+    "/target add <name> <op: arg> [every <min>] [max <runs/day>] (owner)\n"
+    "/target off|on|rm <id|name> - control a target (owner)\n"
+    "/target tick - run the targets that are due (owner)\n"
     "/do <instruction> - order work that opens a PR (owner)\n"
     "/tasks - list work orders (owner)\n"
     "/updates - pending agent proposals (owner)\n"
@@ -40,7 +47,7 @@ HELP_LINES = (
 # Commands this module answers. ``/help`` is handled by the updates transport,
 # which already owns the approval-command help; this list is only for the
 # extra commands added here.
-_EXTRA_VERBS = {"status", "capabilities", "github", "prs", "task", "task_status"}
+_EXTRA_VERBS = {"status", "capabilities", "github", "prs", "task", "task_status", "target"}
 
 
 def is_extra_command(text: str) -> bool:
@@ -180,6 +187,158 @@ def task_status(user_id: int, task_id: str) -> str:
     return "\n".join(lines)
 
 
+def _target_help() -> str:
+    return (
+        "Targets (owner):\n"
+        "/target - list\n"
+        "/target add <name> <op: arg> [every <min>] [max <runs/day>]\n"
+        "/target off|on|rm <id|name>\n"
+        "/target tick - run the targets that are due\n"
+        "Operations a target may use: " + ", ".join(sorted(_scheduled_ops())) + "\n"
+        "Form: search: ai news | calc: 6*7 | recall: budget | note: text | "
+        "task: name | skills: query"
+    )
+
+
+def _scheduled_ops() -> set:
+    from genesis_protocol.mission import SCHEDULED_OPERATIONS
+
+    return set(SCHEDULED_OPERATIONS)
+
+
+def _find_target(store, key: str):
+    """Resolve a target by id or by exact name (case-insensitive)."""
+    key = (key or "").strip()
+    if not key:
+        return None
+    exact = store.get(key)
+    if exact is not None:
+        return exact
+    for target in store.list():
+        if target.name.lower() == key.lower():
+            return target
+    return None
+
+
+def _parse_target_add(arg: str) -> tuple[str, str, dict]:
+    """Split ``<name> <goal> [every N] [max N]`` into its parts.
+
+    Telegram delivers plain text, so the trailing markers are stripped rather
+    than trusted, and a goal may be quoted or bare. The goal keeps any internal
+    spaces - ``calc: 6*7`` and ``note: a longer sentence`` both work.
+    """
+    import re
+
+    text = (arg or "").strip()
+    if not text:
+        raise ValueError("missing target name")
+    parts = text.split(maxsplit=1)
+    name = parts[0].strip().strip('"')
+    rest = parts[1].strip() if len(parts) > 1 else ""
+
+    options = {"every_minutes": 360, "max_runs_per_day": 4}
+    markers = (("every_minutes", r"\bevery\s+(\d+)\s*$"),
+               ("max_runs_per_day", r"\bmax\s+(\d+)\s*$"))
+    # Both markers may appear in either order, so strip until neither matches.
+    stripped = True
+    while stripped:
+        stripped = False
+        for key, pattern in markers:
+            match = re.search(pattern, rest, re.IGNORECASE)
+            if match:
+                options[key] = max(1, int(match.group(1)))
+                rest = rest[: match.start()].strip()
+                stripped = True
+                break
+
+    goal = rest.strip().strip('"').strip("'").strip()
+    if not goal:
+        raise ValueError("missing goal (use e.g. calc: 6*7)")
+    return name, goal, options
+
+
+def format_targets() -> str:
+    from genesis_protocol.mission import TargetStore
+
+    targets = TargetStore().list()
+    if not targets:
+        return ("Koi standing target nahi hai. Banane ke liye:\n"
+                "/target add daily calc: 6*7 every 360 max 4")
+    lines = [f"Standing targets ({len(targets)}):"]
+    for index, target in enumerate(targets, 1):
+        state = "on" if target.enabled else "off"
+        last = target.last_status or "never"
+        lines.append(
+            f"{index}. {target.name} [{target.target_id}] ({state})\n"
+            f"   {target.goal}\n"
+            f"   every {target.every_minutes}min, max {target.max_runs_per_day}/day, "
+            f"ran today {target.runs_today}, last: {last}"
+        )
+    return "\n".join(lines)
+
+
+def target_command(arg: str) -> str:
+    """Answer ``/target ...``. Owner gating happens in the caller."""
+    from genesis_protocol.mission import MissionScheduler, TargetError, TargetStore
+
+    text = (arg or "").strip()
+    if not text or text.lower() in {"list", "ls"}:
+        return format_targets()
+
+    sub, _, rest = text.partition(" ")
+    sub = sub.lower()
+    rest = rest.strip()
+
+    if sub == "add":
+        try:
+            name, goal, options = _parse_target_add(rest)
+        except ValueError as exc:
+            return f"{exc}\n\n{_target_help()}"
+        op = goal.split(":", 1)[0].strip().lower()
+        if op not in _scheduled_ops():
+            return (f"Ye goal ek scheduled target me nahi chal sakta: {goal!r}\n"
+                    f"Allowed: {', '.join(sorted(_scheduled_ops()))}\n"
+                    "A timer restricted tool (jaise read:) ko nahi chhu sakta.")
+        try:
+            target = TargetStore().add(name=name, goal=goal, **options)
+        except (TargetError, TypeError, ValueError) as exc:
+            return f"Target nahi bana: {exc}"
+        return (f"Target bana: {target.name} [{target.target_id}]\n"
+                f"{target.goal}\n"
+                f"Har {target.every_minutes} min, max {target.max_runs_per_day}/din.\n"
+                "Agle tick me chalega (~15 min), ya abhi: /target tick")
+
+    if sub in {"off", "on"}:
+        store = TargetStore()
+        target = _find_target(store, rest)
+        if target is None:
+            return f"Target nahi mila: {rest or '(id/naam do)'}"
+        target.enabled = sub == "on"
+        store.save()
+        return f"Target {target.name} {'on' if target.enabled else 'off'} kar diya."
+
+    if sub in {"rm", "remove", "delete"}:
+        store = TargetStore()
+        target = _find_target(store, rest)
+        if target is None:
+            return f"Target nahi mila: {rest or '(id/naam do)'}"
+        store.remove(target.target_id)
+        return f"Target {target.name} [{target.target_id}] hata diya."
+
+    if sub == "tick":
+        result = MissionScheduler().tick()
+        ran = result.get("ran") or []
+        if not ran:
+            return "Koi target due nahi hai (ya sab off hain)."
+        lines = [f"{len(ran)} target chale:"]
+        for item in ran:
+            lines.append(f"- {item.get('name')}: {item.get('status')} "
+                         f"({item.get('steps_used', 0)} step)")
+        return "\n".join(lines)
+
+    return _target_help()
+
+
 def handle_extra_command(
     text: str,
     *,
@@ -189,8 +348,8 @@ def handle_extra_command(
 ) -> str | None:
     """Answer an extra command, or return ``None`` if ``text`` is not one.
 
-    ``is_owner`` gates the commands that write durable state (``/task``) or
-    read task state (``/task_status``). The read-only informational commands
+    ``is_owner`` gates the commands that write durable state (``/task``), read
+    task state (``/task_status``) or spawn autonomous runs (``/target``). The read-only informational commands
     (``/capabilities``, ``/github``, ``/prs``) are not owner-gated, matching
     the public, secret-free ``/api/identity``.
     """
@@ -210,6 +369,12 @@ def handle_extra_command(
         return format_github(http=http)
     if verb == "prs":
         return format_prs(http=http)
+
+    # Targets spawn autonomous runs, so only the owner may touch them.
+    if verb == "target":
+        if not is_owner:
+            return "Ye command sirf owner ke liye hai."
+        return target_command(arg)
 
     # Task commands write/read per-user durable state: owner only, fail closed.
     if verb in {"task", "task_status"}:
