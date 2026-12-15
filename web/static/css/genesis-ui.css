@@ -478,11 +478,17 @@ textarea::placeholder { color: var(--text-dim); }
 }
 
 .gx-card__value {
+    display: block;
     font-family: var(--mono);
     font-size: 1.7rem;
     font-weight: 600;
+    line-height: 1.15;
     letter-spacing: -0.02em;
 }
+
+/* The endpoint a stat came from sits under the number, never against its
+   descenders. */
+.gx-card__value + .gx-card__meta { display: block; margin-top: 5px; }
 
 .gx-card__head,
 .gx-panel__head,
