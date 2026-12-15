@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
+
 from genesis_protocol.ai.council import (
     CouncilMember,
     CouncilStrategy,
@@ -171,8 +173,8 @@ def test_vote_ignores_a_failing_member():
     assert "Paris" in result.answer
     assert len(result.members) == 3
     assert not [m for m in result.members if m.provider == "a"][0].ok
-    # Consensus is measured over the members that answered, not the failed one.
-    assert result.consensus == 1.0
+    # A failed member did not agree, so it lowers consensus: 2 of 3, not 100%.
+    assert result.consensus == pytest.approx(2 / 3)
 
 
 def test_vote_with_a_single_survivor_does_not_claim_unanimity():
@@ -186,7 +188,7 @@ def test_vote_with_a_single_survivor_does_not_claim_unanimity():
         [{"role": "user", "content": "capital of France?"}], strategy=CouncilStrategy.VOTE, size=3))
     assert result.success
     assert result.answer == "the capital of France is Paris"
-    assert result.consensus == 0.0
+    assert result.consensus == pytest.approx(1 / 3)
 
 
 def test_synthesis_survives_a_failing_member():
@@ -229,8 +231,8 @@ def test_vote_ignores_a_member_that_returns_nothing():
     silent = [m for m in result.members if m.provider == "a"][0]
     assert not silent.ok
     assert silent.error == "empty response"
-    # Consensus is over the members that answered, not the silent one.
-    assert result.consensus == 1.0
+    # The silent member did not agree, so consensus is 2 of 3, not 100%.
+    assert result.consensus == pytest.approx(2 / 3)
 
 
 def test_synthesis_ignores_a_member_that_returns_nothing():
@@ -348,7 +350,7 @@ def test_vote_survives_a_member_whose_preflight_raises():
     assert result.success
     assert "Paris" in result.answer
     assert not [m for m in result.members if m.provider == "a"][0].ok
-    assert result.consensus == 1.0
+    assert result.consensus == pytest.approx(2 / 3)
 
 
 def test_vote_ignores_a_circuit_open_member():
@@ -390,3 +392,35 @@ def test_synthesis_falls_back_to_the_chair_when_the_merge_call_fails():
     assert result.success
     assert result.answer == "the chair answer"
     assert result.winner.provider == "a"
+
+
+def test_vote_counts_a_failed_member_as_non_agreement():
+    """A down member is not a vote for the winner; 2 of 3 is not unanimity."""
+    providers = {
+        "a": FakeProvider("a", "", fail=True),
+        "b": FakeProvider("b", "the capital of France is Paris"),
+        "c": FakeProvider("c", "the capital of France is Paris"),
+    }
+    result = run(_council(providers).deliberate(
+        [{"role": "user", "content": "capital of France?"}], strategy=CouncilStrategy.VOTE, size=3))
+    assert result.success
+    assert result.consensus == pytest.approx(2 / 3)
+    # The failure is still reported, so the answer is not presented as a
+    # unanimous council verdict.
+    failed = [m for m in result.members if m.provider == "a"][0]
+    assert not failed.ok and "down" in failed.error
+
+
+def test_synthesis_with_a_failed_member_keeps_the_failure_and_claims_no_consensus():
+    providers = {
+        "a": FakeProvider("a", "", fail=True),
+        "b": FakeProvider("b", "answer from b"),
+        "c": FakeProvider("c", "answer from c"),
+    }
+    result = run(_council(providers).deliberate(
+        [{"role": "user", "content": "hi"}], strategy=CouncilStrategy.SYNTHESIS, size=3))
+    assert result.success
+    assert result.consensus == 0.0
+    failed = [m for m in result.members if m.provider == "a"][0]
+    assert not failed.ok and "down" in failed.error
+    assert result.independence["is_evidence"] is False
