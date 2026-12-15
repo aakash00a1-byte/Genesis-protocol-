@@ -25,6 +25,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/holo.css', v=asset_version) }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/cinematic.css', v=asset_version) }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/alien.css', v=asset_version) }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/holo-v2.css', v=asset_version) }}">
     {% block extra_head %}{% endblock %}
 </head>
 <body class="gx-body">
@@ -81,9 +82,7 @@
                     <a href="/dashboard" class="gx-nav__link {% if request.path == '/dashboard' %}is-active{% endif %}">
                         <span class="gx-nav__icon" aria-hidden="true">⌂</span><span>Command</span>
                     </a>
-                    <a href="/" class="gx-nav__link {% if request.path == '/' %}is-active{% endif %}">
-                        <span class="gx-nav__icon" aria-hidden="true">◎</span><span>Overview</span>
-                    </a>
+
                     <a href="/chat" class="gx-nav__link {% if request.path == '/chat' %}is-active{% endif %}">
                         <span class="gx-nav__icon" aria-hidden="true">⌁</span><span>Console</span>
                     </a>

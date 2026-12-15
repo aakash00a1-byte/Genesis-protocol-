@@ -89,15 +89,29 @@ def test_logged_out_homepage_is_a_landing_page_not_the_chat():
     assert "Message GLUTEN" not in body
 
 
-def test_logged_in_homepage_redirects_to_the_single_chat_page():
-    """`/` sent signed-in users to a legacy chat UI. There is one chat now."""
+def test_logged_in_homepage_redirects_to_the_control_room():
+    """`/` used to send signed-in users to /chat, which made the "Overview" nav
+    entry and "Console" the same page. The Control Room is the overview."""
     client = app.test_client()
     with client.session_transaction() as sess:
         sess["user_id"] = 1
         sess["username"] = "t"
     resp = client.get("/")
     assert resp.status_code == 302
-    assert resp.headers["Location"].endswith("/chat")
+    assert resp.headers["Location"].endswith("/dashboard")
+
+
+def test_nav_has_no_entry_that_duplicates_console():
+    """Overview pointed at `/`, which redirected to /chat, so it and Console
+    opened the same page. The brand mark may link home; a nav entry may not."""
+    from pathlib import Path
+
+    shell = Path("web/templates/base_v4.html").read_text()
+    nav = shell[shell.index('class="gx-nav"'):]
+    nav = nav[: nav.index("</nav>")]
+    assert 'href="/"' not in nav, "a nav entry still points at the homepage"
+    assert nav.count('href="/chat"') == 1
+    assert "Overview" not in nav
 
 
 def test_legacy_chat_urls_redirect_to_chat():
