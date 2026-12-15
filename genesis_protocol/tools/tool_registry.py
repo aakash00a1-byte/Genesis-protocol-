@@ -384,6 +384,321 @@ class ImageAnalyzerTool(Tool):
             return {"success": False, "error": str(e)}
 
 
+class SkillRegistryTool(Tool):
+    """Read-only discovery tool for the registered Genesis skills."""
+
+    @property
+    def name(self) -> str:
+        return "skill_registry"
+
+    @property
+    def description(self) -> str:
+        return "List registered skills or inspect one skill and its runnable tools"
+
+    @property
+    def category(self) -> str:
+        return "skills"
+
+    @property
+    def permission(self) -> ToolPermission:
+        return ToolPermission.SAFE
+
+    @property
+    def parameters(self) -> Dict[str, str]:
+        return {
+            "action": "list or inspect (default: list)",
+            "skill_name": "Skill identifier required for inspect",
+            "category": "Optional category filter for list",
+        }
+
+    def execute(self, action: str = "list", skill_name: str = "", category: str = "") -> Dict[str, Any]:
+        from genesis_protocol.skills import get_skill_registry
+        from genesis_protocol.agentic.skills import SkillRunner
+
+        registry = get_skill_registry()
+        action = (action or "list").strip().lower()
+        if action == "inspect":
+            if not skill_name:
+                return {"success": False, "error": "skill_name is required for inspect"}
+            info = SkillRunner().resolve(skill_name)
+            if not info.get("found"):
+                return {"success": False, "error": f"unknown skill '{skill_name}'"}
+            skill = registry.get_skill(skill_name)
+            info["enabled"] = bool(skill.enabled)
+            return {"success": True, "skill": info}
+        if action != "list":
+            return {"success": False, "error": "action must be 'list' or 'inspect'"}
+
+        skills = []
+        for skill in registry.list_all_skills():
+            if category and skill.category.value != category:
+                continue
+            info = SkillRunner().resolve(skill.name)
+            info["enabled"] = bool(skill.enabled)
+            skills.append(info)
+        return {"success": True, "count": len(skills), "skills": skills}
+
+
+class SkillSearchTool(Tool):
+    """Search registered skills by name, description, or category."""
+
+    @property
+    def name(self) -> str:
+        return "skill_search"
+
+    @property
+    def description(self) -> str:
+        return "Search the Genesis skill catalog by query and optional category"
+
+    @property
+    def category(self) -> str:
+        return "skills"
+
+    @property
+    def permission(self) -> ToolPermission:
+        return ToolPermission.SAFE
+
+    @property
+    def parameters(self) -> Dict[str, str]:
+        return {"query": "Optional text to match skill name or description", "category": "Optional exact skill category"}
+
+    def execute(self, query: str = "", category: str = "") -> Dict[str, Any]:
+        from genesis_protocol.skills import get_skill_registry
+
+        needle = (query or "").strip().casefold()
+        matches = []
+        for skill in get_skill_registry().list_all_skills():
+            if category and skill.category.value != category:
+                continue
+            haystack = f"{skill.name} {skill.description}".casefold()
+            if needle and needle not in haystack:
+                continue
+            matches.append({
+                "skill": skill.name,
+                "category": skill.category.value,
+                "description": skill.description,
+                "enabled": bool(skill.enabled),
+                "version": skill.version,
+            })
+        return {"success": True, "query": query, "category": category, "count": len(matches), "skills": matches}
+
+
+class SkillHealthTool(Tool):
+    """Report actual skill/tool availability without executing skills."""
+
+    @property
+    def name(self) -> str:
+        return "skill_health"
+
+    @property
+    def description(self) -> str:
+        return "Report enabled, disabled, runnable and unavailable skill tool counts"
+
+    @property
+    def category(self) -> str:
+        return "skills"
+
+    @property
+    def permission(self) -> ToolPermission:
+        return ToolPermission.SAFE
+
+    def execute(self) -> Dict[str, Any]:
+        from genesis_protocol.skills import get_skill_registry
+        from genesis_protocol.agentic.skills import SkillRunner
+
+        registry = get_skill_registry()
+        runner = SkillRunner()
+        skills = registry.list_all_skills()
+        categories: Dict[str, int] = {}
+        runnable = unavailable = 0
+        details = []
+        for skill in skills:
+            info = runner.resolve(skill.name)
+            categories[skill.category.value] = categories.get(skill.category.value, 0) + 1
+            runnable += len(info["runnable_tools"])
+            unavailable += len(info["unavailable_tools"])
+            details.append({
+                "skill": skill.name,
+                "enabled": bool(skill.enabled),
+                "runnable_tools": len(info["runnable_tools"]),
+                "unavailable_tools": len(info["unavailable_tools"]),
+            })
+        return {
+            "success": True,
+            "total_skills": len(skills),
+            "enabled_skills": sum(1 for skill in skills if skill.enabled),
+            "disabled_skills": sum(1 for skill in skills if not skill.enabled),
+            "runnable_tool_links": runnable,
+            "unavailable_tool_links": unavailable,
+            "categories": categories,
+            "skills": details,
+        }
+
+
+class SkillValidateTool(Tool):
+    """Read-only structural validator for registered skill definitions."""
+
+    @property
+    def name(self) -> str:
+        return "skill_validate"
+
+    @property
+    def description(self) -> str:
+        return "Validate skill metadata, declared tools, dependencies and runtime availability"
+
+    @property
+    def category(self) -> str:
+        return "skills"
+
+    @property
+    def permission(self) -> ToolPermission:
+        return ToolPermission.SAFE
+
+    @property
+    def parameters(self) -> Dict[str, str]:
+        return {"skill_name": "Optional skill identifier; omit to validate all skills"}
+
+    def execute(self, skill_name: str = "") -> Dict[str, Any]:
+        from genesis_protocol.skills import get_skill_registry
+        from genesis_protocol.agentic.skills import SkillRunner
+
+        skills = get_skill_registry().list_all_skills()
+        by_name = {skill.name: skill for skill in skills}
+        selected = [by_name[skill_name]] if skill_name in by_name else skills if not skill_name else []
+        if skill_name and not selected:
+            return {"success": False, "error": f"unknown skill '{skill_name}'", "valid": False}
+
+        runner = SkillRunner()
+        reports = []
+        for skill in selected:
+            issues = []
+            if not skill.name.strip():
+                issues.append({"code": "empty_name", "severity": "error"})
+            if not skill.description.strip():
+                issues.append({"code": "empty_description", "severity": "error"})
+            if not skill.version.strip():
+                issues.append({"code": "empty_version", "severity": "error"})
+            if len(skill.tools or []) != len(set(skill.tools or [])):
+                issues.append({"code": "duplicate_tool", "severity": "error"})
+            if len(skill.dependencies or []) != len(set(skill.dependencies or [])):
+                issues.append({"code": "duplicate_dependency", "severity": "error"})
+            for dependency in skill.dependencies or []:
+                if dependency not in by_name:
+                    issues.append({"code": "missing_dependency", "dependency": dependency, "severity": "error"})
+            info = runner.resolve(skill.name)
+            for missing in info["unavailable_tools"]:
+                issues.append({
+                    "code": "unavailable_tool",
+                    "tool": missing["name"],
+                    "reason": missing["reason"],
+                    "severity": "warning",
+                })
+            reports.append({
+                "skill": skill.name,
+                "valid": not any(issue["severity"] == "error" for issue in issues),
+                "enabled": bool(skill.enabled),
+                "issues": issues,
+            })
+
+        errors = sum(1 for report in reports for issue in report["issues"] if issue["severity"] == "error")
+        warnings = sum(1 for report in reports for issue in report["issues"] if issue["severity"] == "warning")
+        return {
+            "success": True,
+            "scope": skill_name or "all",
+            "checked": len(reports),
+            "valid": errors == 0,
+            "error_count": errors,
+            "warning_count": warnings,
+            "skills": reports,
+        }
+
+
+class SkillDependencyMapTool(Tool):
+    """Read-only dependency map for registered skills."""
+
+    @property
+    def name(self) -> str:
+        return "skill_dependency_map"
+
+    @property
+    def description(self) -> str:
+        return "Show skill dependencies and reverse dependents without changing registry state"
+
+    @property
+    def category(self) -> str:
+        return "skills"
+
+    @property
+    def permission(self) -> ToolPermission:
+        return ToolPermission.SAFE
+
+    @property
+    def parameters(self) -> Dict[str, str]:
+        return {"skill_name": "Optional skill identifier to inspect"}
+
+    def execute(self, skill_name: str = "") -> Dict[str, Any]:
+        from genesis_protocol.skills import get_skill_registry
+
+        skills = get_skill_registry().list_all_skills()
+        by_name = {skill.name: skill for skill in skills}
+        if skill_name and skill_name not in by_name:
+            return {"success": False, "error": f"unknown skill '{skill_name}'"}
+        selected = [by_name[skill_name]] if skill_name else skills
+        rows = []
+        for skill in selected:
+            dependencies = list(skill.dependencies or [])
+            dependents = sorted(
+                candidate.name for candidate in skills
+                if skill.name in (candidate.dependencies or [])
+            )
+            rows.append({
+                "skill": skill.name,
+                "dependencies": dependencies,
+                "dependents": dependents,
+                "missing_dependencies": [name for name in dependencies if name not in by_name],
+            })
+        return {"success": True, "count": len(rows), "skills": rows}
+
+
+class SkillPackCatalogTool(Tool):
+    """Read-only catalog for instruction-only Agent Skill packs."""
+
+    @property
+    def name(self) -> str:
+        return "skill_pack_catalog"
+
+    @property
+    def description(self) -> str:
+        return "List or inspect repository-local Agent Skill packs; packs are not executable"
+
+    @property
+    def category(self) -> str:
+        return "skills"
+
+    @property
+    def permission(self) -> ToolPermission:
+        return ToolPermission.SAFE
+
+    @property
+    def parameters(self) -> Dict[str, str]:
+        return {"action": "list or inspect", "skill_name": "Optional pack name for inspect"}
+
+    def execute(self, action: str = "list", skill_name: str = "") -> Dict[str, Any]:
+        from genesis_protocol.skills.agent_skill_packs import get_skill_pack_registry
+
+        registry = get_skill_pack_registry()
+        action = (action or "list").strip().lower()
+        if action == "inspect":
+            pack = registry.inspect(skill_name)
+            if pack is None:
+                return {"success": False, "error": f"unknown skill pack '{skill_name}'"}
+            return {"success": True, "pack": pack}
+        if action != "list":
+            return {"success": False, "error": "action must be 'list' or 'inspect'"}
+        packs = registry.list_packs()
+        return {"success": True, "count": len(packs), "packs": packs}
+
+
 class ToolRegistry:
     """Central registry for all tools."""
     
@@ -404,6 +719,12 @@ class ToolRegistry:
             HistorySearchTool(),
             FileReaderTool(),
             ImageAnalyzerTool(),
+            SkillRegistryTool(),
+            SkillSearchTool(),
+            SkillHealthTool(),
+            SkillValidateTool(),
+            SkillDependencyMapTool(),
+            SkillPackCatalogTool(),
         ]
         
         for tool in tools:

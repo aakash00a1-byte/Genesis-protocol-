@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from genesis.core import now_ms
+from genesis.security.redaction import redact
 
 # A weakness at or above this severity blocks the "all clear" verdict.
 BLOCKING_SEVERITIES = {"high", "critical"}
@@ -151,10 +152,13 @@ class SignalCollector:
         for failure in _items(self.failure_ledger, "failures"):
             out.append(
                 WeaknessSignal(
-                    component=str(getattr(failure, "component", "unknown")),
-                    what=str(getattr(failure, "what", "")),
-                    why=str(getattr(failure, "why", "")),
-                    impact=str(getattr(failure, "impact", "")),
+                    # The failure ledger redacts on its own to_dict(), but this
+                    # collector reads the stored object directly, so redact here
+                    # too or the raw secret is re-served by the report.
+                    component=redact(str(getattr(failure, "component", "unknown"))),
+                    what=redact(str(getattr(failure, "what", ""))),
+                    why=redact(str(getattr(failure, "why", ""))),
+                    impact=redact(str(getattr(failure, "impact", ""))),
                     severity=self._failure_severity(failure),
                     source="failure_ledger",
                 )
