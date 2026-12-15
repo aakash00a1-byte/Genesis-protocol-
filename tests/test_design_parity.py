@@ -1,17 +1,26 @@
-"""Design parity between the web app and the Android app.
+"""Design consistency between the web surfaces (and with the Android app).
 
-Both surfaces are built from the same Stitch design system
-(stitch_genesis_ai_control_center/genesis_design_system.md). Android encodes it
-in `ui/Theme.kt`; the web encodes it in `static/css/stitch.css`. These tests fail
-if the two drift apart, if a routed page stops loading the system, or if motion
-is not degradable.
+The web app used to stack seven stylesheets -- app, stitch, holo, cinematic,
+alien, holo-v2, control-room -- each redefining the same classes, on top of a
+Stitch token layer shared with the Android app. Which rule won depended on load
+order, and several sheets referenced tokens that no longer existed. That stack
+was replaced by one design system (``web/static/css/genesis-ui.css``) plus one
+view layer (``views.css``).
+
+These tests hold the properties that made the old stack expensive:
+
+- every routed page loads the one system, and nothing loads a removed sheet;
+- every ``var(--token)`` a stylesheet uses is actually defined;
+- motion degrades under ``prefers-reduced-motion``;
+- the public and admin surfaces stay separate;
+- Android keeps its own theme (these changes do not restyle it), but its route
+  matrix and its public/admin split still line up with the web.
 """
 
 from __future__ import annotations
 
 import re
 import sys
-import zipfile
 from pathlib import Path
 
 import pytest
@@ -21,50 +30,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 ROOT = Path(__file__).resolve().parents[1]
 THEME = ROOT / "android/app/src/main/java/io/genesis/protocol/ui/Theme.kt"
 NAV = ROOT / "android/app/src/main/java/io/genesis/protocol/ui/AppNav.kt"
-CSS = ROOT / "web/static/css/stitch.css"
-JS = ROOT / "web/static/js/stitch.js"
+CSS_DIR = ROOT / "web/static/css"
+CSS = CSS_DIR / "genesis-ui.css"
+VIEWS_CSS = CSS_DIR / "views.css"
 BASE = ROOT / "web/templates/base_v4.html"
 AUTH_BASE = ROOT / "web/templates/auth_base.html"
+TEMPLATES = ROOT / "web/templates"
 
-SPEC_ZIP = ROOT / "stitch_genesis_ai_control_center.zip"
-SPEC_MEMBER = "stitch_genesis_ai_control_center/genesis_design_system.md"
-
-# Android style name for each spec typography key
-TYPE_MAP = {
-    "display-lg": "DisplayLg",
-    "display-lg-mobile": "DisplayMobile",
-    "headline-lg": "HeadlineLg",
-    "headline-md": "HeadlineMd",
-    "title-md": "TitleMd",
-    "body-lg": "BodyLg",
-    "body-md": "BodyMd",
-    "label-lg": "LabelLg",
-    "label-sm": "LabelSm",
-    "mono-md": "MonoMd",
-    "mono-sm": "MonoSm",
-}
-
-
-def _spec_text() -> str:
-    with zipfile.ZipFile(SPEC_ZIP) as archive:
-        return archive.read(SPEC_MEMBER).decode()
-
-
-def _spec_colors() -> dict[str, str]:
-    block = _spec_text().split("colors:", 1)[1].split("```", 1)[0]
-    return dict(re.findall(r'^\s{2}([\w-]+):\s*"(#[0-9A-Fa-f]{6})"', block, re.M))
-
-
-def _spec_type() -> dict[str, tuple[str, str, str, str, str]]:
-    block = _spec_text().split("typography:", 1)[1].split("```", 1)[0]
-    rows = re.findall(
-        r'^\s{2}([\w-]+):\n\s+fontFamily: "([^"]+)"\n\s+fontSize: (\d+)px\n'
-        r'\s+fontWeight: (\d+)\n\s+lineHeight: (\d+)px\n'
-        r'(?:\s+letterSpacing: ([\-\d.]+)px)?',
-        block, re.M)
-    return {name: (fam, size, weight, line, tracking or "0")
-            for name, fam, size, weight, line, tracking in rows}
-
+# Sheets and scripts the single-system rewrite removed. A template that links
+# one of them renders unstyled or throws, so the link must never come back.
+REMOVED_ASSETS = (
+    "css/app.css", "css/stitch.css", "css/holo.css", "css/cinematic.css",
+    "css/alien.css", "css/holo-v2.css", "css/control-room.css",
+    "js/stitch.js", "js/holo.js", "js/holo-data.js", "js/alien.js",
+    "js/holo-core.js", "js/cinematic.js",
+)
 
 # Android Route -> the web route that renders the same surface
 SCREEN_MATRIX = {
@@ -103,133 +83,57 @@ def client(tmp_path, monkeypatch):
     return appmod.app.test_client()
 
 
-def _android_colors() -> dict[str, str]:
-    text = THEME.read_text()
-    block = text.split("object GenesisPalette", 1)[1].split("}", 1)[0]
-    found = dict(re.findall(r"val\s+(\w+)\s*=\s*Color\(0x([0-9A-Fa-f]{8})\)", block))
-    return {name: "#" + value[2:].upper() for name, value in found.items()}
-
-
-def _web_colors() -> dict[str, str]:
+def _defined_tokens() -> set[str]:
     text = CSS.read_text()
-    pairs = re.findall(r"(--gx-[\w-]+)\s*:\s*(#[0-9A-Fa-f]{6})", text)
-    return {name: value.upper() for name, value in pairs}
+    root = text.split(":root {", 1)[1].split("}", 1)[0]
+    return set(re.findall(r"(--[\w-]+)\s*:", root))
 
 
-def test_every_spec_colour_is_identical_in_the_web_and_android_palettes():
-    spec = _spec_colors()
-    web = _web_colors()
-    android = _android_colors()
-    assert len(spec) == 33, f"unexpected spec size: {len(spec)}"
-
-    def camel(token):
-        return "".join(part.capitalize() for part in token.split("-"))
-
-    mismatched = []
-    for token, value in spec.items():
-        if web.get("--gx-" + token) != value.upper():
-            mismatched.append(("web", token, value, web.get("--gx-" + token)))
-        if android.get(camel(token)) != value.upper():
-            mismatched.append(("android", token, value, android.get(camel(token))))
-    assert not mismatched, f"palette drift: {mismatched}"
-
-    # no token exists outside the spec
-    assert sorted(web) == sorted("--gx-" + t for t in spec)
-    assert sorted(android) == sorted(camel(t) for t in spec)
+def test_every_token_a_stylesheet_uses_is_defined():
+    """The old sheets used --border and --radius-xl after app.css was gone, so
+    every rule that referenced them silently did nothing."""
+    defined = _defined_tokens()
+    assert len(defined) > 25, f"suspiciously small token set: {sorted(defined)}"
+    sources = list(CSS_DIR.glob("*.css")) + list(TEMPLATES.glob("*.html"))
+    missing = []
+    for path in sources:
+        for token in re.findall(r"var\((--[\w-]+)", path.read_text()):
+            if token not in defined:
+                missing.append((path.name, token))
+    assert not missing, f"undefined tokens: {sorted(set(missing))}"
 
 
-def test_every_spec_type_style_is_identical_on_both_platforms():
-    spec = _spec_type()
-    css = CSS.read_text()
-    theme = THEME.read_text()
-
-    def android_style(name):
-        match = re.search(rf"val {name} = TextStyle\((.*?)\)\n", theme)
-        assert match, name
-        return match.group(1)
-
-    problems = []
-    for token, (family, size, weight, line, tracking) in spec.items():
-        for suffix, expected in (
-            ("family", f"'{family}'"),
-            ("size", f"{size}px"),
-            ("weight", weight),
-            ("line", f"{line}px"),
-            ("tracking", f"{tracking}px"),
-        ):
-            found = re.search(rf"--gx-text-{token}-{suffix}:\s*([^;]+);", css)
-            got = found.group(1).strip() if found else None
-            if got != expected:
-                problems.append(("web", token, suffix, expected, got))
-
-        body = android_style(TYPE_MAP[token])
-        if f"fontSize = {size}.sp" not in body:
-            problems.append(("android", token, "size", size, body))
-        if f"lineHeight = {line}.sp" not in body:
-            problems.append(("android", token, "line", line, body))
-        expected_weight = {
-            "400": "Normal", "500": "Medium", "600": "SemiBold", "700": "Bold",
-        }[weight]
-        if f"fontWeight = FontWeight.{expected_weight}" not in body:
-            problems.append(("android", token, "weight", expected_weight, body))
-        if tracking != "0" and not re.search(
-            rf"letterSpacing = \(?{re.escape(tracking)}\)?\.sp", body
-        ):
-            problems.append(("android", token, "tracking", tracking, body))
-    assert not problems, f"type drift: {problems}"
+def test_no_template_loads_a_removed_stylesheet_or_script():
+    offenders = []
+    for path in TEMPLATES.glob("*.html"):
+        text = path.read_text()
+        for asset in REMOVED_ASSETS:
+            if asset in text:
+                offenders.append((path.name, asset))
+    assert not offenders, f"templates still load removed assets: {offenders}"
 
 
-def test_spacing_and_radius_match_the_spec():
-    spec = _spec_text()
-    css = CSS.read_text()
-    spacing_block = spec.split("spacing:", 1)[1].split("```", 1)[0]
-    spacing = dict(re.findall(r"^\s{2}(xs|sm|md|lg|xl|2xl): (\d+px)", spacing_block, re.M))
-    radius = dict(re.findall(r"^\s{2}(sm|md|lg|xl): (\d+px)", spec.split("rounded:", 1)[1], re.M))
-    assert spacing and radius
-    for token, value in spacing.items():
-        assert f"--gx-{token}: {value}" in css, token
-    for token, value in radius.items():
-        assert f"--gx-radius-{token}: {value}" in css, token
+def test_both_shells_carry_the_design_system():
+    for template in (BASE, AUTH_BASE):
+        text = template.read_text()
+        assert "css/genesis-ui.css" in text, template.name
+        assert 'rel="preconnect"' in text, template.name
+        assert "family=Inter" in text, template.name
+    assert 'class="gx-shell"' in BASE.read_text()
+    assert 'class="auth-card"' in AUTH_BASE.read_text()
 
 
-def test_motion_tokens_match_the_design_system():
-    css = CSS.read_text()
-    # state 100ms ease-out, surface-enter 200ms cubic-bezier(.2,0,0,1),
-    # surface-exit 150ms cubic-bezier(.3,0,1,1)
-    assert "--gx-motion-state: 100ms ease-out" in css
-    assert "--gx-motion-enter: 200ms cubic-bezier(0.2, 0, 0, 1)" in css
-    assert "--gx-motion-exit: 150ms cubic-bezier(0.3, 0, 1, 1)" in css
+def test_reduced_motion_is_respected_by_the_design_system():
+    for sheet in (CSS, VIEWS_CSS):
+        text = sheet.read_text()
+        assert "prefers-reduced-motion: reduce" in text, sheet.name
 
 
-def test_reduced_motion_is_respected_by_css_and_js():
-    css = CSS.read_text()
-    js = JS.read_text()
-    assert "prefers-reduced-motion: reduce" in css
-    assert "animation-duration: 0.001ms !important" in css
-    assert "prefers-reduced-motion: reduce" in js
-    assert "matchMedia" in js
-    # the particle field must not run under reduced motion
-    assert "prefersReducedMotion() ? 0" in js
-
-
-def test_motion_is_opt_in_so_content_is_never_hidden_without_js():
-    css = CSS.read_text()
-    js = JS.read_text()
-    assert ".gx-motion [data-gx-reveal]" in css
-    assert "document.documentElement.classList.add('gx-motion')" in js
-    # the bare selector must not hide anything
-    assert re.search(r"^\[data-gx-reveal\]\s*\{", css, re.M) is None
-
-
-def test_responsive_breakpoints_exist():
-    css = CSS.read_text()
-    assert "@media (max-width: 900px)" in css          # drawer rail
-    assert "@media (min-width: 768px)" in css          # tablet panels
-    assert "@media (min-width: 1200px)" in css         # desktop workspace
-    assert ".gx-workspace--desktop" in css
-    # desktop is the three-panel research workspace
-    desktop = css.split("@media (min-width: 1200px)", 1)[1]
-    assert "grid-template-columns: 300px minmax(0, 1fr) 340px" in desktop
+def test_content_is_never_hidden_without_javascript():
+    """No bare [data-gx-reveal] rule: the pages animate in only when a class is
+    added, so a browser without JS still shows everything."""
+    text = CSS.read_text() + VIEWS_CSS.read_text()
+    assert re.search(r"^\[data-gx-reveal\]\s*\{[^}]*opacity:\s*0", text, re.M) is None
 
 
 def test_every_routed_page_loads_the_design_system(client, monkeypatch):
@@ -256,19 +160,9 @@ def test_every_routed_page_loads_the_design_system(client, monkeypatch):
         resp = client.get(path)
         if resp.status_code != 200 or not resp.data.lstrip().startswith(b"<!DOCTYPE html>"):
             continue
-        body = resp.data
-        if b"css/stitch.css" not in body or b"js/stitch.js" not in body:
+        if b"css/genesis-ui.css" not in resp.data:
             missing.append(path)
     assert not missing, f"pages not loading the design system: {missing}"
-
-
-def test_both_shells_carry_the_void_and_the_design_tokens():
-    for template in (BASE, AUTH_BASE):
-        text = template.read_text()
-        assert "css/stitch.css" in text
-        assert "js/stitch.js" in text
-        assert 'class="gx-void"' in text
-        assert 'class="gx-void-fallback"' in text
 
 
 def test_admin_and_public_shells_are_separate_on_the_web(client):
@@ -276,8 +170,7 @@ def test_admin_and_public_shells_are_separate_on_the_web(client):
 
     # anonymous: no admin destination is offered at all
     anon = client.get("/").data
-    assert b"gx-shell--public" in anon
-    assert b"Control Room" not in anon
+    assert b'href="/admin"' not in anon
 
     # a normal user: still no admin destination
     with client.session_transaction() as sess:
@@ -285,16 +178,16 @@ def test_admin_and_public_shells_are_separate_on_the_web(client):
         sess["role"] = "user"
         sess["username"] = "someone"
     user_page = client.get("/knowledge").data
-    assert b"Control Room" not in user_page
+    assert b'href="/admin"' not in user_page
 
-    # the admin shell is a different variant and names the restricted surface
+    # the admin shell names the restricted surface
     with client.session_transaction() as sess:
         sess["user_id"] = 1
         sess["role"] = "admin"
         sess["username"] = "admin"
     admin_page = client.get("/admin")
     assert admin_page.status_code == 200
-    assert b"gx-shell--admin" in admin_page.data
+    assert b'href="/admin"' in admin_page.data
     assert b"Control Room" in admin_page.data
     assert appmod.app.url_map  # sanity: the app is the one under test
 
@@ -322,6 +215,16 @@ def test_android_separates_public_and_admin_navigation():
     assert "isAdmin" in main
 
 
+def test_android_theme_still_defines_its_own_palette():
+    """The web was restyled; Android was not. Keep its palette self-consistent
+    so the divergence is a decision, not an accident."""
+    text = THEME.read_text()
+    palette = text.split("object GenesisPalette", 1)[1].split("}", 1)[0]
+    colors = re.findall(r"val\s+(\w+)\s*=\s*Color\(0x([0-9A-Fa-f]{8})\)", palette)
+    assert len(colors) >= 20, f"unexpected palette size: {len(colors)}"
+    assert len({name for name, _ in colors}) == len(colors), "duplicate colour names"
+
+
 def test_every_android_screen_has_a_web_route():
     import web.app as appmod
 
@@ -338,7 +241,7 @@ def test_every_android_screen_has_a_web_route():
 
 
 def test_control_room_reads_real_endpoints_and_invents_nothing():
-    admin = (ROOT / "web/templates/admin.html").read_text()
+    admin = (TEMPLATES / "admin.html").read_text()
     for endpoint in ("/api/admin/stats", "/api/status", "/api/admin/users",
                      "/api/admin/logs", "/api/admin/research"):
         assert endpoint in admin, endpoint
@@ -349,7 +252,7 @@ def test_control_room_reads_real_endpoints_and_invents_nothing():
 
 
 def test_public_home_reads_real_endpoints_and_invents_nothing():
-    page = (ROOT / "web/templates/index_v4.html").read_text()
+    page = (TEMPLATES / "index_v4.html").read_text()
     for endpoint in ("/api/identity", "/api/version", "/api/status", "/api/capabilities"):
         assert endpoint in page, endpoint
     for ident in ("statVersion", "statUptime", "statProviders", "statRequests"):

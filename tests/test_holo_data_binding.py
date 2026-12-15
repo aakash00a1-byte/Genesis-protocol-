@@ -27,6 +27,10 @@ PAGES_WITHOUT_ENDPOINT = {"files.html", "prompts.html", "voice.html"}
 # it satisfies the contract through its panels rather than the shared partial.
 OWN_HERO = {"control_room_home.html"}
 
+# The console has its own head (runtime strip) instead of the shared hero; its
+# values come from static/js/control-room.js.
+OWN_HEAD = {"chat.html"}
+
 
 def _read(name):
     path = TEMPLATES / name
@@ -42,6 +46,11 @@ def test_every_page_renders_a_hero(name):
         assert "canvas" in text and "getJSON('/api/" in text, (
             f"{name} must draw a hero and read real endpoints")
         return
+    if name in OWN_HEAD:
+        assert 'class="console"' in text, f"{name} must render the console head"
+        assert "js/control-room.js" in text, (
+            f"{name} binds its strip through control-room.js")
+        return
     assert "_holo_hero.html" in text, f"{name} has no hero"
 
 
@@ -51,6 +60,11 @@ def test_every_hero_is_bound_or_declares_it_is_not(name):
     if name in OWN_HERO:
         for ep in ("/api/status", "/api/identity", "/api/capabilities", "/api/guardian/status"):
             assert ep in text, f"{name} must read {ep}"
+        return
+    if name in OWN_HEAD:
+        js = (TEMPLATES.parent / "static" / "js" / "control-room.js").read_text()
+        for ep in ("/api/status", "/api/identity", "/api/capabilities", "/api/version"):
+            assert ep in js, f"the console strip must read {ep}"
         return
     if name in PAGES_WITHOUT_ENDPOINT:
         assert "no endpoint serves this page" in text, (
@@ -69,31 +83,27 @@ def test_the_hero_has_a_state_chip_and_no_default_claim_of_liveness():
     assert "holo_source" in hero
 
 
-def test_the_binder_is_loaded_by_the_shell():
+def test_the_shell_binds_its_own_runtime_strip():
     base = _read("base_v4.html")
-    assert "js/holo-data.js" in base
-    assert "js/holo.js" in base
+    # the shell reads health, providers and version; it invents none of them
+    for ep in ("/api/health", "/api/identity", "/api/version"):
+        assert ep in base, ep
+    assert "checking" in base, "values start as checking, never as a claim"
 
 
-def test_the_scene_layer_reads_the_bound_summary():
-    js = (TEMPLATES.parent / "static" / "js" / "holo.js").read_text()
-    assert "el.__holo" in js, "the scene must read the endpoint summary"
-    assert "function activity(" in js
+def test_the_console_strip_never_invents_a_value():
+    js = (TEMPLATES.parent / "static" / "js" / "control-room.js").read_text()
+    # a failed read is reported as unavailable/unknown, never as healthy
+    assert "UNAVAILABLE" in js
+    assert "UNKNOWN" in js
+    # no provider or model name is hardcoded
+    for name in ("groq", "gemini", "openai", "claude"):
+        assert name not in js.lower(), f"hardcoded provider name: {name}"
 
 
-def test_the_binder_never_invents_a_count():
-    js = (TEMPLATES.parent / "static" / "js" / "holo-data.js").read_text()
-    # 403 is reported as the gate, not as an empty dataset
-    assert "owner only" in js
-    assert "r.status === 403" in js
-    # a failure must land on error/unavailable, never on live
-    assert "state: 'error'" in js
-    assert "state: 'live'" in js
-
-
-def test_the_hero_hud_prints_no_fabricated_status():
-    js = (TEMPLATES.parent / "static" / "js" / "alien.js").read_text()
-    low = js.lower()
-    assert "link stable" not in low, "the HUD must not claim a link it cannot verify"
-    assert "sector" not in low, "a random sector number is invented data"
-    assert "hero.__holo" in js, "the HUD must read the bound summary"
+def test_no_hero_script_fabricates_status():
+    """The decorative HUD layers are gone; the rule they broke must stay broken:
+    a page may not print a status it did not read."""
+    templates = "\n".join(p.read_text() for p in TEMPLATES.glob("*.html"))
+    for claim in ("LINK STABLE", "SIGNAL LOCKED", "ALL SYSTEMS NOMINAL"):
+        assert claim not in templates.upper(), f"fabricated status: {claim}"

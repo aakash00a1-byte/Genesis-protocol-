@@ -64,7 +64,7 @@ def test_mobile_rail_opens_when_search_is_used():
 
 
 def test_style_hides_filtered_links():
-    css = (STATIC / "css" / "alien.css").read_text()
+    css = (STATIC / "css" / "genesis-ui.css").read_text()
     assert ".gx-nav__link[hidden]" in css
     assert ".gx-nav__section[hidden]" in css
     assert "!important" in css, "the link rule sets display, so hiding needs to win"

@@ -12,60 +12,29 @@
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/genesis-mark.svg') }}">
     <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/icon-192.png') }}">
     <link rel="manifest" href="/manifest.webmanifest">
-    <meta name="theme-color" content="#170A2B">
+    <meta name="theme-color" content="#070908">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;600;700&family=Chakra+Petch:wght@400;600&family=Commissioner:wght@400;500;600&family=Orbitron:wght@500;700&family=Source+Code+Pro:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v=asset_version) }}">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    {# One design system, then the one page-specific layer. The old shell stacked
+       app + stitch + holo + cinematic + alien + holo-v2, which redefined the same
+       classes, so every change became a specificity fight. #}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/genesis-ui.css', v=asset_version) }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/views.css', v=asset_version) }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/stitch.css', v=asset_version) }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/holo.css', v=asset_version) }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/cinematic.css', v=asset_version) }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/alien.css', v=asset_version) }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/holo-v2.css', v=asset_version) }}">
     {% block extra_head %}{% endblock %}
 </head>
 <body class="gx-body">
-    <canvas id="alienSky" aria-hidden="true"></canvas>
-    <canvas class="gx-void" aria-hidden="true"></canvas>
-    <div class="gx-void-fallback" aria-hidden="true"></div>
-    <div class="gx-scrim" id="gxScrim"></div>
-
     {% set is_admin = session.get('role') == 'admin' %}
-    <div class="gx-shell {% block shell_variant %}gx-shell--public{% endblock %}">
-        <header class="gx-topbar">
-            <div class="gx-topbar__id">
-                <button class="gx-iconbtn" type="button" data-gx-rail-toggle aria-expanded="false"
-                        aria-controls="gxRail" aria-label="Open navigation">☰</button>
-                <span class="gx-mark" aria-hidden="true"><svg viewBox="0 0 108 108" focusable="false"><rect width="108" height="108" rx="24" fill="#0A0812"/><circle cx="54" cy="54" r="44" fill="#A855F7" opacity=".22"/><circle cx="54" cy="54" r="31" fill="none" stroke="#A855F7" stroke-width="2" opacity=".65"/><path d="M68.1,39.9 A20,20 0 1,0 74,54" fill="none" stroke="#F5F3FF" stroke-width="6" stroke-linecap="round"/><path d="M60,54 H74" stroke="#F5F3FF" stroke-width="6" stroke-linecap="round"/><circle cx="54" cy="23" r="3.4" fill="#FFE165"/></svg></span>
-                <div style="min-width:0;">
-                    <div class="gx-topbar__title">{% block header_title %}GLUTEN{% endblock %}</div>
-                    <span class="gx-topbar__sub">{% block header_sub %}{% if is_admin %}Genesis · Admin{% else %}Genesis · Science{% endif %}{% endblock %}</span>
-                </div>
-            </div>
-            <div class="gx-topbar__actions">
-                <span class="gx-badge gx-badge--historical" id="gxRuntimeBadge" title="Runtime health, read from /api/health">
-                    <span class="gx-badge__dot" aria-hidden="true"></span><span id="gxRuntimeText">checking</span>
-                </span>
-                {% if session.get('user_id') %}
-                <span class="gx-badge" title="Signed in">{{ session.get('username') }}</span>
-                {% if is_admin %}<a href="/admin" class="gx-iconbtn" title="Control room" aria-label="Control room">◈</a>{% endif %}
-                <a href="/logout" class="gx-iconbtn" title="Sign out" aria-label="Sign out">⏻</a>
-                {% else %}
-                <a href="/login" class="gx-btn gx-btn--ghost" style="padding:6px 12px;">Sign in</a>
-                {% endif %}
-            </div>
-        </header>
-
+    <div class="gx-shell" id="gxShell">
         <aside class="gx-rail" id="gxRail" aria-label="Primary">
-            <a href="/" class="gx-rail__brand" aria-label="GENESIS home">
-                <span class="gx-mark" aria-hidden="true"><svg viewBox="0 0 108 108" focusable="false"><rect width="108" height="108" rx="24" fill="#0A0812"/><circle cx="54" cy="54" r="44" fill="#A855F7" opacity=".22"/><circle cx="54" cy="54" r="31" fill="none" stroke="#A855F7" stroke-width="2" opacity=".65"/><path d="M68.1,39.9 A20,20 0 1,0 74,54" fill="none" stroke="#F5F3FF" stroke-width="6" stroke-linecap="round"/><path d="M60,54 H74" stroke="#F5F3FF" stroke-width="6" stroke-linecap="round"/><circle cx="54" cy="23" r="3.4" fill="#FFE165"/></svg></span>
+            <a href="/" class="gx-rail__brand" aria-label="GLUTEN home">
+                <span class="gx-mark" aria-hidden="true"><svg viewBox="0 0 108 108" focusable="false"><rect width="108" height="108" rx="24" fill="#0A1000"/><circle cx="54" cy="54" r="44" fill="#C6FF3D" opacity=".14"/><circle cx="54" cy="54" r="31" fill="none" stroke="#C6FF3D" stroke-width="2" opacity=".6"/><path d="M68.1,39.9 A20,20 0 1,0 74,54" fill="none" stroke="#EAF7D8" stroke-width="6" stroke-linecap="round"/><path d="M60,54 H74" stroke="#EAF7D8" stroke-width="6" stroke-linecap="round"/></svg></span>
                 <span>
-                    <strong>GENESIS</strong>
-                    <span>AI Sangh</span>
+                    <strong>GLUTEN</strong>
+                    <span>Genesis OS</span>
                 </span>
             </a>
 
@@ -78,50 +47,53 @@
             <nav class="gx-nav">
                 <p class="gx-nav__empty" id="navEmpty" hidden>Kuch nahi mila</p>
                 <div class="gx-nav__section">
-                    <div class="gx-nav__label">Science</div>
+                    <div class="gx-nav__label">Work</div>
                     <a href="/dashboard" class="gx-nav__link {% if request.path == '/dashboard' %}is-active{% endif %}">
                         <span class="gx-nav__icon" aria-hidden="true">⌂</span><span>Command</span>
                     </a>
-
                     <a href="/chat" class="gx-nav__link {% if request.path == '/chat' %}is-active{% endif %}">
                         <span class="gx-nav__icon" aria-hidden="true">⌁</span><span>Console</span>
                     </a>
+                    <a href="/agent" class="gx-nav__link {% if request.path == '/agent' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">⟡</span><span>Agent</span>
+                    </a>
+                    <a href="/history" class="gx-nav__link {% if request.path == '/history' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">◷</span><span>History</span>
+                    </a>
+                </div>
+
+                <div class="gx-nav__section">
+                    <div class="gx-nav__label">Knowledge</div>
                     <a href="/knowledge" class="gx-nav__link {% if request.path == '/knowledge' %}is-active{% endif %}">
                         <span class="gx-nav__icon" aria-hidden="true">▤</span><span>Knowledge</span>
                     </a>
                     <a href="/memory" class="gx-nav__link {% if request.path == '/memory' %}is-active{% endif %}">
                         <span class="gx-nav__icon" aria-hidden="true">◍</span><span>Memory</span>
                     </a>
-                    <a href="/history" class="gx-nav__link {% if request.path == '/history' %}is-active{% endif %}">
-                        <span class="gx-nav__icon" aria-hidden="true">◷</span><span>History</span>
+                    <a href="/files" class="gx-nav__link {% if request.path == '/files' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">▣</span><span>Files</span>
                     </a>
-                    <a href="/holo/lattice" class="gx-nav__link {% if request.path == '/holo/lattice' %}is-active{% endif %}">
-                        <span class="gx-nav__icon" aria-hidden="true">⋮⋮</span><span>Lattice</span>
+                    <a href="/prompts" class="gx-nav__link {% if request.path == '/prompts' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">≡</span><span>Prompts</span>
                     </a>
                 </div>
 
                 <div class="gx-nav__section">
-                    <div class="gx-nav__label">Instruments</div>
-                    <a href="/agent" class="gx-nav__link {% if request.path == '/agent' %}is-active{% endif %}">
-                        <span class="gx-nav__icon" aria-hidden="true">⟡</span><span>Agent</span>
-                    </a>
+                    <div class="gx-nav__label">Capability</div>
                     <a href="/skills" class="gx-nav__link {% if request.path in ['/skills', '/agents'] %}is-active{% endif %}">
                         <span class="gx-nav__icon" aria-hidden="true">◇</span><span>Skills</span>
-                    </a>
-                    <a href="/roles" class="gx-nav__link {% if request.path == '/roles' %}is-active{% endif %}">
-                        <span class="gx-nav__icon" aria-hidden="true">❖</span><span>Roles</span>
-                    </a>
-                    <a href="/models" class="gx-nav__link {% if request.path == '/models' %}is-active{% endif %}">
-                        <span class="gx-nav__icon" aria-hidden="true">⌬</span><span>Models</span>
                     </a>
                     <a href="/tools" class="gx-nav__link {% if request.path == '/tools' %}is-active{% endif %}">
                         <span class="gx-nav__icon" aria-hidden="true">⌘</span><span>Tools</span>
                     </a>
+                    <a href="/models" class="gx-nav__link {% if request.path == '/models' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">⌬</span><span>Models</span>
+                    </a>
+                    <a href="/roles" class="gx-nav__link {% if request.path == '/roles' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">❖</span><span>Roles</span>
+                    </a>
                     <a href="/capabilities" class="gx-nav__link {% if request.path == '/capabilities' %}is-active{% endif %}">
                         <span class="gx-nav__icon" aria-hidden="true">⊞</span><span>Capabilities</span>
-                    </a>
-                    <a href="/files" class="gx-nav__link {% if request.path == '/files' %}is-active{% endif %}">
-                        <span class="gx-nav__icon" aria-hidden="true">▣</span><span>Files</span>
                     </a>
                     <a href="/voice" class="gx-nav__link {% if request.path == '/voice' %}is-active{% endif %}">
                         <span class="gx-nav__icon" aria-hidden="true">◉</span><span>Voice</span>
@@ -130,8 +102,8 @@
 
                 <div class="gx-nav__section">
                     <div class="gx-nav__label">System</div>
-                    <a href="/prompts" class="gx-nav__link {% if request.path == '/prompts' %}is-active{% endif %}">
-                        <span class="gx-nav__icon" aria-hidden="true">≡</span><span>Prompts</span>
+                    <a href="/holo/lattice" class="gx-nav__link {% if request.path == '/holo/lattice' %}is-active{% endif %}">
+                        <span class="gx-nav__icon" aria-hidden="true">⋮⋮</span><span>Lattice</span>
                     </a>
                     <a href="/settings" class="gx-nav__link {% if request.path == '/settings' %}is-active{% endif %}">
                         <span class="gx-nav__icon" aria-hidden="true">⚙</span><span>Settings</span>
@@ -166,18 +138,43 @@
             </div>
         </aside>
 
-        <main class="gx-main">
-            <div class="gx-content {% block content_class %}{% endblock %}">
-                {% block page_intro %}{% endblock %}
-                {% block content %}{% endblock %}
-            </div>
-        </main>
+        <div class="gx-scrim" id="gxScrim"></div>
+
+        <div class="gx-main">
+            <header class="gx-topbar">
+                <div class="gx-topbar__id">
+                    <button class="gx-iconbtn" type="button" data-gx-rail-toggle aria-expanded="false"
+                            aria-controls="gxRail" aria-label="Open navigation">☰</button>
+                    <div style="min-width:0;">
+                        <div class="gx-topbar__title">{% block header_title %}GLUTEN{% endblock %}</div>
+                        <span class="gx-topbar__sub">{% block header_sub %}{% if is_admin %}Genesis · Admin{% else %}Genesis · Operator{% endif %}{% endblock %}</span>
+                    </div>
+                </div>
+                <div class="gx-topbar__actions">
+                    <span class="gx-badge gx-badge--historical" id="gxRuntimeBadge" title="Runtime health, read from /api/health">
+                        <span class="gx-badge__dot" aria-hidden="true"></span><span id="gxRuntimeText">checking</span>
+                    </span>
+                    {% if session.get('user_id') %}
+                    <span class="gx-badge" title="Signed in">{{ session.get('username') }}</span>
+                    {% if is_admin %}<a href="/admin" class="gx-iconbtn" title="Control room" aria-label="Control room">◈</a>{% endif %}
+                    <a href="/logout" class="gx-iconbtn" title="Sign out" aria-label="Sign out">⏻</a>
+                    {% else %}
+                    <a href="/login" class="gx-btn gx-btn--ghost" style="padding:6px 12px;">Sign in</a>
+                    {% endif %}
+                </div>
+            </header>
+
+            <main class="gx-main">
+                <div class="gx-content {% block content_class %}{% endblock %}">
+                    {% block page_intro %}{% endblock %}
+                    {% block content %}{% endblock %}
+                </div>
+            </main>
+        </div>
     </div>
 
-    <script src="{{ url_for('static', filename='js/stitch.js') }}" defer></script>
-    <script src="{{ url_for('static', filename='js/cinematic.js') }}" defer></script>
     <script>
-        // --- Toast helper (never reports a success that did not happen) ---
+        // Toast helper: never reports a success that did not happen.
         function showToast(message, type) {
             const el = document.createElement('div');
             el.className = 'toast' + (type ? ' ' + type : '');
@@ -187,7 +184,23 @@
             setTimeout(() => el.remove(), 5000);
         }
 
-        // --- Live runtime status, read from the API ---
+        // Mobile rail. The only navigation behaviour, kept in one place.
+        (function () {
+            const shell = document.getElementById('gxShell');
+            const scrim = document.getElementById('gxScrim');
+            const toggle = document.querySelector('[data-gx-rail-toggle]');
+            if (!shell || !toggle) return;
+            function setOpen(open) {
+                shell.classList.toggle('is-rail-open', open);
+                if (scrim) scrim.classList.toggle('is-open', open);
+                toggle.setAttribute('aria-expanded', String(open));
+            }
+            toggle.addEventListener('click', () => setOpen(!shell.classList.contains('is-rail-open')));
+            if (scrim) scrim.addEventListener('click', () => setOpen(false));
+            document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
+        })();
+
+        // Live runtime status, read from the API.
         (function () {
             const runtime = document.getElementById('statusRuntime');
             const providers = document.getElementById('statusProviders');
@@ -250,54 +263,7 @@
         }
     </script>
 
-    <script src="{{ url_for('static', filename='js/holo.js', v=asset_version) }}"></script>
-    <script src="{{ url_for('static', filename='js/holo-data.js', v=asset_version) }}"></script>
-    <script src="{{ url_for('static', filename='js/holo-core.js', v=asset_version) }}"></script>
-    <script src="{{ url_for('static', filename='js/alien.js', v=asset_version) }}"></script>
     <script src="{{ url_for('static', filename='js/nav-search.js', v=asset_version) }}"></script>
-    <script>
-        // Page transition, click ripple and the sidebar indicator. All three are
-        // decoration, so they switch off entirely under prefers-reduced-motion.
-        (function () {
-            var html = document.documentElement;
-            var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-            if (!reduced) {
-                html.classList.add('is-entering');
-                setTimeout(function () { html.classList.remove('is-entering'); }, 420);
-            }
-
-            document.addEventListener('pointerdown', function (e) {
-                if (reduced) return;
-                var target = e.target.closest && e.target.closest('button, .btn, .gx-nav__link, .vx-chip');
-                if (!target) return;
-                var box = target.getBoundingClientRect();
-                var size = Math.max(box.width, box.height);
-                var dot = document.createElement('span');
-                dot.className = 'vx-ripple';
-                dot.style.width = dot.style.height = size + 'px';
-                dot.style.left = (e.clientX - box.left - size / 2) + 'px';
-                dot.style.top = (e.clientY - box.top - size / 2) + 'px';
-                if (getComputedStyle(target).position === 'static') target.style.position = 'relative';
-                target.appendChild(dot);
-                setTimeout(function () { dot.remove(); }, 640);
-            }, { passive: true });
-
-            document.addEventListener('click', function (e) {
-                if (reduced || e.defaultPrevented) return;
-                var link = e.target.closest && e.target.closest('a[href]');
-                if (!link || link.target || link.hasAttribute('download')) return;
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                var href = link.getAttribute('href');
-                if (!href || href.charAt(0) === '#' || href.indexOf('/logout') !== -1) return;
-                if (link.host !== location.host) return;
-                e.preventDefault();
-                html.classList.add('is-leaving');
-                setTimeout(function () { location.href = link.href; }, 200);
-            });
-        })();
-    </script>
-
     {% block scripts %}{% endblock %}
 </body>
 </html>

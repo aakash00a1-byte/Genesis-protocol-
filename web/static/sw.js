@@ -6,11 +6,10 @@
  * next person who opens the app on a shared phone.
  */
 
-const CACHE = 'gluten-static-v1';
+const CACHE = 'gluten-static-v2';
 const SHELL = [
-  '/static/css/app.css',
-  '/static/css/stitch.css',
-  '/static/css/cinematic.css',
+  '/static/css/genesis-ui.css',
+  '/static/css/views.css',
   '/static/img/genesis-mark.svg',
   '/static/img/icon-192.png',
 ];

@@ -267,11 +267,16 @@ def test_skills_page_reads_live_skills():
 
 @pytest.mark.parametrize("name", ["knowledge.html", "agents.html"])
 def test_template_uses_defined_css_classes(name):
-    """`.fp-input`/`.fp-btn` are not in app.css, so the search box was unstyled."""
-    css = (WEB_DIR / "static" / "css" / "app.css").read_text()
+    """A class a template uses must be defined by a stylesheet it loads."""
+    css = "\n".join(
+        (WEB_DIR / "static" / "css" / sheet).read_text()
+        for sheet in ("genesis-ui.css", "views.css")
+    )
     body = (TEMPLATES / name).read_text()
+    # feature_panel.html ships its own scoped block for the fp-* classes
+    css += (TEMPLATES / "feature_panel.html").read_text()
     for cls in ("fp-input", "fp-btn"):
         if cls in body:
-            assert f".{cls}" in css, f"{name} uses .{cls}, which app.css does not define"
+            assert f".{cls}" in css, f"{name} uses .{cls}, which no loaded stylesheet defines"
 
 
