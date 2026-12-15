@@ -801,6 +801,24 @@ The web UI was rebuilt as a single system; do not reintroduce layers.
   `tests/test_holo_data_binding.py` (values bound or absent),
   `tests/test_view_motion.py` (per-view scene + no JS-only content).
 
+**The deploy mirror only adds and overwrites; it never deletes.** `scripts/hf_deploy.sh`
+extracts a tar of the repo over the Space tree and commits, so a file deleted in
+the repo stays in the Space forever and keeps being served. On 2026-12-15 that
+made a correct deploy look broken: the new `/login` loaded `genesis-ui.css`
+while `/static/css/app.css` and `/static/js/holo.js` still answered 200 with the
+old content. After deleting assets, prune them from the Space by hand:
+
+```
+git clone https://hf:$Huggingface@huggingface.co/spaces/GenesisNo/Genesis-Automaton
+cd Genesis-Automaton && git rm <dead files> && git commit -m "deploy: drop <what>" && git push origin HEAD:main
+```
+
+(Verified that way for the seven stylesheets and six scripts removed by the
+single-design-system rewrite.) A general `--delete` mirror would also delete
+`README.md`, `Dockerfile`, `.gitattributes` and `deploy/sha.txt`, which the
+script generates for the Space, so any pruning change must preserve those.
+
+
 ## The acceptance gate rejects any patch touching a token-shaped file
 
 Verified 2026-11-20. `AcceptanceGate.evaluate()` (`genesis_v5/genesis/autonomy/acceptance.py`)
