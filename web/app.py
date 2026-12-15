@@ -4768,8 +4768,15 @@ def api_mission_run():
             owner_approved=True,
             max_steps=max_steps,
         )
-    except (ValueError, RuntimeError) as exc:
-        return jsonify({'error': str(exc)}), 400
+    except ValueError:
+        # The planner's own refusals (empty goal, too many tasks, a cycle). The
+        # detail is logged; the caller gets the causes, never the exception text.
+        logger.warning('mission planning refused a goal')
+        return jsonify({'error': 'goal could not be planned: it is empty, too long, '
+                                 'or its tasks form a cycle'}), 400
+    except RuntimeError:
+        logger.warning('mission run refused')
+        return jsonify({'error': 'mission refused to run'}), 400
     return jsonify({
         'mission': mission.to_dict(),
         'report': report,
