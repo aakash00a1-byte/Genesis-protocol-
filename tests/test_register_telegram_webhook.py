@@ -14,6 +14,9 @@ defects:
 from __future__ import annotations
 
 import importlib.util
+import urllib.error
+
+import pytest
 import sys
 from pathlib import Path
 
@@ -213,3 +216,64 @@ def test_unreachable_telegram_exits_nonzero(monkeypatch):
 
     monkeypatch.setattr(module, "_call", _boom)
     assert module.main() == 1
+
+
+class TestTransientNetworkRetry:
+    """A runner network reset must not fail the job (it blocks owner /approve)."""
+
+    def test_a_reset_is_retried_and_then_succeeds(self, monkeypatch):
+        module = _load(monkeypatch)
+        monkeypatch.setattr(module.time, "sleep", lambda *_: None)
+        calls = []
+
+        def flaky(req, timeout=30):
+            calls.append(req)
+            if len(calls) < 3:
+                raise urllib.error.URLError(ConnectionResetError(104, "reset"))
+            return _Resp(b'{"ok": true, "result": {"url": "x"}}')
+
+        monkeypatch.setattr(module.urllib.request, "urlopen", flaky)
+        assert module._call("getWebhookInfo")["ok"] is True
+        assert len(calls) == 3
+
+    def test_it_gives_up_after_the_attempt_cap(self, monkeypatch):
+        module = _load(monkeypatch)
+        monkeypatch.setattr(module.time, "sleep", lambda *_: None)
+        calls = []
+
+        def always_down(req, timeout=30):
+            calls.append(req)
+            raise urllib.error.URLError(ConnectionResetError(104, "reset"))
+
+        monkeypatch.setattr(module.urllib.request, "urlopen", always_down)
+        with pytest.raises(urllib.error.URLError):
+            module._call("getWebhookInfo")
+        assert len(calls) == module.CALL_ATTEMPTS
+
+    def test_a_definite_http_answer_is_not_retried(self, monkeypatch):
+        module = _load(monkeypatch)
+        monkeypatch.setattr(module.time, "sleep", lambda *_: None)
+        calls = []
+
+        def unauthorized(req, timeout=30):
+            calls.append(req)
+            raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, None)
+
+        monkeypatch.setattr(module.urllib.request, "urlopen", unauthorized)
+        with pytest.raises(urllib.error.HTTPError):
+            module._call("getWebhookInfo")
+        assert len(calls) == 1
+
+
+class _Resp:
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False

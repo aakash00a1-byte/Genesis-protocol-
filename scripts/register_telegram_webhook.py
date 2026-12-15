@@ -19,6 +19,8 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
+import urllib.error
 import urllib.request
 
 BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
@@ -29,17 +31,40 @@ WEBHOOK_SECRET = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
 WEBHOOK_URL = f"{SPACE_URL}/api/telegram/webhook"
 
 
+#: Transient network faults. A GitHub runner reset the connection once and the
+#: whole job went red, which also blocks an owner ``/approve`` (the merge gate
+#: needs green checks), so these are retried instead of failing the workflow.
+TRANSIENT_ERRORS = (
+    urllib.error.URLError,
+    ConnectionError,
+    TimeoutError,
+)
+CALL_ATTEMPTS = 3
+
+
 def _call(method: str, payload: dict | None = None) -> dict:
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
     data = json.dumps(payload).encode() if payload is not None else None
-    req = urllib.request.Request(  # noqa: S310 - fixed Telegram host
-        url,
-        data=data,
-        method="POST" if payload is not None else "GET",
-        headers={"Content-Type": "application/json"},
-    )
-    with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310
-        return json.loads(resp.read() or b"{}")
+    last: Exception | None = None
+    for attempt in range(1, CALL_ATTEMPTS + 1):
+        req = urllib.request.Request(  # noqa: S310 - fixed Telegram host
+            url,
+            data=data,
+            method="POST" if payload is not None else "GET",
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310
+                return json.loads(resp.read() or b"{}")
+        except urllib.error.HTTPError:
+            raise  # Telegram answered; a retry would give the same answer
+        except TRANSIENT_ERRORS as exc:
+            last = exc
+            if attempt < CALL_ATTEMPTS:
+                print(f"{method} attempt {attempt} failed ({exc}); retrying")
+                time.sleep(2 * attempt)
+    assert last is not None
+    raise last
 
 
 def _is_healthy(result: dict) -> bool:
