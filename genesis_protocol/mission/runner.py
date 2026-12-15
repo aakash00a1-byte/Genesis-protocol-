@@ -105,10 +105,17 @@ class ToolMissionRunner:
         user_id: Optional[int] = None,
         owner_approved: bool = False,
         registry: Optional[Any] = None,
+        allowed_ops: Optional[Any] = None,
     ):
         self.user_id = user_id
         self.owner_approved = owner_approved
         self._registry = registry
+        # A caller may narrow the allow-list further (a scheduled target does:
+        # it never reaches ``read``). It can never widen it.
+        self.allowed_ops = frozenset(allowed_ops) if allowed_ops else frozenset(OPERATIONS)
+        unknown = self.allowed_ops - set(OPERATIONS)
+        if unknown:
+            raise ValueError(f"unknown mission operations: {sorted(unknown)}")
 
     @property
     def registry(self) -> Any:
@@ -121,12 +128,12 @@ class ToolMissionRunner:
     def __call__(self, task: Any) -> Dict[str, Any]:
         goal = getattr(task, "goal", "") or ""
         op, argument = parse_goal(goal)
-        if op is None:
+        if op is None or op not in self.allowed_ops:
             return {
                 "success": False,
                 "error": (
                     f"no allow-listed operation in task goal: {goal[:120]!r}; "
-                    f"use one of {', '.join(sorted(OPERATIONS))}: <argument>"
+                    f"use one of {', '.join(sorted(self.allowed_ops))}: <argument>"
                 ),
             }
 

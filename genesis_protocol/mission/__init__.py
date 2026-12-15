@@ -15,7 +15,9 @@ guard rail stays in place:
 * ``manager``      - the loop, which runs only with an explicit owner approval
                      and a runner the owner supplies;
 * ``runner``       - that runner: one allow-listed, policy-checked tool call
-                     per task, so a mission can actually execute.
+                     per task, so a mission can actually execute;
+* ``targets``      - standing targets (interval + daily budget) and the
+                     scheduler that runs the ones that are due.
 
 Rules this package holds to:
 
@@ -68,6 +70,13 @@ from genesis_protocol.mission.verification import (
 )
 
 from genesis_protocol.mission.runner import OPERATIONS, ToolMissionRunner, parse_goal
+from genesis_protocol.mission.targets import (
+    SCHEDULED_OPERATIONS,
+    MissionScheduler,
+    MissionTarget,
+    TargetError,
+    TargetStore,
+)
 
 
 __all__ = [
@@ -102,4 +111,9 @@ __all__ = [
     "ToolMissionRunner",
     "OPERATIONS",
     "parse_goal",
+    "MissionTarget",
+    "TargetStore",
+    "MissionScheduler",
+    "TargetError",
+    "SCHEDULED_OPERATIONS",
 ]
