@@ -35,9 +35,9 @@ def _canonical(entry: Dict[str, Any]) -> str:
 
 
 def _redact_text(value: str) -> str:
-    from genesis_protocol.guardian.detection import _SECRET_PATTERNS
+    from genesis_protocol.agentic.memory_safety import redact_secrets
 
-    return _SECRET_PATTERNS.sub("<redacted>", value)
+    return redact_secrets(value)
 
 
 def _redact_free_text(value: Any) -> Any:
