@@ -35,6 +35,13 @@ from genesis_protocol.mission.planner import utcnow
 #: timer must not be able to touch the filesystem on its own.
 SCHEDULED_OPERATIONS = frozenset({"search", "calc", "recall", "note", "task", "skills"})
 
+#: Run outcomes that need a human. Anything else is not an alert.
+FAILED_STATUSES = frozenset({"needs_attention", "blocked", "error", "empty"})
+
+#: A failure that persists is repeated to the owner this often, so a target that
+#: broke overnight is still noticed in the morning without one message per tick.
+ALERT_REPEAT_SECONDS = 6 * 3600
+
 DEFAULT_TARGETS_PATH = "data/mission_targets.json"
 DEFAULT_MAX_RUNS_PER_DAY = 4
 DEFAULT_EVERY_MINUTES = 360
@@ -59,6 +66,24 @@ def _parse(value: Optional[str]) -> Optional[datetime]:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
+def _failure_reason(report: Dict[str, Any]) -> str:
+    """The first concrete reason a mission run went wrong, or "".
+
+    A verifier returns ``reasons`` (a list) and a policy/resource refusal
+    returns ``reason`` (a string). Either is more useful to the owner than the
+    bare mission status.
+    """
+    for entry in report.get("ran", []) or []:
+        if entry.get("status") not in {"failed", "blocked"}:
+            continue
+        why = entry.get("reasons") or entry.get("reason") or ""
+        if isinstance(why, (list, tuple)):
+            why = "; ".join(str(part) for part in why)
+        if str(why).strip():
+            return str(why).strip()
+    return ""
+
+
 @dataclass
 class MissionTarget:
     target_id: str
@@ -72,6 +97,8 @@ class MissionTarget:
     created_at: str = field(default_factory=utcnow)
     last_run_at: Optional[str] = None
     last_status: Optional[str] = None
+    last_alert_at: Optional[str] = None
+    last_alert_status: Optional[str] = None
     runs_day: Optional[str] = None
     runs_today: int = 0
     history: List[Dict[str, Any]] = field(default_factory=list)
@@ -101,6 +128,8 @@ class MissionTarget:
             created_at=data.get("created_at") or utcnow(),
             last_run_at=data.get("last_run_at"),
             last_status=data.get("last_status"),
+            last_alert_at=data.get("last_alert_at"),
+            last_alert_status=data.get("last_alert_status"),
             runs_day=data.get("runs_day"),
             runs_today=int(data.get("runs_today") or 0),
             history=list(data.get("history") or []),
@@ -131,6 +160,11 @@ class MissionTarget:
         self.runs_today += 1
         self.last_run_at = now.isoformat()
         self.last_status = status
+        if status not in FAILED_STATUSES:
+            # A run that recovered must alert again the next time it breaks,
+            # rather than waiting out the repeat window from the old failure.
+            self.last_alert_at = None
+            self.last_alert_status = None
         self.history.append({
             "at": self.last_run_at,
             "status": status,
@@ -138,6 +172,28 @@ class MissionTarget:
             "detail": detail[:400],
         })
         del self.history[:-20]
+
+    # -- alerting -------------------------------------------------------------
+
+    def needs_alert(self, now: datetime, status: str) -> bool:
+        """Should this outcome reach the owner?
+
+        A failure alerts on its first occurrence, when the failure kind changes
+        (``needs_attention`` -> ``blocked``), and once per
+        ``ALERT_REPEAT_SECONDS`` while it persists. Success never alerts.
+        """
+        if status not in FAILED_STATUSES:
+            return False
+        if self.last_alert_at is None or self.last_alert_status != status:
+            return True
+        last = _parse(self.last_alert_at)
+        if last is None:
+            return True
+        return (now - last).total_seconds() >= ALERT_REPEAT_SECONDS
+
+    def record_alert(self, now: datetime, status: str) -> None:
+        self.last_alert_at = now.isoformat()
+        self.last_alert_status = status
 
 
 class TargetStore:
@@ -272,21 +328,50 @@ class MissionScheduler:
                 max_steps=target.max_steps,
             )
         except Exception as exc:  # a bad target is recorded, never re-raised
-            target.record(now, "error", 0, f"{type(exc).__name__}: {exc}")
-            return {"target_id": target.target_id, "name": target.name,
-                    "status": "error", "error": f"{type(exc).__name__}"}
+            error = f"{type(exc).__name__}: {exc}"
+            target.record(now, "error", 0, error)
+            return self._result(target, now, "error", 0, error=error)
         status = report.get("status", "unknown")
         steps = int(report.get("steps_used") or 0)
         detail = ", ".join(f"{r['task_id']}={r['status']}" for r in report.get("ran", []))
         target.record(now, status, steps, detail)
-        return {
+        return self._result(
+            target, now, status, steps,
+            mission_id=report.get("mission_id"),
+            ran=report.get("ran", []),
+            error=_failure_reason(report),
+        )
+
+    def _result(self, target: MissionTarget, now: datetime, status: str,
+                steps: int, *, error: str = "", **extra: Any) -> Dict[str, Any]:
+        """The tick's record of one run, plus the alert when the owner needs one.
+
+        Deciding *whether* to alert lives here, next to the state that remembers
+        it, so the transport (the relay) stays a dumb sender and a second
+        transport cannot duplicate or drop alerts on its own.
+        """
+        result: Dict[str, Any] = {
             "target_id": target.target_id,
             "name": target.name,
+            "goal": target.goal[:200],
             "status": status,
             "steps_used": steps,
-            "mission_id": report.get("mission_id"),
-            "ran": report.get("ran", []),
+            "at": now.isoformat(),
         }
+        result.update(extra)
+        if error:
+            result["error"] = error[:300]
+        if target.needs_alert(now, status):
+            target.record_alert(now, status)
+            result["alert"] = {
+                "target_id": target.target_id,
+                "name": target.name,
+                "goal": target.goal[:200],
+                "status": status,
+                "error": error[:300],
+                "at": now.isoformat(),
+            }
+        return result
 
 
 __all__ = [
@@ -295,5 +380,7 @@ __all__ = [
     "MissionScheduler",
     "TargetError",
     "SCHEDULED_OPERATIONS",
+    "FAILED_STATUSES",
+    "ALERT_REPEAT_SECONDS",
     "DEFAULT_TARGETS_PATH",
 ]

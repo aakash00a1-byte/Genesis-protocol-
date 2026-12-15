@@ -109,6 +109,13 @@ class TestCommand:
         _owner("/target tick")
         assert "needs_attention" in _owner("/target list")
 
+    def test_a_manual_tick_shows_the_failure_reason(self):
+        """The tick consumes the alert state, so the reason must be in the reply."""
+        _owner("/target add bad note: hi")
+        answer = _owner("/target tick")
+        assert "needs_attention" in answer
+        assert "did not report success" in answer
+
 
 class TestOwnerGate:
     @pytest.mark.parametrize("text", [

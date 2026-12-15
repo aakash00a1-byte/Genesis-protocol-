@@ -279,7 +279,12 @@ def format_targets() -> str:
 
 def target_command(arg: str) -> str:
     """Answer ``/target ...``. Owner gating happens in the caller."""
-    from genesis_protocol.mission import MissionScheduler, TargetError, TargetStore
+    from genesis_protocol.mission import (
+        FAILED_STATUSES,
+        MissionScheduler,
+        TargetError,
+        TargetStore,
+    )
 
     text = (arg or "").strip()
     if not text or text.lower() in {"list", "ls"}:
@@ -334,6 +339,10 @@ def target_command(arg: str) -> str:
         for item in ran:
             lines.append(f"- {item.get('name')}: {item.get('status')} "
                          f"({item.get('steps_used', 0)} step)")
+            # A manual tick consumes the alert state, so the reason has to be
+            # in this reply or it is lost.
+            if item.get("status") in FAILED_STATUSES and item.get("error"):
+                lines.append(f"  {item['error']}")
         return "\n".join(lines)
 
     return _target_help()
