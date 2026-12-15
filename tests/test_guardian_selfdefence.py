@@ -391,6 +391,20 @@ class TestForensics:
         log.record("secret", "observed", evidence={"detail": "token=ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"})
         assert "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" not in json.dumps(log.entries())
 
+    def test_free_text_fields_are_redacted_in_the_log(self):
+        secret = "sk-" + "a" * 32
+        log = SecurityEventLog(":memory:")
+        stored = log.record(
+            "auth", f"login {secret}", actor=f"actor {secret}",
+            subject=f"subject {secret}", source=f"source {secret}")
+
+        for value in (stored.event, stored.actor, stored.subject, stored.source):
+            assert secret not in value
+            assert "<redacted>" in value
+        assert secret not in json.dumps(log.entries())
+        assert secret not in json.dumps(log.incident_timeline())
+        assert log.verify()["ok"] is True
+
     def test_incident_timeline_is_ordered(self):
         log = SecurityEventLog(":memory:")
         log.record("auth", "one", actor="a")
