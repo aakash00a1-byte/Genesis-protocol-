@@ -34,6 +34,23 @@ def _canonical(entry: Dict[str, Any]) -> str:
     return json.dumps(entry, sort_keys=True, separators=(",", ":"), default=str)
 
 
+def _redact_text(value: str) -> str:
+    from genesis_protocol.agentic.memory_safety import redact_secrets
+
+    return redact_secrets(value)
+
+
+def _redact_free_text(value: Any) -> Any:
+    """Redact secret-shaped substrings in a served value, recursively."""
+    if isinstance(value, str):
+        return _redact_text(value)
+    if isinstance(value, list):
+        return [_redact_free_text(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _redact_free_text(item) for key, item in value.items()}
+    return value
+
+
 @dataclass
 class Provenance:
     """Where a memory entry came from."""
@@ -170,8 +187,22 @@ class ProvenanceMemory:
                 prev = entry.hash
             return {"ok": True, "length": len(self._entries), "head": prev}
 
-    def export(self) -> List[Dict[str, Any]]:
-        return [e.to_dict() for e in self.entries()]
+    def export(self) -> list[dict[str, Any]]:
+        """A served copy of the record, with free text redacted.
+
+        Payloads, kinds and provenance fields are caller-supplied text, so a
+        secret pasted into one would otherwise be re-served by a history API.
+        Only the copy is redacted: the stored entry and its hash are untouched,
+        so ``verify_chain`` still checks the original bytes.
+        """
+        served: list[dict[str, Any]] = []
+        for entry in self.entries():
+            record = entry.to_dict()
+            record["kind"] = _redact_text(str(record.get("kind") or ""))
+            record["payload"] = _redact_free_text(record.get("payload") or {})
+            record["provenance"] = _redact_free_text(record.get("provenance") or {})
+            served.append(record)
+        return served
 
 
 __all__ = ["GENESIS", "Provenance", "MemoryEntry", "ProvenanceMemory"]

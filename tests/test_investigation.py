@@ -181,6 +181,27 @@ class TestProvenanceMemory:
         mem = ProvenanceMemory()
         assert not hasattr(mem, "update") and not hasattr(mem, "delete")
 
+    def test_export_redacts_free_text_without_touching_the_chain(self):
+        secret = "sk-" + "b" * 32
+        mem = ProvenanceMemory()
+        stored = mem.append(
+            f"finding.{secret}",
+            {"note": f"key {secret}", "nested": [{"detail": secret}], "count": 2},
+            Provenance(actor="agent", detail=f"used {secret}"),
+        )
+
+        exported = mem.export()[0]
+
+        assert secret not in str(exported)
+        assert "<redacted>" in exported["payload"]["note"]
+        assert exported["payload"]["nested"][0]["detail"] == "<redacted>"
+        assert "<redacted>" in exported["kind"]
+        assert "<redacted>" in exported["provenance"]["detail"]
+        assert exported["payload"]["count"] == 2
+        assert exported["hash"] == stored.hash
+        assert secret in mem.entries()[0].payload["note"]
+        assert mem.verify_chain()["ok"] is True
+
 
 # --------------------------------------------------------------------------
 # Independent verification (section 6)
