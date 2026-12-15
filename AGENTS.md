@@ -523,6 +523,32 @@ stays on old code, which is how the "hello" fix appeared not to work.
   key by hand with
   `curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $OPENHANDS_API_KEY" https://app.all-hands.dev/api/v1/settings`
   (200 = good, 401 = rotate).
+- **A failing standing target now reaches the owner without the app.**
+  `MissionScheduler.tick()` already recorded `needs_attention` / `blocked` /
+  `error` / `empty`, but recording is pull-based: the status lived in
+  `/target list` and the log, so a target that broke at 03:00 was invisible
+  until someone looked. The tick now returns an `alert` block for a run that
+  needs a human, and `scripts/relay_loop.py` formats it
+  (`build_target_failure_alert`) and sends it to `TELEGRAM_ADMIN_ID`.
+  Division of labour is deliberate: **the Space decides whether to alert**
+  (`MissionTarget.needs_alert`, which owns `last_alert_at` /
+  `last_alert_status` and the 6-hour `ALERT_REPEAT_SECONDS` window), the relay
+  only transports it. A second transport therefore cannot duplicate or drop an
+  alert, and the decision is testable with no network.
+  - Alerts fire on the first failure, on a change of failure kind, and once per
+    6 hours while it persists. A recovery clears the alert state, so the next
+    break alerts immediately.
+  - Alerts are **not** gated by the active-hours window (unlike news/market/
+    weather): an outage at 03:00 is exactly what the owner cannot see otherwise.
+  - `/target tick` from Telegram consumes the alert state, so the reply now
+    carries the failure reason - otherwise a manual tick would swallow it.
+  - The relay keeps its own `FAILED_STATUS` set because it runs on a bare
+    runner with no `genesis_protocol` on the path; a test asserts the two lists
+    are equal so they cannot drift.
+  - `_redact` also masks `?token=` / `api_key=` style query params, because a
+    tool error can quote back a URL that carries a key.
+  - Contract: `tests/test_target_failure_alerts.py`.
+
 - **Work orders (`/do`) are the owner's way to aim the agent.** `/do <instruction>`
   is parsed by `genesis_protocol/updates/work_orders.py` (stdlib-only) and parked
   on the Space's task queue (`/tmp/telegram_task_queue.json`, exposed at

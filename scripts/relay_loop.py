@@ -79,6 +79,11 @@ MISSION_TICK_ENABLED = os.environ.get("MISSION_TICK_ENABLED", "1").strip().lower
     "off",
 }
 MISSION_TICK_INTERVAL_SECONDS = int(os.environ.get("MISSION_TICK_INTERVAL_SECONDS", "900"))
+# Outcomes that need a human. This mirrors
+# ``genesis_protocol.mission.targets.FAILED_STATUSES``; the relay runs on a bare
+# runner that has no genesis_protocol on its path, so it cannot import it.
+# ``tests/test_target_failure_alerts.py`` keeps the two lists equal.
+FAILED_STATUS = frozenset({"needs_attention", "blocked", "error", "empty"})
 NEWS_MAX_PER_CATEGORY = int(os.environ.get("NEWS_MAX_PER_CATEGORY", "3"))
 # Send each category as its own message (1) or one combined digest (0).
 NEWS_SEPARATE_MESSAGES = os.environ.get(
@@ -229,6 +234,10 @@ MAX_REPLY_CHARS = 4000
 MAX_QUEUE_ITEMS = 50
 MAX_SEEN_IDS = 500
 _TG_API = "https://api.telegram.org"
+#: ``?token=...`` / ``api_key=...`` shapes that a tool error can quote back.
+_SECRET_PARAM = re.compile(
+    r"(?i)\b((?:access_)?token|api[_-]?key|apikey|secret|password|passwd)=([^&\s\"'<>]+)"
+)
 
 
 def _log(msg: str) -> None:
@@ -236,10 +245,15 @@ def _log(msg: str) -> None:
 
 
 def _redact(text: str) -> str:
-    """Never let a bot token (which lives in the request path) reach a log."""
+    """Never let a credential reach a log or a Telegram message.
+
+    The bot token lives in the request path, and a tool error can quote a URL
+    that carries a key in its query string, so both shapes are masked.
+    """
     if TELEGRAM_BOT_TOKEN:
         text = text.replace(TELEGRAM_BOT_TOKEN, "***")
-    return re.sub(r"/bot[^/\s]+", "/bot***", text)
+    text = re.sub(r"/bot[^/\s]+", "/bot***", text)
+    return _SECRET_PARAM.sub(r"\1=***", text)
 
 
 def _reason(exc: BaseException) -> str:
@@ -469,12 +483,47 @@ def relay_once() -> int:
     return sent
 
 
+def build_target_failure_alert(entry: dict) -> str | None:
+    """Format one target failure for the owner, or None when it is not one.
+
+    The scheduler decides *whether* to alert (it owns the repeat window), so an
+    entry without an ``alert`` block is either a success or a suppressed repeat
+    and produces no message here.
+    """
+    alert = entry.get("alert") if isinstance(entry, dict) else None
+    if not isinstance(alert, dict):
+        return None
+    name = str(alert.get("name") or alert.get("target_id") or "target")
+    status = str(alert.get("status") or "unknown")
+    goal = str(alert.get("goal") or "—")
+    error = str(alert.get("error") or "").strip()
+    when = str(alert.get("at") or "")
+    try:
+        stamp = datetime.fromisoformat(when).astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    except (TypeError, ValueError):
+        stamp = when or "unknown time"
+
+    lines = [
+        "⚠️ Genesis target needs attention",
+        f'Target "{name}" failed at {stamp}',
+        f"Goal: {goal}",
+    ]
+    if error:
+        lines.append(f"Error: {error}")
+    lines.append(f"Status: {status}")
+    lines.append("Run /target list on Telegram for the full history.")
+    return _fit(_redact("\n".join(lines)))
+
+
 def mission_tick() -> None:
     """Ask the Space to run any standing target that is due.
 
     Missions are autonomous work, not messages, so this is deliberately not
     gated by the active-hours window. A failure is logged and never stops the
     relay: delivery of replies is the job that must not break.
+
+    A run that needs a human is sent to the admin even outside the window - a
+    target that broke at 03:00 is exactly what the owner cannot see otherwise.
     """
     if not MISSION_TICK_ENABLED:
         _log("mission tick skipped: MISSION_TICK_ENABLED is off")
@@ -490,6 +539,17 @@ def mission_tick() -> None:
         if ran:
             summary = ", ".join(f"{r.get('name')}={r.get('status')}" for r in ran)
             _log(f"mission tick ran {len(ran)} target(s): {summary}")
+        for entry in ran:
+            alert = build_target_failure_alert(entry)
+            if alert is None:
+                if entry.get("status") in FAILED_STATUS and not entry.get("alert"):
+                    _log(f"target {entry.get('name')} failed again; alert suppressed")
+                continue
+            if not TELEGRAM_ADMIN_ID:
+                _log("target failure alert dropped: TELEGRAM_ADMIN_ID is not set")
+                continue
+            if _telegram_send(TELEGRAM_ADMIN_ID, alert):
+                _log(f"target failure alert sent for {entry.get('name')}")
     except Exception as exc:  # noqa: BLE001 - delivery must survive a bad tick
         _log(f"mission tick failed: {_reason(exc)}")
 

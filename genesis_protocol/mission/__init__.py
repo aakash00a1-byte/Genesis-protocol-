@@ -71,6 +71,8 @@ from genesis_protocol.mission.verification import (
 
 from genesis_protocol.mission.runner import OPERATIONS, ToolMissionRunner, parse_goal
 from genesis_protocol.mission.targets import (
+    ALERT_REPEAT_SECONDS,
+    FAILED_STATUSES,
     SCHEDULED_OPERATIONS,
     MissionScheduler,
     MissionTarget,
@@ -116,4 +118,6 @@ __all__ = [
     "MissionScheduler",
     "TargetError",
     "SCHEDULED_OPERATIONS",
+    "FAILED_STATUSES",
+    "ALERT_REPEAT_SECONDS",
 ]
