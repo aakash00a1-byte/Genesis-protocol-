@@ -953,7 +953,9 @@ def logout():
 def index():
     """Homepage: a landing page for visitors, the chat for signed-in users."""
     if 'user_id' in session:
-        return redirect(url_for('chat'))
+        # The Control Room is the overview. Sending signed-in users to /chat made
+        # the "Overview" nav entry and "Console" the same page.
+        return redirect(url_for('dashboard'))
     return render_template('index_v4.html')
 
 
