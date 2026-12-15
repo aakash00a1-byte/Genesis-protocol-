@@ -2045,6 +2045,16 @@ word. Two pieces close that:
 A mission still cannot merge, deploy or change a secret: no such operation is in
 the allow-list. Tests: `tests/test_mission_runner.py`,
 `tests/test_mission_targets.py`.
+
+**From the phone: `/target`.** `genesis_protocol/integrations/telegram_commands.py`
+answers `/target` (list), `/target add <name> <op: arg> [every <min>]
+[max <runs/day>]`, `/target on|off|rm <id|name>` and `/target tick`, all
+owner-gated (a target spawns autonomous runs, so it is never open). Two
+behaviours are deliberate: the add command **refuses at creation** any operation
+a timer may not run (anything outside `SCHEDULED_OPERATIONS`, so `read:` and
+`deploy:` fail immediately with the allowed list instead of failing silently
+later), and the trailing `every`/`max` markers are stripped in a loop because
+they can arrive in either order. Tests: `tests/test_telegram_targets.py`.
 ## Cross-phase self-diagnostics (V7, 2026-11-16)
 
 `genesis_protocol/diagnostics/` reports the health of the systems built across
