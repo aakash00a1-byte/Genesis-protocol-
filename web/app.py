@@ -4799,6 +4799,96 @@ def api_mission_operations():
     })
 
 
+@app.route('/api/mission/targets', methods=['GET', 'POST'])
+@login_required
+def api_mission_targets():
+    """Owner-only: list standing targets, or create one.
+
+    A target is the owner's standing instruction ("run this goal every N
+    minutes, at most M times a day"). Creating it is the approval for every run
+    it later spawns; the goal is still a single allow-listed operation.
+    """
+    user_id = session['user_id']
+    if not _is_owner(user_id):
+        return jsonify({'error': 'owner access required'}), 403
+    from genesis_protocol.mission import TargetError, TargetStore
+
+    store = TargetStore()
+    if request.method == 'GET':
+        return jsonify({
+            'targets': [t.to_dict() for t in store.list()],
+            'scheduled_operations': sorted(_scheduled_ops()),
+        })
+
+    data = request.get_json(silent=True) or {}
+    try:
+        target = store.add(
+            name=data.get('name') or '',
+            goal=data.get('goal') or '',
+            every_minutes=_as_int(data.get('every_minutes'), 360),
+            max_runs_per_day=_as_int(data.get('max_runs_per_day'), 4),
+            max_steps=_as_int(data.get('max_steps'), 10),
+            created_by=user_id,
+        )
+    except (TargetError, TypeError, ValueError):
+        return jsonify({'error': 'name and goal are required, with numeric limits'}), 400
+    return jsonify({'target': target.to_dict()}), 201
+
+
+@app.route('/api/mission/targets/<target_id>', methods=['DELETE'])
+@login_required
+def api_mission_target_delete(target_id):
+    """Owner-only: remove a standing target."""
+    if not _is_owner(session['user_id']):
+        return jsonify({'error': 'owner access required'}), 403
+    from genesis_protocol.mission import TargetStore
+
+    if not TargetStore().remove(target_id):
+        return jsonify({'error': 'unknown target'}), 404
+    return jsonify({'deleted': target_id})
+
+
+@app.route('/api/mission/targets/tick', methods=['POST'])
+def api_mission_targets_tick():
+    """Run the targets that are due. Owner session, or the shared scheduler secret.
+
+    The Space cannot keep a timer alive on its own (the free tier sleeps), so the
+    relay - which already runs continuously - is what calls this. Both callers
+    are checked; with no secret configured only an owner session may tick.
+    """
+    allowed = bool(session.get('user_id')) and _is_owner(session['user_id'])
+    if not allowed and not _mission_tick_secret_ok():
+        return jsonify({'error': 'owner access required'}), 403
+    from genesis_protocol.mission import MissionScheduler
+
+    return jsonify(MissionScheduler().tick())
+
+
+def _scheduled_ops():
+    from genesis_protocol.mission import SCHEDULED_OPERATIONS
+
+    return SCHEDULED_OPERATIONS
+
+
+def _as_int(value, default):
+    if value in (None, ''):
+        return default
+    return int(value)
+
+
+def _mission_tick_secret_ok():
+    """Shared-secret check for the scheduler tick. Fails closed."""
+    expected = os.environ.get('MISSION_TICK_SECRET', '') or os.environ.get(
+        'TELEGRAM_WEBHOOK_SECRET', ''
+    )
+    if not expected:
+        logger.warning('no MISSION_TICK_SECRET or TELEGRAM_WEBHOOK_SECRET set; '
+                       'scheduler tick is owner-session only')
+        return False
+    given = request.headers.get('X-Genesis-Secret', '')
+    return hmac.compare_digest(str(given), str(expected))
+
+
 @app.route('/api/mission/status', methods=['GET'])
 @login_required
 def api_mission_status():

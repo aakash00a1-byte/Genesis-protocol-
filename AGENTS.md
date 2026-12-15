@@ -2006,6 +2006,45 @@ down never up**, **fail closed**, **auditable** (canonical `SecurityEventLog`,
 source `mission`), **no privileged work** (never merges, deploys or changes
 secrets). Owner surface: `GET /api/mission/status` and `POST /api/mission/plan`
 (both owner-only; planning never executes). Tests: `tests/test_mission_autonomy.py`.
+
+### The runner, and standing targets (2026-11-24)
+
+`run_mission` takes a `runner`, and for a long time no production code supplied
+one - so every mission stopped at "planned" and "autonomous" was not an honest
+word. Two pieces close that:
+
+- **`mission/runner.py`** - `ToolMissionRunner`. A task goal names **one**
+  allow-listed operation (`search:`, `calc:`, `recall:`, `note:`, `task:`,
+  `skills:`, `read:`), executed through `ToolRegistry.execute_authorized` so the
+  canonical `AgentPolicy` decides. No second policy engine. Anything else is
+  **refused, not guessed**, so an unusable task fails visibly instead of
+  reporting invented success. `allowed_ops=` can only narrow the set - a
+  scheduled run passes `SCHEDULED_OPERATIONS`, which excludes `read`, so a
+  timer can never touch the filesystem. `POST /api/mission/run` (owner-only)
+  plans and executes in one call; the owner's request is the approval.
+- **`mission/targets.py`** - `MissionTarget` + `TargetStore` +
+  `MissionScheduler`. A target is a standing instruction: `goal`,
+  `every_minutes`, `max_runs_per_day`, `max_steps`. Interval, not cron, on
+  purpose (no parser, no dependency). State lives in
+  `data/mission_targets.json` (`GLUTEN_MISSION_TARGETS`), read at runtime, not
+  at import. `tick()` runs only the due targets and records the outcome; a
+  failing target is recorded and still stops at its daily cap, so nothing
+  retries in a tight loop. Routes: `GET/POST /api/mission/targets`,
+  `DELETE /api/mission/targets/<id>` (owner-only) and
+  `POST /api/mission/targets/tick` (owner session **or**
+  `X-Genesis-Secret` matching `MISSION_TICK_SECRET`, falling back to
+  `TELEGRAM_WEBHOOK_SECRET`; fail closed when neither is set).
+- **Who ticks it.** The Space cannot keep a timer alive (the free tier sleeps)
+  and the relay is the only process that runs continuously, so
+  `scripts/relay_loop.py` calls the tick every `MISSION_TICK_INTERVAL_SECONDS`
+  (default 900). It is not gated by the active-hours window (missions are work,
+  not messages), it is off with `MISSION_TICK_ENABLED=0`, and the whole call is
+  wrapped so a scheduler failure can never stop reply delivery. One-shot test:
+  `python3 scripts/relay_loop.py mission`.
+
+A mission still cannot merge, deploy or change a secret: no such operation is in
+the allow-list. Tests: `tests/test_mission_runner.py`,
+`tests/test_mission_targets.py`.
 ## Cross-phase self-diagnostics (V7, 2026-11-16)
 
 `genesis_protocol/diagnostics/` reports the health of the systems built across

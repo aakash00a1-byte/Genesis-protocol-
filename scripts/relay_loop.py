@@ -68,6 +68,17 @@ NEWS_ENABLED = os.environ.get("NEWS_ENABLED", "1").strip().lower() not in {
     "",
 }
 NEWS_INTERVAL_SECONDS = int(os.environ.get("NEWS_INTERVAL_SECONDS", "300"))
+# Standing mission targets: the Space cannot keep a timer alive (the free tier
+# sleeps), and the relay is the only process that runs continuously, so the
+# relay is what asks the Space to run the targets that are due. Off with
+# MISSION_TICK_ENABLED=0.
+MISSION_TICK_ENABLED = os.environ.get("MISSION_TICK_ENABLED", "1").strip().lower() not in {
+    "0",
+    "false",
+    "no",
+    "off",
+}
+MISSION_TICK_INTERVAL_SECONDS = int(os.environ.get("MISSION_TICK_INTERVAL_SECONDS", "900"))
 NEWS_MAX_PER_CATEGORY = int(os.environ.get("NEWS_MAX_PER_CATEGORY", "3"))
 # Send each category as its own message (1) or one combined digest (0).
 NEWS_SEPARATE_MESSAGES = os.environ.get(
@@ -456,6 +467,31 @@ def relay_once() -> int:
             _log(f"queue clear failed: {_reason(exc)}")
     _log(f"relayed {sent}/{len(replies)} queued replies")
     return sent
+
+
+def mission_tick() -> None:
+    """Ask the Space to run any standing target that is due.
+
+    Missions are autonomous work, not messages, so this is deliberately not
+    gated by the active-hours window. A failure is logged and never stops the
+    relay: delivery of replies is the job that must not break.
+    """
+    if not MISSION_TICK_ENABLED:
+        _log("mission tick skipped: MISSION_TICK_ENABLED is off")
+        return
+    if not HF_SHARED_SECRET:
+        _log("mission tick skipped: TELEGRAM_WEBHOOK_SECRET is unset on the relay")
+        return
+    try:
+        body = _post(f"{HF_SPACE_URL}/api/mission/targets/tick", {}, timeout=180)
+        if body is None:
+            return
+        ran = (json.loads(body) or {}).get("ran") or []
+        if ran:
+            summary = ", ".join(f"{r.get('name')}={r.get('status')}" for r in ran)
+            _log(f"mission tick ran {len(ran)} target(s): {summary}")
+    except Exception as exc:  # noqa: BLE001 - delivery must survive a bad tick
+        _log(f"mission tick failed: {_reason(exc)}")
 
 
 def heartbeat() -> None:
@@ -976,6 +1012,12 @@ def main() -> int:
         if WEATHER_ENABLED and NEWS_INTERVAL_SECONDS > 0
         else float("inf")
     )
+    # Standing targets: checked on their own cadence, independent of the digests.
+    next_mission = (
+        started + 30.0
+        if MISSION_TICK_ENABLED and MISSION_TICK_INTERVAL_SECONDS > 0
+        else float("inf")
+    )
     while time.monotonic() - started < RUN_SECONDS:
         keep_awake()
         relay_once()
@@ -994,6 +1036,9 @@ def main() -> int:
         if time.monotonic() >= next_weather:
             weather_report()
             next_weather = time.monotonic() + NEWS_INTERVAL_SECONDS
+        if time.monotonic() >= next_mission:
+            mission_tick()
+            next_mission = time.monotonic() + MISSION_TICK_INTERVAL_SECONDS
         time.sleep(TICK_SECONDS)
     _log("relay loop finished; the next scheduled run takes over")
     return 0
@@ -1003,7 +1048,7 @@ if __name__ == "__main__":
     # A manual subcommand is an explicit operator action, so it always sends,
     # regardless of the active-hours window. The module-level flag is already
     # bound at import, so set the global directly rather than the environment.
-    _manual = {"heartbeat", "news", "market", "briefing", "weather"}
+    _manual = {"heartbeat", "news", "market", "briefing", "weather", "mission"}
     if len(sys.argv) > 1 and sys.argv[1] in _manual:
         globals()["RELAY_IGNORE_ACTIVE_WINDOW"] = True
     if len(sys.argv) > 1 and sys.argv[1] == "heartbeat":
@@ -1020,5 +1065,8 @@ if __name__ == "__main__":
         sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "weather":
         weather_report()
+        sys.exit(0)
+    if len(sys.argv) > 1 and sys.argv[1] == "mission":
+        mission_tick()
         sys.exit(0)
     sys.exit(main())
