@@ -13,7 +13,9 @@ guard rail stays in place:
 * ``verification`` - a task is done only when its result passes declarative
                      checks; unknown checks and missing fields fail closed;
 * ``manager``      - the loop, which runs only with an explicit owner approval
-                     and a runner the owner supplies.
+                     and a runner the owner supplies;
+* ``runner``       - that runner: one allow-listed, policy-checked tool call
+                     per task, so a mission can actually execute.
 
 Rules this package holds to:
 
@@ -65,6 +67,9 @@ from genesis_protocol.mission.verification import (
     VerificationOutcome,
 )
 
+from genesis_protocol.mission.runner import OPERATIONS, ToolMissionRunner, parse_goal
+
+
 __all__ = [
     "MissionManager",
     "MissionRefused",
@@ -94,4 +99,7 @@ __all__ = [
     "ResultVerifier",
     "VerificationOutcome",
     "KNOWN_OPS",
+    "ToolMissionRunner",
+    "OPERATIONS",
+    "parse_goal",
 ]

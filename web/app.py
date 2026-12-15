@@ -4734,6 +4734,64 @@ def api_mission_plan():
     return jsonify({'mission': mission.to_dict(), 'executed': False})
 
 
+@app.route('/api/mission/run', methods=['POST'])
+@login_required
+def api_mission_run():
+    """Owner-only: plan a goal and actually execute it.
+
+    ``/api/mission/plan`` only plans. This route supplies the runner the manager
+    requires: each task runs one allow-listed tool through the canonical policy
+    check, and a task is marked done only when its result verifies. The owner's
+    own request is the approval, exactly as it is for a restricted chat tool.
+    """
+    user_id = session['user_id']
+    if not _is_owner(user_id):
+        return jsonify({'error': 'owner access required'}), 403
+    from genesis_protocol.mission import MissionManager, ToolMissionRunner
+
+    data = request.get_json(silent=True) or {}
+    goal = (data.get('goal') or '').strip()
+    if not goal:
+        return jsonify({'error': 'goal required'}), 400
+    try:
+        max_steps = max(1, min(int(data.get('max_steps') or 10), 25))
+    except (TypeError, ValueError):
+        return jsonify({'error': 'max_steps must be a number'}), 400
+
+    manager = MissionManager()
+    try:
+        mission = manager.create_mission(goal, owner_id=user_id,
+                                         acceptance=data.get('acceptance', ''))
+        report = manager.run_mission(
+            mission,
+            runner=ToolMissionRunner(user_id=user_id, owner_approved=True),
+            owner_approved=True,
+            max_steps=max_steps,
+        )
+    except (ValueError, RuntimeError) as exc:
+        return jsonify({'error': str(exc)}), 400
+    return jsonify({
+        'mission': mission.to_dict(),
+        'report': report,
+        'executed': report['steps_used'] > 0,
+    })
+
+
+@app.route('/api/mission/operations', methods=['GET'])
+@login_required
+def api_mission_operations():
+    """Owner-only: what a mission task may actually do."""
+    if not _is_owner(session['user_id']):
+        return jsonify({'error': 'owner access required'}), 403
+    from genesis_protocol.mission import OPERATIONS
+
+    return jsonify({
+        'operations': sorted(OPERATIONS),
+        'form': '<operation>: <argument>',
+        'note': 'one operation per task; anything else is refused, not guessed',
+    })
+
+
 @app.route('/api/mission/status', methods=['GET'])
 @login_required
 def api_mission_status():
