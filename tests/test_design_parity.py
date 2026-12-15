@@ -117,7 +117,8 @@ def test_both_shells_carry_the_design_system():
     for template in (BASE, AUTH_BASE):
         text = template.read_text()
         assert "css/genesis-ui.css" in text, template.name
-        assert "fonts.googleapis.com" in text, template.name
+        assert 'rel="preconnect"' in text, template.name
+        assert "family=Inter" in text, template.name
     assert 'class="gx-shell"' in BASE.read_text()
     assert 'class="auth-card"' in AUTH_BASE.read_text()
 
