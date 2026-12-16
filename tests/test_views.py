@@ -25,7 +25,7 @@ PAGES = {
     "/history": "/api/chat/conversations",
     "/knowledge": "/api/knowledge",
     "/capabilities": "/api/capabilities",
-    "/voice": "/api/chat",
+    "/voice": "/api/voice/status",
     "/files": "/api/capabilities",
     "/prompts": "/api/identity",
 }
