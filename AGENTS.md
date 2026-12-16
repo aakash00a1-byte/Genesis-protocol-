@@ -2949,3 +2949,35 @@ Rules:
   (`scripts/seed_roles.py --owner-approved`, `--flat` for no tree).
 - Do not add a second role/permission engine: `AgentPolicy` still decides
   whether a tool runs, and `coordination/registry.py` still derives manifests.
+
+## The holographic UI: scenes are painted, not assumed (2026-12-16)
+
+The website rebuild shipped the *structure* of a holographic shell and none of
+the light. A page audit found the real cause, and it was not taste:
+
+- **61 classes the templates emit had no CSS rule at all.** `gx-hero*`,
+  `gx-section*`, `gx-grid*`, `gx-workspace*`, `gx-list*`, `gx-sticky`,
+  `auth-*`, `field`, `agent-*`, `fp-*`, `rm-*`, `inf-*`, `settings-grid`, `kv`.
+  The landing hero and the whole login card were unstyled divs, which is why the
+  site read as "an empty frame". Anything a template emits must have a rule.
+- **Every hero canvas was hidden and nothing painted it.** `views.css` said
+  `.vx-hero canvas { display: none }` and `genesis-ui.css` said
+  `.holo-hero__scene { display: none }`; the three scripts that used to draw them
+  (`js/holo.js`, `js/holo-data.js`, `js/holo-core.js`) were deleted in the
+  rewrite. The heroes rendered as hollow frames while the copy still promised a
+  scene. `web/static/js/holo-scene.js` is the one renderer now: ten scenes
+  (`rings`, `orbit`, `wave`, `timeline`, `mesh`, `grid`, `cube`, `stream`,
+  `graph`, `constellation`), DPR-aware, paused offscreen, one static frame under
+  `prefers-reduced-motion`, and it also paints the bare `data-holo-core` canvas.
+- **The scene must not invent a live state.** With `data-holo-source` the chip
+  reports how many records were read; a failed read says `unreachable`; with no
+  source the scene stays decoration and the chip keeps saying `schematic`.
+  Do not bind a scene to a number it did not read.
+- **`tests/test_holo_scene_wiring.py` holds the contract**: the shell loads the
+  renderer, every scene a template asks for exists in it, every scene hero ships
+  a canvas, no stylesheet hides a canvas, motion degrades, and the renderer
+  never invents a live state. A scene cannot go dark again without failing.
+
+Design rules kept from the single-system rewrite: new colour is a token in
+`:root`, never a literal; `overflow-x: clip` (not `hidden`) so sticky panels keep
+working; and no year in branding (`test_holo_branding.py` rejects it).
