@@ -1155,6 +1155,59 @@ def api_chat():
 
 
 # ============================================================================
+# VOICE CONSOLE
+# ----------------------------------------------------------------------------
+# Chrome, Edge and Android transcribe in the browser (Web Speech API) and never
+# touch these routes. They exist for the browsers with no recognition at all
+# (Safari, Firefox): the page records audio and posts it here. TTS stays
+# browser-side; see genesis_protocol/integrations/voice.py for why.
+
+@app.route('/api/voice/status', methods=['GET'])
+@login_required
+def api_voice_status():
+    """Report what voice can actually do here, so the page never guesses."""
+    from genesis_protocol.integrations import voice
+
+    return jsonify(voice.status())
+
+
+@app.route('/api/voice/transcribe', methods=['POST'])
+@login_required
+def api_voice_transcribe():
+    """Transcribe one uploaded clip. Fails closed with a stated reason."""
+    from genesis_protocol.integrations import voice
+
+    upload = request.files.get('audio')
+    if upload is None:
+        return jsonify({'error': 'audio file required', 'field': 'audio'}), 400
+
+    data = upload.read(voice.MAX_AUDIO_BYTES + 1)
+    if not data:
+        return jsonify({'error': 'empty audio'}), 400
+    if len(data) > voice.MAX_AUDIO_BYTES:
+        limit_mb = voice.MAX_AUDIO_BYTES // (1024 * 1024)
+        return jsonify({'error': f'audio too large (max {limit_mb} MB)'}), 413
+
+    content_type = (upload.content_type or voice.DEFAULT_TYPE).split(';')[0].strip()
+    if not voice.type_allowed(content_type):
+        return jsonify({'error': f'unsupported audio type: {content_type}'}), 415
+
+    try:
+        result = voice.transcribe(
+            data,
+            filename=upload.filename or 'clip.webm',
+            content_type=content_type,
+            language=(request.form.get('language') or '').strip() or None,
+        )
+    except voice.VoiceUnavailable as exc:
+        return jsonify({'error': str(exc), 'unavailable': True}), 503
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+
+    return jsonify({'success': True, **result})
+
+
+# ============================================================================
 # GLUTEN AGENTIC CAPABILITIES
 # ----------------------------------------------------------------------------
 # Runtime identity, durable user memory (opt-in), bounded task execution and

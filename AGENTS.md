@@ -3045,3 +3045,44 @@ and the accent is treated as a signal, not a wash.
 - The favicon (`img/genesis-mark.svg`), the web manifest colours and the
   `theme-color` meta moved with the palette. The PNG app icons are older
   renders and still carry the previous mark; regenerate them if that matters.
+
+## Voice console: speak to GLUTEN (2026-11-24)
+
+`/voice` is a real voice assistant now, not push-to-talk. One loop: listen →
+transcribe → `/api/chat` → speak → listen again.
+
+- **Recognition runs in the browser** (`web/static/js/voice-live.js`, Web Speech
+  API). It gives interim words for a live caption and uploads nothing, so the
+  common path costs ₹0 and works offline-ish. Chrome, Edge and Android only.
+- **Safari and Firefox have no Web Speech API at all**, so the page falls back
+  to `MediaRecorder`: it records a clip, ends the turn on 1.5 s of silence and
+  posts it to `POST /api/voice/transcribe` (login-gated, 8 MB cap, type
+  allowlist, returns 503 with the fix when unconfigured).
+- **Two transcription providers, tried in order** (`genesis_protocol/integrations/voice.py`):
+  `gemini` (`generateContent` with the audio inline) first, then `groq`
+  (`whisper-large-v3-turbo`). Gemini is first because it is the key that was
+  verified working; the sandbox copy of `GROQ_API_KEY` is dead and returns 401.
+  A failure falls through to the next provider, and if all fail the error names
+  every one that was tried.
+- **Gemini must be asked for JSON, not prose.** With a plain "reply with the
+  transcript" prompt, a pure 440 Hz tone came back as a Hindi place name
+  (`चंडीगढ़`) and would have been sent to chat as if the user had said it. The
+  request now carries `responseMimeType: application/json` and a schema
+  `{has_speech, text}`; `has_speech: false` yields an empty transcript. Verified
+  both ways: the tone returns `has_speech: False`, a synthesized
+  "नमस्ते, मैं ग्लूटेन हूँ" returns that text exactly.
+- **TTS is the browser's `speechSynthesis` on purpose.** Groq's TTS models are
+  English-only, so a server voice would read Hindi with an English mouth.
+  `speechSynthesis` has real `hi-IN` voices, is free and needs no round trip.
+  Replies are chunked per sentence and each chunk picks `hi-IN` when it holds
+  Devanagari, else `en-IN`.
+- **Barge-in is real**: interim recognition while the voice is speaking calls
+  `speechSynthesis.cancel()` and aborts the in-flight request. Hands-free keeps
+  the loop running; the engine line reports what the runtime actually has
+  (`browser recognition · device voice`), and a missing capability is named, not
+  faked.
+- Verified end to end with a scripted clip: `/api/voice/transcribe` returned
+  `नमस्ते, मैं ग्लूटेन हूँ।` → `/api/chat` answered in Hinglish. The page itself
+  was checked in the browser (orb, states, controls, truthful engine line).
+- Tests: `tests/test_voice_assistant.py` (provider order, fall-through, the
+  no-speech guard, route auth/caps/503, and the page's honesty rules).
