@@ -18,7 +18,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     {# One design system, then the one page-specific layer. The old shell stacked
        app + stitch + holo + cinematic + alien + holo-v2, which redefined the same
        classes, so every change became a specificity fight. #}
@@ -263,6 +263,7 @@
         }
     </script>
 
+    <script src="{{ url_for('static', filename='js/holo-scene.js', v=asset_version) }}"></script>
     <script src="{{ url_for('static', filename='js/nav-search.js', v=asset_version) }}"></script>
     {% block scripts %}{% endblock %}
 </body>
