@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="color-scheme" content="dark">
     <meta name="view-transition" content="same-origin">
     <title>{% block title %}GLUTEN{% endblock %}</title>
@@ -173,6 +173,28 @@
                     {% block content %}{% endblock %}
                 </div>
             </main>
+
+            {# Phone navigation lives at the thumb, not behind a hamburger. The
+               drawer still holds every page; these four are the ones a phone
+               user actually opens. #}
+            <nav class="gx-tabbar" aria-label="Primary">
+                <a href="/dashboard" class="gx-tab {% if request.path == '/dashboard' %}is-active{% endif %}">
+                    <span class="gx-tab__icon" aria-hidden="true">⌂</span><span>Command</span>
+                </a>
+                <a href="/chat" class="gx-tab {% if request.path == '/chat' %}is-active{% endif %}">
+                    <span class="gx-tab__icon" aria-hidden="true">⌁</span><span>Console</span>
+                </a>
+                <a href="/voice" class="gx-tab {% if request.path == '/voice' %}is-active{% endif %}">
+                    <span class="gx-tab__icon" aria-hidden="true">◉</span><span>Voice</span>
+                </a>
+                <a href="/history" class="gx-tab {% if request.path == '/history' %}is-active{% endif %}">
+                    <span class="gx-tab__icon" aria-hidden="true">◷</span><span>History</span>
+                </a>
+                <button type="button" class="gx-tab" data-gx-rail-toggle
+                        aria-expanded="false" aria-controls="gxRail">
+                    <span class="gx-tab__icon" aria-hidden="true">☰</span><span>More</span>
+                </button>
+            </nav>
         </div>
     </div>
 
@@ -187,18 +209,20 @@
             setTimeout(() => el.remove(), 5000);
         }
 
-        // Mobile rail. The only navigation behaviour, kept in one place.
+        // Mobile rail. The only navigation behaviour, kept in one place. Both the
+        // topbar button and the tabbar's "More" tab carry the same hook.
         (function () {
             const shell = document.getElementById('gxShell');
             const scrim = document.getElementById('gxScrim');
-            const toggle = document.querySelector('[data-gx-rail-toggle]');
-            if (!shell || !toggle) return;
+            const toggles = document.querySelectorAll('[data-gx-rail-toggle]');
+            if (!shell || !toggles.length) return;
             function setOpen(open) {
                 shell.classList.toggle('is-rail-open', open);
                 if (scrim) scrim.classList.toggle('is-open', open);
-                toggle.setAttribute('aria-expanded', String(open));
+                toggles.forEach((t) => t.setAttribute('aria-expanded', String(open)));
             }
-            toggle.addEventListener('click', () => setOpen(!shell.classList.contains('is-rail-open')));
+            toggles.forEach((t) =>
+                t.addEventListener('click', () => setOpen(!shell.classList.contains('is-rail-open'))));
             if (scrim) scrim.addEventListener('click', () => setOpen(false));
             document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
         })();
