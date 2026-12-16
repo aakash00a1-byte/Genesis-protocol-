@@ -3086,3 +3086,19 @@ transcribe → `/api/chat` → speak → listen again.
   was checked in the browser (orb, states, controls, truthful engine line).
 - Tests: `tests/test_voice_assistant.py` (provider order, fall-through, the
   no-speech guard, route auth/caps/503, and the page's honesty rules).
+
+**Never put an exception string in a response.** CodeQL flagged the transcribe
+route twice (`Information exposure through an exception`): the 503/400 branches
+echoed `str(exc)`, and that text can carry an upstream response body. The merge
+gate blocks on those alerts, so this is not cosmetic. `VoiceUnavailable` now
+carries a vetted `public` sentence for the caller while `str(exc)` stays the
+log detail; the route logs the detail and answers with `exc.public`, and the
+400 branch answers fixed text. `test_route_never_echoes_the_exception_detail`
+pins it. Apply the same shape to any new route that reports a provider failure.
+
+**Deploy race.** `deploy-space.yml` already mirrors `main` into the Space on
+every push, so a manual `scripts/hf_deploy.sh` run started at the same time
+loses with `Updates were rejected` (the workflow pushed first). Confirm with
+`git clone https://hf:$HF_TOKEN@huggingface.co/spaces/GenesisNo/Genesis-Automaton`
+and read `deploy/sha.txt`; if it holds the merge sha, the Space is current and
+the manual failure was harmless.
