@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import sqlite3
 
-from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -1162,6 +1162,25 @@ def api_chat():
 # (Safari, Firefox): the page records audio and posts it here. TTS stays
 # browser-side; see genesis_protocol/integrations/voice.py for why.
 
+def _sse(payload):
+    """One server-sent event frame."""
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _chat_quota_exhausted(user_id):
+    """True when this user has spent the daily chat allowance."""
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM chat_history "
+            "WHERE user_id = ? AND created_at > datetime('now', '-1 day')",
+            (user_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    return (row[0] if row else 0) >= 100
+
+
 @app.route('/api/voice/status', methods=['GET'])
 @login_required
 def api_voice_status():
@@ -1209,6 +1228,87 @@ def api_voice_transcribe():
         return jsonify({'error': 'The audio clip was rejected: empty, too large, or an unsupported type.'}), 400
 
     return jsonify({'success': True, **result})
+
+
+@app.route('/api/voice/chat', methods=['POST'])
+@login_required
+def api_voice_chat():
+    """Answer one spoken turn as a server-sent event stream.
+
+    A voice turn is spoken, so it is generated for the ear (short, Hinglish, no
+    markup) and streamed a sentence at a time: the speaker starts on the first
+    sentence while the model is still writing the rest. Waiting for the whole
+    reply before saying anything added the entire generation time to the pause.
+
+    The turn is still stored like any other chat, so follow-ups have context and
+    `/history` sees the conversation.
+    """
+    from genesis_protocol.integrations import voice
+
+    payload = request.get_json(silent=True) or {}
+    message = (payload.get('message') or '').strip()
+    if not message:
+        return jsonify({'error': 'message required'}), 400
+    if len(message) > 4000:
+        return jsonify({'error': 'message too long (max 4000 characters)'}), 413
+
+    user_id = session['user_id']
+    if session.get('role') != 'admin' and _chat_quota_exhausted(user_id):
+        return jsonify({'error': 'Rate limit exceeded. Try again tomorrow.'}), 429
+
+    from genesis_protocol.ai.conversation import load_db_turns
+
+    conn_history = get_db()
+    try:
+        history = load_db_turns(conn_history, user_id, limit=4)
+    finally:
+        conn_history.close()
+
+    def events():
+        collected = []
+        provider = model = None
+        failed = None
+        try:
+            for kind, value in voice.stream_reply(message, history=history):
+                if kind == 'delta':
+                    collected.append(value)
+                    yield _sse({'delta': value})
+                elif kind == 'meta':
+                    provider = value.get('provider')
+                    model = value.get('model')
+                elif kind == 'error':
+                    failed = value
+                    yield _sse({'error': value})
+        except Exception as exc:  # noqa: BLE001 - the detail is logged, never sent
+            logger.warning(f"Voice reply failed: {exc}")
+            failed = voice.DEFAULT_UNAVAILABLE
+            yield _sse({'error': voice.DEFAULT_UNAVAILABLE})
+
+        reply = ''.join(collected).strip()
+        if reply:
+            try:
+                conn = get_db()
+                conn.execute(
+                    '''INSERT INTO chat_history
+                       (user_id, message, response, model_used, provider, quality_score, mode)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)''',
+                    (user_id, message, reply, model or 'unknown', provider or 'unknown', 0, 'voice'),
+                )
+                conn.execute('UPDATE users SET usage_count = usage_count + 1 WHERE id = ?', (user_id,))
+                conn.commit()
+                conn.close()
+            except Exception as exc:  # noqa: BLE001 - a lost row must not kill the audio
+                logger.warning(f"Voice turn was not stored: {exc}")
+
+        yield _sse({'done': True, 'provider': provider, 'model': model,
+                    'chars': len(reply), 'error': failed})
+
+    response = Response(events(), mimetype='text/event-stream')
+    # A proxy that buffers would hold the whole stream and undo the point of it.
+    response.headers['Cache-Control'] = 'no-cache'
+    response.headers['X-Accel-Buffering'] = 'no'
+    return response
+
 
 
 # ============================================================================

@@ -1,6 +1,6 @@
 /* GLUTEN voice console.
  *
- * One loop: listen -> transcribe -> ask /api/chat -> speak -> listen again.
+ * One loop: listen -> transcribe -> stream a spoken reply -> listen again.
  * Chrome, Edge and Android transcribe with the Web Speech API, which gives
  * interim words and needs no upload. Browsers with no recognition (Safari,
  * Firefox) record with MediaRecorder and post the clip to /api/voice/transcribe.
@@ -229,8 +229,46 @@
         return exact || loose || null;
     }
 
+    // Sentence splitting is done by hand rather than with a lookbehind: Safari
+    // before 16.4 throws on lookbehind while parsing, which would take the whole
+    // file down on the very browser that needs the server path.
+    function splitSentences(text) {
+        var out = [];
+        var buf = '';
+        for (var i = 0; i < text.length; i++) {
+            var ch = text.charAt(i);
+            buf += ch;
+            if (/[.!?।\n]/.test(ch)) {
+                var next = text.charAt(i + 1);
+                if (!next || /\s/.test(next)) {
+                    if (buf.trim()) out.push(buf.trim());
+                    buf = '';
+                }
+            }
+        }
+        if (buf.trim()) out.push(buf.trim());
+        return out;
+    }
+
+    // Everything up to the last finished sentence, plus the partial tail. The
+    // tail stays buffered because the next chunk of the stream may continue it.
+    function takeSentences(buffer) {
+        var cut = -1;
+        for (var i = 0; i < buffer.length; i++) {
+            if (/[.!?।\n]/.test(buffer.charAt(i))) {
+                var next = buffer.charAt(i + 1);
+                if (!next || /\s/.test(next)) cut = i;
+            }
+        }
+        if (cut < 0) return { sentences: [], rest: buffer };
+        return {
+            sentences: splitSentences(buffer.slice(0, cut + 1)),
+            rest: buffer.slice(cut + 1)
+        };
+    }
+
     function chunkText(text) {
-        var parts = String(text).split(/(?<=[.!?।\n])\s+/);
+        var parts = splitSentences(String(text));
         var out = [];
         var buf = '';
         for (var i = 0; i < parts.length; i++) {
@@ -252,31 +290,77 @@
         if (TTS) window.speechSynthesis.cancel();
     }
 
-    function speak(text) {
-        if (!text || muted || !TTS) return Promise.resolve();
+    // A speaker that takes text as it arrives. The reply is streamed a sentence
+    // at a time, so the first sentence is audible while the model is still
+    // writing the second; speaking only after the whole reply landed added the
+    // entire generation time to the pause.
+    function makeSpeaker() {
         var mine = ++generation;
-        var chunks = chunkText(text);
-        return new Promise(function (resolve) {
-            var i = 0;
-            function next() {
-                if (mine !== generation || i >= chunks.length) return resolve();
-                var chunk = chunks[i++];
-                var u = new SpeechSynthesisUtterance(chunk);
-                var lang = langFor(chunk);
-                u.lang = lang;
-                u.rate = 1.03;
-                var voice = pickVoice(lang);
-                if (voice) u.voice = voice;
-                u.onend = next;
-                u.onerror = next;
-                window.speechSynthesis.speak(u);
+        var queue = [];
+        var ended = false;
+        var busy = false;
+        var resolveAll;
+        var done = new Promise(function (resolve) { resolveAll = resolve; });
+
+        function pump() {
+            if (mine !== generation) { queue.length = 0; resolveAll(); return; }
+            if (!TTS || muted) { queue.length = 0; if (ended) resolveAll(); return; }
+            if (!queue.length) {
+                busy = false;
+                if (ended) resolveAll();
+                return;
             }
+            var chunk = queue.shift();
+            var u = new SpeechSynthesisUtterance(chunk);
+            var lang = langFor(chunk);
+            u.lang = lang;
+            u.rate = 1.03;
+            var voice = pickVoice(lang);
+            if (voice) u.voice = voice;
+            u.onend = pump;
+            u.onerror = pump;
+            busy = true;
             setState('speaking', 'speaking the reply');
-            next();
-        });
+            window.speechSynthesis.speak(u);
+        }
+
+        return {
+            push: function (text) {
+                var clean = stripMarkup(text);
+                if (!clean) return;
+                // Long sentences are split so one utterance cannot hold the
+                // whole turn; short ones go out whole and start sooner.
+                var pieces = chunkText(clean);
+                for (var i = 0; i < pieces.length; i++) queue.push(pieces[i]);
+                if (!busy) pump();
+            },
+            end: function () { ended = true; if (!busy) pump(); },
+            done: done
+        };
+    }
+
+    // The model is asked for plain speech, but a stray marker must not be read
+    // out as "asterisk asterisk".
+    function stripMarkup(text) {
+        return String(text || '')
+            .replace(/[*_`#>]+/g, '')
+            .replace(/\[(.*?)\]\((.*?)\)/g, '$1')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function speak(text) {
+        var speaker = makeSpeaker();
+        speaker.push(text);
+        speaker.end();
+        return speaker.done;
     }
 
     // ----------------------------------------------------------- ask + reply
+    // The reply streams from /api/voice/chat, one sentence at a time, and each
+    // sentence is handed to the speaker the moment it is complete. Speaking
+    // only after the whole reply arrived put the entire generation time in
+    // front of the first word.
     function submit(text) {
         if (!text) return;
         if (abort) abort.abort();
@@ -289,11 +373,93 @@
         abort = new AbortController();
         var ctrl = abort;
 
-        fetch('/api/chat', {
+        var speaker = makeSpeaker();
+        var shown = '';
+        var tail = '';
+
+        function feed(delta) {
+            shown += delta;
+            pending.textContent = shown;
+            tail += delta;
+            var split = takeSentences(tail);
+            tail = split.rest;
+            for (var i = 0; i < split.sentences.length; i++) speaker.push(split.sentences[i]);
+        }
+
+        streamReply(text, ctrl.signal, feed).then(function (meta) {
+            if (meta && (meta.provider || meta.model)) {
+                setMeta('reply from ' + (meta.provider || 'unknown') + ' / ' + (meta.model || 'unknown'));
+            }
+            if (!shown.trim()) throw new Error('the model returned an empty reply');
+            if (tail.trim()) speaker.push(tail);
+            speaker.end();
+            return speaker.done;
+        }).then(afterTurn).catch(function (err) {
+            if (err && err.name === 'AbortError') return;
+            pending.textContent = 'Could not answer: ' + (err && err.message ? err.message : err);
+            setState('error', String(err && err.message ? err.message : err));
+            afterTurn();
+        });
+    }
+
+    function streamReply(text, signal, onDelta) {
+        return fetch('/api/voice/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
+            body: JSON.stringify({ message: text }),
+            signal: signal
+        }).then(function (res) {
+            if (res.status === 401) {
+                window.location.href = '/login';
+                throw new Error('not signed in');
+            }
+            if (!res.ok || !res.body || !res.body.getReader) return wholeReply(text, signal, onDelta);
+            return readStream(res.body, onDelta);
+        }, function (err) {
+            if (err && err.name === 'AbortError') throw err;
+            return wholeReply(text, signal, onDelta);
+        });
+    }
+
+    function readStream(body, onDelta) {
+        var reader = body.getReader();
+        var decoder = new TextDecoder();
+        var buffered = '';
+        var meta = {};
+
+        function step() {
+            return reader.read().then(function (chunk) {
+                if (chunk.done) return meta;
+                buffered += decoder.decode(chunk.value, { stream: true });
+                var at;
+                while ((at = buffered.indexOf('\n\n')) >= 0) {
+                    var frame = buffered.slice(0, at);
+                    buffered = buffered.slice(at + 2);
+                    var lines = frame.split('\n');
+                    for (var i = 0; i < lines.length; i++) {
+                        var line = lines[i];
+                        if (line.indexOf('data:') !== 0) continue;
+                        var payload;
+                        try { payload = JSON.parse(line.slice(5).trim()); } catch (e) { continue; }
+                        if (payload.error) throw new Error(payload.error);
+                        if (payload.delta) onDelta(payload.delta);
+                        if (payload.done) meta = { provider: payload.provider, model: payload.model };
+                    }
+                }
+                return step();
+            });
+        }
+        return step();
+    }
+
+    // An older deployment, or a stream that never opened, still answers: this is
+    // the plain endpoint, delivered as one delta.
+    function wholeReply(text, signal, onDelta) {
+        return fetch('/api/chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
             body: JSON.stringify({ message: text, autonomous: false }),
-            signal: ctrl.signal
+            signal: signal
         }).then(function (res) {
             if (res.status === 401) {
                 window.location.href = '/login';
@@ -301,21 +467,10 @@
             }
             return res.json().then(function (data) {
                 if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
-                return data;
+                var reply = data.response || data.message || '';
+                if (reply) onDelta(reply);
+                return { provider: data.provider, model: data.model };
             });
-        }).then(function (data) {
-            var reply = data.response || data.message || '';
-            if (!reply) throw new Error('the model returned an empty reply');
-            pending.textContent = reply;
-            if (data.provider || data.model) {
-                setMeta('reply from ' + (data.provider || 'unknown') + ' / ' + (data.model || 'unknown'));
-            }
-            return speak(reply).then(afterTurn);
-        }).catch(function (err) {
-            if (err && err.name === 'AbortError') return;
-            pending.textContent = 'Could not answer: ' + (err && err.message ? err.message : err);
-            setState('error', String(err && err.message ? err.message : err));
-            afterTurn();
         });
     }
 
@@ -431,7 +586,7 @@
             if (lvl > 0.10) { heardSpeech = true; quiet = 0; return; }
             if (!heardSpeech) return;
             quiet += 120;
-            if (quiet >= 1500) stopRecorder();
+            if (quiet >= 1100) stopRecorder();
         }, 120);
     }
 
