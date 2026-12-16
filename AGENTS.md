@@ -3102,3 +3102,39 @@ loses with `Updates were rejected` (the workflow pushed first). Confirm with
 `git clone https://hf:$HF_TOKEN@huggingface.co/spaces/GenesisNo/Genesis-Automaton`
 and read `deploy/sha.txt`; if it holds the merge sha, the Space is current and
 the manual failure was harmless.
+
+### A voice turn is streamed, because waiting for the whole reply is the wait
+
+Measured on prod before this change: transcription 6.4s (server path), chat
+3-5s for a short answer and 17.2s for a longer one, and nothing was spoken until
+the last token arrived. That is the difference a user hears when they compare it
+to ChatGPT: not features, latency.
+
+`POST /api/voice/chat` (`web/app.py`) streams one spoken turn as server-sent
+events and `voice.stream_reply()` (`genesis_protocol/integrations/voice.py`)
+produces it:
+
+- **The reply is written for the ear.** `VOICE_SYSTEM_PROMPT` asks for one or two
+  short sentences in Hinglish with no markdown. A short answer also generates
+  faster, and generation time is the pause.
+- **Gemini is streamed** (`streamGenerateContent?alt=sse`). Deltas go out as they
+  arrive. If Gemini fails before the first word, `_chain_reply` answers through
+  the canonical provider chain and the whole reply is emitted as one delta -
+  streaming is an optimisation, never a requirement.
+- **The client speaks per sentence.** `takeSentences()` buffers a partial
+  sentence and hands over each completed one, so the first sentence is audible
+  while the second is still being written. Measured locally: first audio 1.7-1.9s
+  for a normal question, 4.7s for a joke (the model thinks longer).
+- **The turn is still stored** in `chat_history` (`mode='voice'`), so follow-ups
+  have context and `/history` sees the conversation.
+
+Two traps worth keeping in mind:
+
+- **No regex lookbehind in `voice-live.js`.** Safari before 16.4 throws while
+  *parsing* a lookbehind, which would take the whole script down on exactly the
+  browser that needs the server path. `splitSentences()` is hand-written and
+  `test_the_page_has_no_regex_lookbehind` pins it.
+- **An SSE route must not buffer.** The response sets `X-Accel-Buffering: no`
+  and `Cache-Control: no-cache`; a proxy that buffers would hold the stream and
+  undo the point of it. Exceptions are logged, never echoed (`_sse` frames carry
+  only vetted text).

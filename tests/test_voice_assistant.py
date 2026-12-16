@@ -406,3 +406,143 @@ def test_script_uses_the_browser_voice_by_default():
     assert "speechSynthesis" in script
     assert "SpeechRecognition" in script
     assert "/api/voice/transcribe" in script, "the no-recognition fallback must exist"
+
+
+# ------------------------------------------------------------ the spoken reply
+# A voice turn is heard once and cannot be re-read, so it is written for the ear
+# and streamed a sentence at a time. These tests pin both halves: the prompt
+# asks for speech, and the route really streams rather than answering in one
+# blob.
+def test_the_voice_prompt_asks_for_speech_not_a_document():
+    prompt = voicemod.VOICE_SYSTEM_PROMPT.lower()
+    assert "spoken out loud" in prompt
+    assert "one or two short sentences" in prompt
+    assert "no markdown" in prompt
+    assert "never mention these" in prompt
+
+
+def test_stream_reply_emits_deltas_from_a_gemini_stream(monkeypatch):
+    sse = [
+        'data: {"candidates":[{"content":{"parts":[{"text":"Namaste. "}]}}]}',
+        'data: {"candidates":[{"content":{"parts":[{"text":"Main GLUTEN hoon."}]}}]}',
+    ]
+
+    class _Stream:
+        status_code = 200
+
+        def iter_lines(self):
+            return iter(sse)
+
+        def read(self):
+            return b""
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    class _Client:
+        def stream(self, method, url, headers=None, json=None):
+            assert "streamGenerateContent" in url
+            assert json["systemInstruction"]["parts"][0]["text"] == voicemod.VOICE_SYSTEM_PROMPT
+            return _Stream()
+
+    events = list(voicemod.stream_reply("Tum kaun ho?", api_key="k", client=_Client()))
+    deltas = [v for k, v in events if k == "delta"]
+    assert "".join(deltas) == "Namaste. Main GLUTEN hoon."
+    assert events[-1][0] == "meta"
+    assert events[-1][1]["provider"] == "gemini"
+
+
+def test_stream_reply_falls_back_to_the_chain_when_the_stream_yields_nothing(monkeypatch):
+    class _Dead:
+        status_code = 500
+
+        def read(self):
+            return b""
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    class _Client:
+        def stream(self, *a, **kw):
+            return _Dead()
+
+    monkeypatch.setattr(
+        voicemod, "_chain_reply", lambda message, history: ("Poore jawab ek saath.", "groq", "gpt-oss-20b")
+    )
+    events = list(voicemod.stream_reply("hi", api_key="k", client=_Client()))
+    assert [v for k, v in events if k == "delta"] == ["Poore jawab ek saath."]
+    assert events[-1][1]["provider"] == "groq"
+
+
+def test_stream_reply_reports_a_vetted_sentence_when_everything_fails(monkeypatch):
+    def boom(message, history):
+        raise voicemod.VoiceUnavailable("upstream 500 body with a key sk-live-123")
+
+    monkeypatch.setattr(voicemod, "_chain_reply", boom)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    events = list(voicemod.stream_reply("hi", api_key=""))
+    assert events == [("error", voicemod.DEFAULT_UNAVAILABLE)]
+
+
+def test_voice_chat_requires_login(client):
+    response = client.post("/api/voice/chat", json={"message": "hi"})
+    assert response.status_code == 401
+
+
+def test_voice_chat_rejects_an_empty_message(client, no_key):
+    _login(client)
+    response = client.post("/api/voice/chat", json={"message": "   "})
+    assert response.status_code == 400
+
+
+def test_voice_chat_streams_server_sent_events(client, no_key, monkeypatch):
+    def fake(message, history=None, **kwargs):
+        yield "delta", "Namaste. "
+        yield "delta", "Main GLUTEN hoon."
+        yield "meta", {"provider": "gemini", "model": "gemini-2.5-flash"}
+
+    monkeypatch.setattr(voicemod, "stream_reply", fake)
+    _login(client)
+    response = client.post("/api/voice/chat", json={"message": "Tum kaun ho?"})
+    assert response.status_code == 200
+    assert response.mimetype == "text/event-stream"
+    body = response.get_data(as_text=True)
+    assert 'data: {"delta": "Namaste. "}' in body
+    assert '"done": true' in body
+    assert '"provider": "gemini"' in body
+
+
+def test_voice_chat_never_echoes_an_exception_detail(client, no_key, monkeypatch):
+    def exploding(message, history=None, **kwargs):
+        yield "delta", "kuch "
+        raise RuntimeError("upstream said: key sk-live-abcdef rejected")
+
+    monkeypatch.setattr(voicemod, "stream_reply", exploding)
+    _login(client)
+    body = client.post("/api/voice/chat", json={"message": "hi"}).get_data(as_text=True)
+    assert "sk-live-abcdef" not in body
+    assert voicemod.DEFAULT_UNAVAILABLE in body
+
+
+def test_the_page_streams_instead_of_waiting_for_the_whole_reply():
+    script = SCRIPT.read_text()
+    assert "/api/voice/chat" in script
+    assert "function readStream" in script
+    assert "function takeSentences" in script
+    # The whole-reply path stays as a fallback, it must not be the only one.
+    assert "/api/chat" in script
+    assert "speaker.push" in script
+
+
+def test_the_page_has_no_regex_lookbehind():
+    """Safari before 16.4 throws on lookbehind while parsing, which would take
+    the whole script down on the browser that depends on the server path."""
+    script = SCRIPT.read_text()
+    assert "(?<=" not in script
+    assert "(?<!" not in script
