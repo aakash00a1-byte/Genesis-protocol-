@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="dark">
+    <meta name="view-transition" content="same-origin">
     <title>{% block title %}GLUTEN{% endblock %}</title>
     <meta name="robots" content="noindex">
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/genesis-mark.svg') }}">
@@ -68,6 +69,9 @@
     {% block extra_head %}{% endblock %}
 </head>
 <body class="gx-body">
+    <div class="gx-aura" aria-hidden="true"></div>
+    <div class="gx-grain" aria-hidden="true"></div>
+    <div class="auth-halo" aria-hidden="true"></div>
     <main class="auth-card">
         <div class="auth-brand">
             <span class="gx-mark" aria-hidden="true"><svg viewBox="0 0 108 108" focusable="false"><rect width="108" height="108" rx="24" fill="#0A1000"/><circle cx="54" cy="54" r="44" fill="#C6FF3D" opacity=".14"/><circle cx="54" cy="54" r="31" fill="none" stroke="#C6FF3D" stroke-width="2" opacity=".6"/><path d="M68.1,39.9 A20,20 0 1,0 74,54" fill="none" stroke="#EAF7D8" stroke-width="6" stroke-linecap="round"/><path d="M60,54 H74" stroke="#EAF7D8" stroke-width="6" stroke-linecap="round"/></svg></span>

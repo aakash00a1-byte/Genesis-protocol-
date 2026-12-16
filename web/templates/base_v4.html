@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="dark">
+    <meta name="view-transition" content="same-origin">
     <title>{% block title %}GLUTEN{% endblock %}</title>
     <meta name="description" content="{% block description %}GLUTEN — a governed AI agent with multi-provider routing, persistent memory and an authority gate on every action.{% endblock %}">
     <meta property="og:type" content="website">
@@ -27,6 +28,8 @@
     {% block extra_head %}{% endblock %}
 </head>
 <body class="gx-body">
+    <div class="gx-aura" aria-hidden="true"></div>
+    <div class="gx-grain" aria-hidden="true"></div>
     {% set is_admin = session.get('role') == 'admin' %}
     <div class="gx-shell" id="gxShell">
         <aside class="gx-rail" id="gxRail" aria-label="Primary">

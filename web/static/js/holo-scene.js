@@ -124,6 +124,109 @@
       }
     },
 
+    /* A real 3D wireframe sphere: latitude and longitude circles projected
+       through a rotating camera, split into a dim back half and a lit front
+       half, with a scanning band and orbiting nodes. This is the scene that
+       gives the hero depth instead of a flat ring. */
+    lattice: function (ctx, w, h, t, k) {
+      var cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.37;
+      var ry = t * 0.00021, rx = -0.38 + Math.sin(t * 0.00012) * 0.09;
+      var cosY = Math.cos(ry), sinY = Math.sin(ry);
+      var cosX = Math.cos(rx), sinX = Math.sin(rx);
+
+      function project(x, y, z) {
+        var x1 = x * cosY + z * sinY;
+        var z1 = -x * sinY + z * cosY;
+        var y1 = y * cosX - z1 * sinX;
+        var z2 = y * sinX + z1 * cosX;
+        var persp = 2.5 / (2.5 + z2);
+        return { x: cx + x1 * persp * R, y: cy + y1 * persp * R, z: z2 };
+      }
+
+      function stroke(points, colour, alpha, width) {
+        if (points.length < 2) return;
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        for (var i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
+        ctx.strokeStyle = rgba(colour, alpha);
+        ctx.lineWidth = width;
+        ctx.stroke();
+      }
+
+      /* One closed curve, split where it passes behind the sphere so the back
+         half reads as distance rather than as a second, wrong ring. */
+      function circle(pointAt, samples, colour, alpha, width) {
+        var front = [], back = [];
+        for (var i = 0; i <= samples; i++) {
+          var p = pointAt((i / samples) * Math.PI * 2);
+          (p.z <= 0 ? front : back).push(p);
+        }
+        stroke(back, colour, alpha * 0.34, width);
+        stroke(front, colour, alpha, width);
+      }
+
+      var halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 1.5);
+      halo.addColorStop(0, rgba(C.cyan, 0.10 + 0.10 * k));
+      halo.addColorStop(1, rgba(C.cyan, 0));
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 1.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // latitudes
+      for (var la = -60; la <= 60; la += 30) {
+        (function (latDeg) {
+          var lat = latDeg * Math.PI / 180, r = Math.cos(lat), yy = Math.sin(lat);
+          circle(function (a) { return project(Math.cos(a) * r, yy, Math.sin(a) * r); },
+            64, latDeg === 0 ? C.accent : C.cyan, latDeg === 0 ? 0.5 : 0.22, latDeg === 0 ? 1.6 : 1);
+        })(la);
+      }
+
+      // longitudes
+      for (var lo = 0; lo < 180; lo += 30) {
+        (function (lonDeg) {
+          var lon = lonDeg * Math.PI / 180, cl = Math.cos(lon), sl = Math.sin(lon);
+          circle(function (a) {
+            return project(Math.sin(a) * cl, Math.cos(a), Math.sin(a) * sl);
+          }, 64, C.cyan, 0.2, 1);
+        })(lo);
+      }
+
+      // scanning band: the one bright latitude that travels up and down
+      var bandLat = Math.sin(t * 0.00055) * 0.85;
+      var bandR = Math.cos(Math.asin(bandLat));
+      circle(function (a) {
+        return project(Math.cos(a) * bandR, bandLat, Math.sin(a) * bandR);
+      }, 64, C.accent, 0.55 + 0.25 * k, 1.6);
+
+      // nodes pinned to the surface, brighter when they face the camera
+      var nodes = [
+        [0.62, 0.35, 0.70], [-0.55, 0.55, 0.62], [0.20, -0.78, 0.59],
+        [-0.72, -0.18, 0.67], [0.80, -0.30, -0.52], [-0.30, 0.86, -0.41],
+        [0.15, 0.20, 0.97], [-0.85, 0.10, 0.52]
+      ];
+      for (var n = 0; n < nodes.length; n++) {
+        var v = nodes[n];
+        var len = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) || 1;
+        var p = project(v[0] / len, v[1] / len, v[2] / len);
+        var front = p.z <= 0;
+        var hue = n % 3 === 0 ? C.accent : C.violet;
+        var pulse = 0.6 + 0.4 * Math.sin(t * 0.0016 + n);
+        var rad = front ? 9 + 2 * pulse : 5;
+        var glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad);
+        glow.addColorStop(0, rgba(hue, front ? 0.5 * pulse : 0.18));
+        glow.addColorStop(1, rgba(hue, 0));
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, front ? 2.2 : 1.4, 0, Math.PI * 2);
+        ctx.fillStyle = rgba(hue, front ? 0.95 : 0.4);
+        ctx.fill();
+      }
+    },
+
     wave: function (ctx, w, h, t, k) {
       for (var s = 0; s < 3; s++) {
         ctx.beginPath();
@@ -452,10 +555,60 @@
     });
   }
 
+  /* The page-wide cursor light. One listener, one variable pair; the overlay
+     itself is pure CSS and follows the pointer with a slow ease. */
+  function initAura() {
+    if (reduceMotion.matches || !window.matchMedia('(hover: hover)').matches) return;
+    var pending = false, px = 50, py = 24;
+    document.addEventListener('pointermove', function (e) {
+      px = (e.clientX / window.innerWidth) * 100;
+      py = (e.clientY / window.innerHeight) * 100;
+      if (pending) return;
+      pending = true;
+      requestAnimationFrame(function () {
+        pending = false;
+        root.style.setProperty('--px', px.toFixed(2) + '%');
+        root.style.setProperty('--py', py.toFixed(2) + '%');
+      });
+    }, { passive: true });
+  }
+
+  /* Reveal on scroll. The templates already emit data-gx-reveal and
+     data-gx-delay, and nothing ever read them, so every panel arrived with a
+     stagger that did not exist. The hiding rule is gated on the attribute this
+     sets, so a page whose JS never runs shows all of its content. */
+  function initReveal() {
+    var els = document.querySelectorAll('[data-gx-reveal], [data-reveal]');
+    if (!els.length) return;
+    Array.prototype.forEach.call(els, function (el) {
+      var delay = el.getAttribute('data-gx-delay');
+      if (delay) el.style.setProperty('--reveal-delay', delay + 'ms');
+      el.setAttribute('data-reveal', '');
+    });
+    root.setAttribute('data-reveal-ready', '');
+    if (reduceMotion.matches || !('IntersectionObserver' in window)) {
+      Array.prototype.forEach.call(els, function (el) { el.classList.add('is-in'); });
+      return;
+    }
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add('is-in');
+        io.unobserve(entry.target);
+      });
+    }, { rootMargin: '0px 0px -6% 0px', threshold: 0.05 });
+    Array.prototype.forEach.call(els, function (el) {
+      // Anything already on screen at load is revealed in the first callback.
+      io.observe(el);
+    });
+  }
+
   function boot() {
     initScenes();
     initSpotlight();
     initTilt();
+    initAura();
+    initReveal();
   }
 
   if (document.readyState === 'loading') {

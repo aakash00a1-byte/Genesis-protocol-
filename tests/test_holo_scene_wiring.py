@@ -16,7 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES = ROOT / "web/templates"
 CSS_DIR = ROOT / "web/static/css"
 BASE = TEMPLATES / "base_v4.html"
+AUTH_BASE = TEMPLATES / "auth_base.html"
 SCENE_JS = ROOT / "web/static/js/holo-scene.js"
+CSS = CSS_DIR / "genesis-ui.css"
 
 
 def _read(path: Path) -> str:
@@ -82,3 +84,33 @@ def test_the_renderer_never_invents_a_live_state():
     source = _read(SCENE_JS)
     assert "if (!url) return;" in source
     assert "unreachable" in source
+
+
+def test_both_shells_carry_the_decoration_layers():
+    for shell in (BASE, AUTH_BASE):
+        text = _read(shell)
+        assert "gx-aura" in text, f"{shell.name} lost the pointer light"
+        assert "gx-grain" in text, f"{shell.name} lost the grain layer"
+        assert 'name="view-transition"' in text, f"{shell.name} lost cross-page transitions"
+
+
+def test_the_reveal_attributes_the_templates_emit_are_actually_read():
+    """`data-gx-reveal` and `data-gx-delay` were emitted by the templates and
+    read by nothing, so every panel arrived with a stagger that did not exist."""
+    source = _read(SCENE_JS)
+    assert "data-gx-reveal" in source
+    assert "data-gx-delay" in source
+
+
+def test_reveal_cannot_hide_content_when_the_script_never_runs():
+    """The hiding rule must be gated on the attribute the script sets, or a JS
+    failure leaves a blank page instead of a plain one."""
+    css = _read(CSS)
+    assert "html[data-reveal-ready] [data-reveal]" in css
+    bare = [line for line in css.splitlines() if line.strip() == "[data-reveal] {"]
+    assert not bare, "an ungated [data-reveal] rule would hide content without JS"
+
+
+def test_the_auth_shell_has_its_own_light():
+    assert "auth-halo" in _read(AUTH_BASE)
+    assert ".auth-halo" in _read(CSS)
