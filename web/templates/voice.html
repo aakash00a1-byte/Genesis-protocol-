@@ -202,8 +202,32 @@
     .vz-meta__k { color: var(--accent); letter-spacing: .1em; text-transform: uppercase; margin-right: 6px; }
 
     @media (max-width: 860px) {
-        .vz-stage { grid-template-columns: 1fr; }
-        .vz-log { max-height: 320px; }
+        .vz-stage { grid-template-columns: 1fr; padding: 12px; gap: 12px; }
+        .vz-orb-wrap { min-height: 170px; }
+        .vz-orb { height: 130px; }
+        .vz-log-wrap { min-height: 150px; }
+        .vz-log { max-height: 240px; }
+        /* One full-width button is easier to hit with a thumb than a small pill
+           next to two toggles. */
+        .vz-mic { width: 100%; padding: 18px 24px; }
+        /* The action bar stays reachable with a thumb: on a phone the console is
+           taller than one screen, and Talk must never be the thing you scroll
+           for. Sits just above the tab bar. */
+        .vz-controls {
+            gap: 10px;
+            position: sticky;
+            bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+            z-index: 6;
+            margin-top: 10px;
+            padding: 10px 0 4px;
+            background: linear-gradient(180deg, rgba(8, 5, 6, 0), rgba(8, 5, 6, 0.94) 26%);
+            backdrop-filter: blur(6px);
+        }
+        .vz-switches { flex: 1 1 100%; }
+        .vz-toggle { flex: 1 1 0; text-align: center; }
+        .vz-selects { flex: 1 1 100%; }
+        .vz-field { flex: 1 1 0; }
+        .vz-field .input { min-width: 0; width: 100%; }
     }
 </style>
 <script src="{{ url_for('static', filename='js/views.js', v=asset_version) }}"></script>

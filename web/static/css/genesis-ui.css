@@ -1145,6 +1145,11 @@ tr:last-child td { border-bottom: 0; }
 }
 
 /* ------------------------------------------------------------ responsive -- */
+
+/* ------------------------------------------------------------ tab bar -- */
+/* Phone navigation. Hidden above 1024px, where the rail is always visible. */
+.gx-tabbar { display: none; }
+
 @media (max-width: 1024px) {
     .gx-shell { grid-template-columns: minmax(0, 1fr); }
 
@@ -1170,14 +1175,92 @@ tr:last-child td { border-bottom: 0; }
     }
     .gx-shell.is-rail-open ~ .gx-scrim,
     .gx-scrim.is-open { opacity: 1; pointer-events: auto; }
+
+    /* The bar sits in the thumb zone and clears the home indicator. The scrim
+       (z 35) stays under it, so the drawer opens over the bar. */
+    .gx-tabbar {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: 1fr;
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 40;
+        padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+        background: linear-gradient(180deg, rgba(12, 6, 7, 0.88), rgba(8, 5, 6, 0.98));
+        backdrop-filter: blur(18px) saturate(140%);
+        -webkit-backdrop-filter: blur(18px) saturate(140%);
+        border-top: 1px solid var(--line);
+    }
+
+    .gx-tab {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        min-height: 52px;
+        padding: 6px 4px;
+        border: 0;
+        border-radius: 12px;
+        background: none;
+        color: var(--text-dim);
+        font: inherit;
+        font-size: 0.72rem;
+        letter-spacing: 0.02em;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .gx-tab__icon { font-size: 1.2rem; line-height: 1; }
+    .gx-tab:active { background: rgba(255, 236, 236, 0.06); }
+    .gx-tab.is-active {
+        color: var(--accent);
+        background: rgba(255, 59, 48, 0.12);
+        box-shadow: inset 0 0 0 1px var(--accent-line);
+    }
+
+    .gx-content { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+
+    /* Chat is the page a phone opens to type, so the composer stays at the
+       thumb instead of sitting at the end of a long page. */
+    .composer {
+        position: sticky;
+        bottom: calc(65px + env(safe-area-inset-bottom, 0px));
+        z-index: 6;
+        padding: 10px var(--pad) 12px;
+    }
+    /* "Enter to send · Shift+Enter" is a keyboard hint; the model label is live
+       state and stays. */
+    .composer-hint span:first-child { display: none; }
+
+    /* The console's nine readouts are one screen on a phone. Same values, half
+       the height. */
+    .console-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .console-stat { padding: 10px 12px; }
+    .console-stat strong { font-size: 0.95rem; overflow-wrap: anywhere; }
 }
 
 @media (max-width: 720px) {
     :root { --pad: 16px; --topbar: 58px; }
     .gx-topbar__sub { display: none; }
+    /* A long page name must not wrap inside a fixed-height bar. */
+    .gx-topbar__id { min-width: 0; }
+    .gx-topbar__title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     h1 { font-size: 1.3rem; }
     .grid, .vx-grid { grid-template-columns: minmax(0, 1fr); }
     .setting-row { grid-template-columns: minmax(0, 1fr); }
+
+    /* 16px is the smallest size iOS Safari will not zoom into on focus. */
+    input, select, textarea { font-size: 16px; }
+
+    /* Anything you tap should be at least a fingertip tall. */
+    .gx-btn, .btn, .vx-btn { min-height: 44px; }
+    .gx-iconbtn { min-width: 44px; min-height: 44px; }
+
+    /* On a narrow phone the signed-in name squeezes the page title to nothing.
+       Runtime state and sign-out stay. */
+    .gx-topbar__actions .gx-badge:not(#gxRuntimeBadge) { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2077,6 +2160,43 @@ tr:last-child td { border-bottom: 0; }
 @media (max-width: 860px) {
     .holo-hero { grid-template-columns: minmax(0, 1fr); padding: 20px; }
     .holo-hero__scene { grid-column: 1; grid-row: 2; }
+}
+
+/* Hero panels on a phone. Three templates render one (.vx-hero, .holo-hero,
+   .gx-hero) and each stacked its scene under the text, so the first screen was
+   all hero and none page. The scene stays painted - a hero that promises one
+   has to show one - it just stops being the biggest thing on the screen. */
+@media (max-width: 720px) {
+    .holo-hero,
+    .gx-hero {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+        padding: 16px 16px 14px;
+        border-radius: var(--r);
+    }
+    .holo-hero__scene,
+    .gx-hero__media {
+        grid-column: 1;
+        grid-row: 2;
+        height: 110px;
+        min-height: 0;
+    }
+    .holo-hero__scene canvas,
+    .gx-hero__media canvas { height: 110px; min-height: 0; max-height: 110px; }
+    .holo-hero__caption { font-size: 0.55rem; line-height: 1.4; }
+    .holo-hero__body,
+    .gx-hero__body { gap: 8px; grid-column: 1; }
+    .holo-hero__title,
+    .gx-hero__title { font-size: 1.45rem; }
+    .holo-hero__lede,
+    .gx-hero__text {
+        font-size: 0.95rem;
+        line-height: 1.5;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+    }
 }
 .holo-eyebrow {
     color: var(--accent);

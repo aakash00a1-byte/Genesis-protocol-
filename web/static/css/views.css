@@ -276,6 +276,27 @@
   .vx-hero canvas { grid-column: 1; grid-row: 2; min-height: 170px; }
 }
 
+/* A phone screen is the budget. The hero was a full screen of prose plus a
+   scene, so the page's own content started below the fold. The scene is capped,
+   not removed: it is painted, and a hero that promises one has to show one. */
+@media (max-width: 720px) {
+  .vx-hero { padding: 16px 16px 14px; gap: 12px; border-radius: var(--r); }
+  .vx-hero canvas { grid-column: 1; grid-row: 2; height: 110px; min-height: 0; max-height: 110px; }
+  .vx-hero__text { gap: 8px; max-width: none; }
+  .vx-hero__text h1 { font-size: 1.45rem; }
+  /* Two lines of context, not five: the phone's fold belongs to the page. */
+  .vx-hero__text p {
+    font-size: 0.95rem;
+    line-height: 1.5;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .vx-hero__meaning { font-size: 0.85rem; }
+  .vx-hero__foot { font-size: 0.72rem; }
+}
+
 .vx-hero__meaning {
   display: inline-flex;
   align-items: baseline;
