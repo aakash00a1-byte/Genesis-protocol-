@@ -14,6 +14,13 @@
 
 /* ---------------------------------------------------------------- tokens -- */
 :root {
+    /* Written at runtime by holo-scene.js (pointer light and the reveal
+       stagger). Declared here so every `var()` has a defined default and a
+       page without JS still renders the intended still frame. */
+    --px: 62%;
+    --py: 18%;
+    --reveal-delay: 0ms;
+
     color-scheme: dark;
 
     /* Surfaces: near-black with a faint green cast, so the accent reads warm. */
@@ -605,6 +612,12 @@ textarea::placeholder { color: var(--text-dim); }
     color: var(--text-dim);
     font-size: 0.8rem;
     line-height: 1.5;
+}
+
+/* A caption is its own line. Inline, two of them (model + reason) ran together
+   as "no model reportedno credential configured". */
+.gx-card__meta {
+    display: block;
 }
 
 .gx-card__value {
@@ -2082,3 +2095,147 @@ tr:last-child td { border-bottom: 0; }
 
 /* Cards that hold a single big number read better as a stat. */
 .vx-search { display: flex; gap: 8px; margin-bottom: 14px; }
+
+/* ---------------------------------------------------------------------------
+   Depth layer: the light that follows the pointer, film grain, scroll reveal
+   and cross-page transitions. Everything here is decoration and every rule
+   degrades to a plain, complete page when motion is reduced or JS is absent.
+   --------------------------------------------------------------------------- */
+
+/* Cursor light. `--px`/`--py` are written by holo-scene.js; with no pointer the
+   gradient sits at its default spot and simply reads as one more light source. */
+.gx-aura {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(
+        26vmax 26vmax at var(--px, 62%) var(--py, 18%),
+        rgba(198, 255, 61, 0.075),
+        rgba(108, 198, 255, 0.035) 38%,
+        transparent 66%
+    );
+}
+
+/* Film grain: one static tile, so it costs a single paint and never repaints. */
+.gx-grain {
+    position: fixed;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    opacity: 0.035;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Reveal. The hiding rule is gated on the attribute the script sets, so a page
+   whose JS never runs shows all of its content instead of a blank column. */
+html[data-reveal-ready] [data-reveal] {
+    opacity: 0;
+    transform: translateY(16px);
+}
+
+html[data-reveal-ready] [data-reveal].is-in {
+    opacity: 1;
+    transform: none;
+    transition:
+        opacity 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) var(--reveal-delay, 0ms),
+        transform 0.65s cubic-bezier(0.2, 0.7, 0.2, 1) var(--reveal-delay, 0ms);
+}
+
+/* Cross-page transitions: the rail and the top bar stay put while the content
+   cross-fades, so navigation reads as one app rather than as a reload. */
+@view-transition { navigation: auto; }
+
+.gx-rail { view-transition-name: gx-rail; }
+.gx-topbar { view-transition-name: gx-topbar; }
+
+::view-transition-old(root) { animation: gx-vt-out 0.16s ease both; }
+::view-transition-new(root) { animation: gx-vt-in 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+
+@keyframes gx-vt-out {
+    to { opacity: 0; }
+}
+
+@keyframes gx-vt-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: none; }
+}
+
+/* Numbers in a column, so a live counter does not jitter its own layout. */
+.gx-card__value,
+.gx-kv__value,
+.gx-badge,
+td {
+    font-variant-numeric: tabular-nums;
+}
+
+/* A press that feels pressed. */
+.gx-btn:active,
+.gx-iconbtn:active {
+    transform: translateY(1px) scale(0.994);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[data-reveal-ready] [data-reveal],
+    html[data-reveal-ready] [data-reveal].is-in {
+        opacity: 1;
+        transform: none;
+        transition: none;
+    }
+
+    .gx-aura { display: none; }
+
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+        animation: none;
+    }
+}
+
+/* The sign-in page gets the same light as the app: one ring turning behind the
+   card and a soft core, so the first screen is not a card floating in nothing. */
+.auth-halo {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    width: min(118vmin, 880px);
+    height: min(118vmin, 880px);
+    transform: translate(-50%, -50%);
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(circle at 50% 50%, rgba(198, 255, 61, 0.10), transparent 58%);
+}
+
+.auth-halo::before {
+    content: "";
+    position: absolute;
+    inset: 4%;
+    border-radius: 50%;
+    background: conic-gradient(
+        from 0deg,
+        transparent 0deg 14deg,
+        rgba(198, 255, 61, 0.55) 28deg,
+        transparent 48deg 200deg,
+        rgba(108, 198, 255, 0.45) 214deg,
+        transparent 236deg 360deg
+    );
+    /* `closest-side`, not the default `farthest-corner`: on a square box the
+       corner radius is 1.41x the inscribed one, so a band near 95% fell outside
+       the circle and the ring never painted at all. */
+    -webkit-mask-image: radial-gradient(circle closest-side, transparent 0 86%, #000 88% 92%, transparent 94%);
+    mask-image: radial-gradient(circle closest-side, transparent 0 86%, #000 88% 92%, transparent 94%);
+    animation: holo-spin 28s linear infinite;
+    opacity: 0.6;
+}
+
+.auth-halo::after {
+    content: "";
+    position: absolute;
+    inset: 16%;
+    border-radius: 50%;
+    border: 1px solid rgba(108, 198, 255, 0.16);
+    box-shadow: inset 0 0 90px rgba(108, 198, 255, 0.10);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .auth-halo::before { animation: none; }
+}

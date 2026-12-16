@@ -2981,3 +2981,38 @@ the light. A page audit found the real cause, and it was not taste:
 Design rules kept from the single-system rewrite: new colour is a token in
 `:root`, never a literal; `overflow-x: clip` (not `hidden`) so sticky panels keep
 working; and no year in branding (`test_holo_branding.py` rejects it).
+
+## The depth layer (2026-11-24)
+
+The UI moved from "styled" to "lit". Everything below is decoration and each
+piece degrades to a complete, static page when motion is reduced or JS never
+runs.
+
+- **`lattice` is a real 3D scene.** `web/static/js/holo-scene.js` gained a
+  wireframe sphere: latitude and longitude circles projected through a rotating
+  camera, each circle split where it passes behind the sphere (dim back half,
+  lit front half), a scanning latitude band, and nodes that brighten as they
+  face the camera. The landing hero uses it (`index_v4.html` sets
+  `holo_scene = 'lattice'`); the control room keeps `orbit`.
+- **Cursor light + film grain** are two fixed layers emitted by both shells
+  (`base_v4.html`, `auth_base.html`): `.gx-aura` reads `--px`/`--py`, which the
+  script writes on `pointermove`; `.gx-grain` is one static SVG-noise tile.
+  Both are `pointer-events: none`, and the aura is hidden under reduced motion.
+- **Scroll reveal was dead markup.** Templates have emitted `data-gx-reveal`
+  and `data-gx-delay` for a while and nothing read them, so every panel arrived
+  with a stagger that did not exist. `initReveal()` now applies both. The
+  hiding rule is gated on `html[data-reveal-ready]`, an attribute the script
+  sets itself, so a JS failure shows content instead of a blank column. There
+  is a regression test for that gating.
+- **Cross-page transitions.** `@view-transition { navigation: auto }` plus
+  `view-transition-name` on `.gx-rail` and `.gx-topbar`, so the shell holds
+  still while the content cross-fades. Unsupported browsers just reload.
+- **Runtime CSS variables are declared in `:root`** (`--px`, `--py`,
+  `--reveal-delay`). `tests/test_design_parity.py` requires every `var()` to
+  have a definition, and an undefined one is a real bug, not a lint nit.
+- **Two mask gotchas, both hit here.** A `radial-gradient(circle, ...)` mask
+  defaults to `farthest-corner`, whose radius on a square box is 1.41x the
+  inscribed one; a band near 95% therefore fell outside the circle and the
+  `.auth-halo` ring never painted. Use `closest-side`. And `.gx-card__meta` had
+  no `display`, so a card with two captions rendered
+  `no model reportedno credential configured` on one line; it is `block` now.
