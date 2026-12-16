@@ -42,7 +42,7 @@
         </div>
     </div>
     <canvas id="lat3d" height="430"
-            style="width:100%;display:block;margin-top:12px;border:1px solid rgba(124,255,203,.22);border-radius:12px;background:radial-gradient(circle at 50% 45%,#071018 0%,#04050a 65%,#020306 100%);cursor:grab;touch-action:none"></canvas>
+            style="width:100%;display:block;margin-top:12px;border:1px solid rgba(255,176,138,.22);border-radius:12px;background:radial-gradient(circle at 50% 45%,#0a0608 0%,#04050a 65%,#020306 100%);cursor:grab;touch-action:none"></canvas>
     <div id="lat3dOut" style="font-family:ui-monospace,monospace;font-size:12px;color:var(--muted,#94a3b8);margin-top:8px">
         Click inside the cube to place a target.
     </div>
@@ -58,7 +58,7 @@
         Canvas pe kahin bhi click karo. Har grid point check karke sabse paas ka dhoondha jaata hai — exact, koi guess nahi.
     </div>
     <canvas id="lat2d" width="640" height="300"
-            style="width:100%;max-width:640px;height:auto;border:1px solid rgba(124,255,203,.25);border-radius:10px;background:#05060a;cursor:crosshair"></canvas>
+            style="width:100%;max-width:640px;height:auto;border:1px solid rgba(255,176,138,.25);border-radius:10px;background:#05060a;cursor:crosshair"></canvas>
     <div id="lat2dOut" style="font-family:ui-monospace,monospace;font-size:12px;color:var(--muted,#94a3b8);margin-top:8px">
         Click the grid to place a target.
     </div>
@@ -214,7 +214,7 @@
             var a = (i * 2.399963) % (Math.PI * 2);
             var rad = 0.18 + (i % 11) / 26;
             x3.globalAlpha = 0.05 + (i % 5) * 0.02;
-            x3.fillStyle = '#7cffcb';
+            x3.fillStyle = '#ffb08a';
             x3.fillRect(w / 2 + Math.cos(a + now / 9000) * w * rad, h / 2 + Math.sin(a + now / 7000) * h * rad, 1.6, 1.6);
         }
         x3.restore();
@@ -235,7 +235,7 @@
                 var q = byCoord[nb.join(',')];
                 if (!q) continue;
                 var depth = ((o.p.z + q.z) / 2 + 1) / 2;
-                x3.strokeStyle = 'rgba(124,255,203,' + (0.16 * (1 - depth)).toFixed(3) + ')';
+                x3.strokeStyle = 'rgba(255,176,138,' + (0.16 * (1 - depth)).toFixed(3) + ')';
                 x3.beginPath(); x3.moveTo(o.p.x, o.p.y); x3.lineTo(q.x, q.y); x3.stroke();
             }
         });
@@ -263,7 +263,7 @@
                 x3.shadowBlur = 0;
             } else {
                 x3.globalAlpha = scanned ? Math.min(1, alpha + 0.35) : alpha;
-                x3.fillStyle = scanned ? '#a8f5ff' : '#7cffcb';
+                x3.fillStyle = scanned ? '#ffc7a8' : '#ffb08a';
                 x3.beginPath(); x3.arc(o.p.x, o.p.y, size, 0, Math.PI * 2); x3.fill();
             }
         });
@@ -385,7 +385,7 @@
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         for (var gx = 0; gx <= canvas.width; gx += N) {
             for (var gy = 0; gy <= canvas.height; gy += N) {
-                ctx.fillStyle = 'rgba(124,255,203,0.35)';
+                ctx.fillStyle = 'rgba(255,176,138,0.35)';
                 ctx.fillRect(gx, gy, 1.4, 1.4);
             }
         }
@@ -398,7 +398,7 @@
         ctx.stroke();
         ctx.fillStyle = '#ffd60a';
         ctx.beginPath(); ctx.arc(near.x, near.y, 4, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#7cffcb';
+        ctx.fillStyle = '#ffb08a';
         ctx.beginPath(); ctx.arc(target.x, target.y, 3, 0, Math.PI * 2); ctx.fill();
     }
 

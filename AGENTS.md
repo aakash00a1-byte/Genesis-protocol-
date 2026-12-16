@@ -3016,3 +3016,32 @@ runs.
   `.auth-halo` ring never painted. Use `closest-side`. And `.gx-card__meta` had
   no `display`, so a card with two captions rendered
   `no model reportedno credential configured` on one line; it is `block` now.
+
+## The palette is signal red on black (2026-11-24)
+
+The UI is no longer acid lime. It is one accent — signal red — on near-black,
+and the accent is treated as a signal, not a wash.
+
+- **Tokens** (`genesis-ui.css` `:root`): `--accent: #ff3b30`, with
+  `--accent-2: #ff2e88` used **only** inside a gradient together with the
+  accent. `--ink #080506`, `--surface #100a0a`, `--surface-2 #150e0e`,
+  `--surface-3 #1b1212` are black with a red cast. Text is warm-neutral
+  (`#f2eaea` / `#c6b8b8` / `#8b7d7d`).
+- **Holo light**: `--holo-cyan` is now ember `#ff7a3d` and `--holo-violet` is
+  magenta `#ff2e88`, so every glow, edge and scene stays in the red family.
+  The canvas reads those tokens at boot, so the scenes follow the palette
+  automatically — do not hardcode a colour in `holo-scene.js`.
+- **Status**: `--ok` is ember `#ff8a5c` (live/healthy reads warm), `--warn`
+  `#ffc44d`, `--danger` `#ff1744`, `--info` steel `#8ab4ff`. There is no green
+  anywhere; a green hex is a regression.
+- **The accent is spent in four places only**: the mark, the live chips, the
+  ember hairline under the top bar (`.gx-topbar::after`), and the primary
+  action's bloom. Everything else is black, white text and a low-alpha red rim.
+- **Hero surfaces stay black.** The corner tints are 0.05-0.06 alpha with tight
+  stops (`55% 70%`). At 0.15 the whole card read as maroon instead of glass;
+  that is the failure mode to watch when raising them.
+- **The headline gradient is one clause**, via `<span class="gx-grad">`, never
+  the whole line — a fully gradient heading is unreadable at body sizes.
+- The favicon (`img/genesis-mark.svg`), the web manifest colours and the
+  `theme-color` meta moved with the palette. The PNG app icons are older
+  renders and still carry the previous mark; regenerate them if that matters.

@@ -19,17 +19,17 @@
   var root = document.documentElement;
   var css = getComputedStyle(root);
   var C = {
-    accent: (css.getPropertyValue('--accent') || '#c6ff3d').trim(),
-    cyan: (css.getPropertyValue('--holo-cyan') || '#6cc6ff').trim(),
-    violet: (css.getPropertyValue('--holo-violet') || '#b478ff').trim(),
-    dim: 'rgba(233, 242, 236, 0.35)'
+    accent: (css.getPropertyValue('--accent') || '#ff3b30').trim(),
+    cyan: (css.getPropertyValue('--holo-cyan') || '#ff7a3d').trim(),
+    violet: (css.getPropertyValue('--holo-violet') || '#ff2e88').trim(),
+    dim: 'rgba(242, 234, 234, 0.35)'
   };
 
   function rgba(hex, a) {
     var h = (hex || '').replace('#', '');
     if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
     var n = parseInt(h, 16);
-    if (isNaN(n)) return 'rgba(198, 255, 61, ' + a + ')';
+    if (isNaN(n)) return 'rgba(255, 59, 48, ' + a + ')';
     return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
   }
 
