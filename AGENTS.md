@@ -3138,3 +3138,31 @@ Two traps worth keeping in mind:
   and `Cache-Control: no-cache`; a proxy that buffers would hold the stream and
   undo the point of it. Exceptions are logged, never echoed (`_sse` frames carry
   only vetted text).
+
+### The shell scale lives in one place, and two heights are load-bearing
+
+The whole UI is set from a **fluid base size** on `body`
+(`clamp(16px, 0.42vw + 10px, 19px)`) in `web/static/css/genesis-ui.css`. Almost
+every label, chip and table row is already in `rem`, so that one line sets the
+scale for the entire app. It was a fixed `15px` with a `1360px` column until
+2026-12-16, which read as small print on a 1080p/1440p monitor with ~280px of
+empty space on each side. Change the base or the `--rail`/`--pad`/column tokens;
+do not sprinkle new `px` font sizes into templates, or the scale stops being
+coherent.
+
+Two heights are load-bearing and were both wrong in a way only a screenshot
+shows:
+
+- **`.vx-hero canvas` has no natural upper bound.** It is `height: 100%` and
+  sizes itself from its own box, so the *decorative* wave decided the height of
+  every page's hero and pushed the primary control below the fold on 1080p. It
+  is capped (`min-height: 190px; max-height: 280px`) - keep the cap.
+- **The voice stage must leave room for its own controls.** `/voice` is
+  hero + stage + controls + Engine/Fallback line; if the stage grows, the Talk
+  button is the first thing to disappear. The stage heights (orb wrap, log,
+  orb canvas) are set for that budget, not for looks.
+
+Verify a UI change by screenshotting at 1920x1080 (`/voice` and `/dashboard`
+between them cover hero, cards, three-column grid and the voice console), not by
+reading the CSS. `.gx-hero` styles the logged-out landing page only; the
+in-app hero is `.vx-hero` in `views.css` - editing the wrong one is silent.
