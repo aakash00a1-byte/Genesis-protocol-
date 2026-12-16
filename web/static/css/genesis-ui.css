@@ -75,11 +75,11 @@
 
     /* Space + shape */
     --r-sm: 8px;
-    --r: 12px;
-    --r-lg: 18px;
-    --rail: 268px;
-    --topbar: 64px;
-    --pad: 28px;
+    --r: 14px;
+    --r-lg: 22px;
+    --rail: 300px;
+    --topbar: 70px;
+    --pad: 34px;
     --shadow: 0 1px 0 rgba(255, 255, 255, 0.03), 0 18px 40px -24px rgba(0, 0, 0, 0.9);
     --ease: cubic-bezier(0.2, 0, 0, 1);
 
@@ -143,7 +143,9 @@ body {
         var(--ink);
     color: var(--text);
     font-family: var(--font);
-    font-size: 15px;
+    /* Fluid, not fixed: at 15px the whole shell read as small print on a
+       1440p/4K monitor. It stays readable on a phone and grows on a desktop. */
+    font-size: clamp(16px, 0.42vw + 10px, 19px);
     line-height: 1.55;
     -webkit-font-smoothing: antialiased;
     position: relative;
@@ -297,12 +299,12 @@ button { font: inherit; color: inherit; }
 
 .gx-topbar__id { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .gx-topbar__title { font-weight: 650; letter-spacing: -0.01em; }
-.gx-topbar__sub { color: var(--text-dim); font-size: 0.78rem; letter-spacing: 0.02em; }
+.gx-topbar__sub { color: var(--text-dim); font-size: 0.84rem; letter-spacing: 0.02em; }
 .gx-topbar__actions { display: flex; align-items: center; gap: 8px; }
 
 .gx-content {
     width: 100%;
-    max-width: 1360px;
+    max-width: 1720px;
     margin: 0 auto;
     padding: var(--pad);
     display: flex;
@@ -314,8 +316,8 @@ button { font: inherit; color: inherit; }
 
 /* ------------------------------------------------------------- brand mark -- */
 .gx-mark {
-    width: 30px;
-    height: 30px;
+    width: 34px;
+    height: 34px;
     border-radius: 9px;
     overflow: hidden;
     flex: 0 0 auto;
@@ -347,7 +349,7 @@ button { font: inherit; color: inherit; }
     background-clip: text;
     color: transparent;
 }
-.gx-rail__brand span span { display: block; color: var(--text-dim); font-size: 0.7rem; letter-spacing: 0.16em; text-transform: uppercase; }
+.gx-rail__brand span span { display: block; color: var(--text-dim); font-size: 0.75rem; letter-spacing: 0.16em; text-transform: uppercase; }
 
 /* ------------------------------------------------------------ rail: nav -- */
 .gx-rail__search { position: relative; }
@@ -394,11 +396,11 @@ button { font: inherit; color: inherit; }
     position: relative;
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 8px 10px;
+    gap: 12px;
+    padding: 10px 12px;
     color: var(--text-soft);
     border-radius: var(--r-sm);
-    font-size: 0.89rem;
+    font-size: 0.95rem;
     transition: background 120ms var(--ease), color 120ms var(--ease);
 }
 .gx-nav__link:hover { background: var(--surface-2); color: var(--text); }
@@ -438,7 +440,7 @@ button { font: inherit; color: inherit; }
 .gx-rail__foot { padding-top: 12px; border-top: 1px solid var(--line); }
 
 .gx-kv { display: flex; flex-direction: column; gap: 5px; }
-.gx-kv__row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 0.78rem; }
+.gx-kv__row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 0.82rem; }
 .gx-kv__key { color: var(--text-dim); }
 .gx-kv__value { color: var(--text-soft); font-family: var(--mono); font-size: 0.75rem; }
 
@@ -499,7 +501,7 @@ button { font: inherit; color: inherit; }
 .btn-ghost:hover,
 .btn-secondary:hover { color: var(--text); background: var(--surface-2); }
 
-.btn-sm { padding: 6px 11px; font-size: 0.8rem; border-radius: 8px; }
+.btn-sm { padding: 8px 13px; font-size: 0.86rem; border-radius: 9px; }
 
 .btn[disabled],
 .gx-btn[disabled] { opacity: 0.45; cursor: not-allowed; }
@@ -1408,10 +1410,10 @@ tr:last-child td { border-bottom: 0; }
 .gx-hero {
     position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(240px, 34%);
-    gap: 30px;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 36%);
+    gap: 36px;
     align-items: center;
-    padding: 34px 32px;
+    padding: 32px 36px;
     border-radius: 24px;
     overflow: hidden;
     border: 1px solid var(--line-strong);
@@ -1447,8 +1449,8 @@ tr:last-child td { border-bottom: 0; }
     position: relative;
     grid-column: 2;
     grid-row: 1;
-    min-height: 240px;
-    border-radius: 18px;
+    min-height: 250px;
+    border-radius: var(--r-lg);
     overflow: hidden;
     border: 1px solid var(--holo-edge-soft);
     background:
@@ -1583,7 +1585,7 @@ tr:last-child td { border-bottom: 0; }
 
 .gx-hero__title {
     font-family: var(--font-display);
-    font-size: clamp(1.75rem, 3.6vw, 2.7rem);
+    font-size: clamp(2rem, 3.4vw, 3.2rem);
     font-weight: 600;
     line-height: 1.05;
     letter-spacing: -0.035em;
@@ -1597,7 +1599,7 @@ tr:last-child td { border-bottom: 0; }
 .gx-hero__text {
     max-width: 62ch;
     color: var(--text-soft);
-    font-size: 0.94rem;
+    font-size: 1.02rem;
     line-height: 1.65;
 }
 
