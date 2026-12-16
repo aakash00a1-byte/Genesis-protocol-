@@ -325,6 +325,33 @@ def test_transcribe_route_is_503_without_a_key(client, no_key):
     assert "GEMINI_API_KEY" in body["error"]
 
 
+def test_route_never_echoes_the_exception_detail(client, no_key, monkeypatch):
+    """CodeQL flagged this: a provider body must not reach the caller.
+
+    The detail can hold a response body or an upstream URL, so the route answers
+    with the vetted `public` sentence and keeps the rest in the log.
+    """
+    import io
+
+    _login(client)
+
+    def _boom(*args, **kwargs):
+        raise voicemod.VoiceUnavailable(
+            "upstream body: {\"internal\": \"do-not-leak\"}", public="safe message"
+        )
+
+    monkeypatch.setattr(voicemod, "transcribe", _boom)
+    response = client.post(
+        "/api/voice/transcribe",
+        data={"audio": (io.BytesIO(b"fake-audio"), "clip.webm", "audio/webm")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 503
+    body = response.get_json()
+    assert body["error"] == "safe message"
+    assert "do-not-leak" not in response.get_data(as_text=True)
+
+
 def test_transcribe_route_caps_the_upload(client, no_key, monkeypatch):
     import io
 

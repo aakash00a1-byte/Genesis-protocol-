@@ -74,8 +74,20 @@ ALLOWED_TYPES = {
 DEFAULT_TYPE = "audio/webm"
 
 
+DEFAULT_UNAVAILABLE = "Server-side transcription is unavailable right now."
+
+
 class VoiceUnavailable(RuntimeError):
-    """Raised when no configured provider could transcribe the clip."""
+    """Raised when no configured provider could transcribe the clip.
+
+    ``str(exc)`` is the detail for the log: it may carry a provider's response
+    body, so it never reaches a caller. ``exc.public`` is the vetted sentence
+    the route returns instead.
+    """
+
+    def __init__(self, detail: str, public: Optional[str] = None):
+        super().__init__(detail)
+        self.public = public or DEFAULT_UNAVAILABLE
 
 
 def _gemini_key() -> str:
@@ -164,18 +176,28 @@ def _gemini_transcribe(
     )
     if response.status_code in (401, 403):
         raise VoiceUnavailable(
-            f"Gemini rejected the API key ({response.status_code}). Rotate GEMINI_API_KEY."
+            f"Gemini rejected the API key ({response.status_code}). Rotate GEMINI_API_KEY.",
+            public="The transcription provider rejected the API key (Gemini).",
         )
     if response.status_code == 429:
-        raise VoiceUnavailable("Gemini rate-limited the transcription (429). Try again shortly.")
+        raise VoiceUnavailable(
+            "Gemini rate-limited the transcription (429). Try again shortly.",
+            public="The transcription provider is rate-limiting right now. Try again shortly.",
+        )
     if response.status_code >= 400:
         detail = response.text[:200].replace("\n", " ")
-        raise VoiceUnavailable(f"Gemini transcription failed ({response.status_code}): {detail}")
+        raise VoiceUnavailable(
+            f"Gemini transcription failed ({response.status_code}): {detail}",
+            public=f"The transcription provider returned an error ({response.status_code}).",
+        )
 
     payload = response.json()
     candidates = payload.get("candidates") or []
     if not candidates:
-        raise VoiceUnavailable("Gemini returned no candidate for the audio.")
+        raise VoiceUnavailable(
+            "Gemini returned no candidate for the audio.",
+            public="The transcription provider returned nothing for that clip.",
+        )
     parts = (candidates[0].get("content") or {}).get("parts") or []
     raw = "".join(p.get("text", "") for p in parts).strip()
 
@@ -219,12 +241,21 @@ def _groq_transcribe(
         timeout=90,
     )
     if response.status_code == 401:
-        raise VoiceUnavailable("Groq rejected the API key (401). Rotate GROQ_API_KEY.")
+        raise VoiceUnavailable(
+            "Groq rejected the API key (401). Rotate GROQ_API_KEY.",
+            public="The transcription provider rejected the API key (Groq).",
+        )
     if response.status_code == 429:
-        raise VoiceUnavailable("Groq rate-limited the transcription (429). Try again shortly.")
+        raise VoiceUnavailable(
+            "Groq rate-limited the transcription (429). Try again shortly.",
+            public="The transcription provider is rate-limiting right now. Try again shortly.",
+        )
     if response.status_code >= 400:
         detail = response.text[:200].replace("\n", " ")
-        raise VoiceUnavailable(f"Groq transcription failed ({response.status_code}): {detail}")
+        raise VoiceUnavailable(
+            f"Groq transcription failed ({response.status_code}): {detail}",
+            public=f"The transcription provider returned an error ({response.status_code}).",
+        )
 
     body = response.json()
     text = (body.get("text") or "").strip()
@@ -265,12 +296,18 @@ def transcribe(
     if not candidates:
         raise VoiceUnavailable(
             "Server-side transcription is not configured (GEMINI_API_KEY / "
-            "GROQ_API_KEY). Use a browser with the Web Speech API, or set a key."
+            "GROQ_API_KEY). Use a browser with the Web Speech API, or set a key.",
+            public=(
+                "Server-side transcription is not configured: set GEMINI_API_KEY "
+                "or GROQ_API_KEY. Chrome, Edge and Android use the browser's own "
+                "recognition and do not need it."
+            ),
         )
 
     owns_client = client is None
     http = client or httpx.Client(timeout=90)
     failures = []
+    publics = []
     try:
         for name in candidates:
             try:
@@ -278,11 +315,15 @@ def transcribe(
                     return _gemini_transcribe(data, content_type, language, http)
                 if name == "groq":
                     return _groq_transcribe(data, filename, content_type, language, http)
-                raise VoiceUnavailable(f"unknown transcription provider: {name}")
+                raise VoiceUnavailable(
+                    f"unknown transcription provider: {name}",
+                    public="No transcription provider is available here.",
+                )
             except VoiceUnavailable as exc:
                 failures.append(f"{name}: {exc}")
+                publics.append(exc.public)
     finally:
         if owns_client:
             http.close()
 
-    raise VoiceUnavailable("; ".join(failures))
+    raise VoiceUnavailable("; ".join(failures), public="; ".join(publics))

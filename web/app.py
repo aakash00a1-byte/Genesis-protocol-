@@ -1200,9 +1200,13 @@ def api_voice_transcribe():
             language=(request.form.get('language') or '').strip() or None,
         )
     except voice.VoiceUnavailable as exc:
-        return jsonify({'error': str(exc), 'unavailable': True}), 503
+        # The exception text can carry a provider's response body, so it goes to
+        # the log and the caller gets the vetted sentence instead.
+        logger.warning(f"Voice transcription unavailable: {exc}")
+        return jsonify({'error': exc.public, 'unavailable': True}), 503
     except ValueError as exc:
-        return jsonify({'error': str(exc)}), 400
+        logger.warning(f"Voice transcription rejected the clip: {exc}")
+        return jsonify({'error': 'The audio clip was rejected: empty, too large, or an unsupported type.'}), 400
 
     return jsonify({'success': True, **result})
 
