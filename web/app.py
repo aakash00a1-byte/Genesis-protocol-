@@ -733,13 +733,16 @@ def api_auth_me():
     if not user:
         return jsonify({'error': 'User not found'}), 404
     
+    # is_owner answers "does GLUTEN know it is me?" without exposing the owner
+    # ids: a boolean, computed the same way the spoken command layer decides.
     return jsonify({
         'user': {
             'id': user['id'],
             'username': user['username'],
             'email': user['email'],
             'role': user['role'],
-            'created_at': user['created_at']
+            'created_at': user['created_at'],
+            'is_owner': _owner_name(session['user_id']) is not None
         }
     })
 

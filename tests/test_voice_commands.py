@@ -214,3 +214,19 @@ def test_an_ordinary_user_is_still_not_the_owner(client):
         sess['user_id'] = 4242
         sess['role'] = 'user'
     assert _say(client, "approve 245")['reply'] == vc.NOT_OWNER_TEXT
+
+
+def test_owner_state_is_readable_without_a_real_user_row():
+    # "Does GLUTEN know it is me?" is decided from the session, so it can be
+    # checked in a request context without exposing the owner ids.
+    import web.app as webapp
+
+    with webapp.app.test_request_context('/'):
+        from flask import session as flask_session
+
+        flask_session['user_id'] = 4242
+        flask_session['role'] = 'admin'
+        assert webapp._owner_name(4242) == 'Aakash'
+
+        flask_session['role'] = 'user'
+        assert webapp._owner_name(4242) is None
