@@ -37,7 +37,9 @@
     };
 
     var state = 'idle';
-    var handsFree = false;
+    // A voice assistant keeps listening after it answers. Off by default,
+    // every turn needed a tap, which is what made this feel like a chat.
+    var handsFree = true;
     var muted = false;
     var generation = 0;
     var stream = null;
@@ -776,6 +778,7 @@
             setState('idle', 'ready');
         }
         wire();
+        syncToggles();
         reportCapabilities();
         requestAnimationFrame(drawOrb);
         if (TTS) fillVoices();
