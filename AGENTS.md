@@ -87,6 +87,34 @@ HUGGINGFACE_API_TOKEN - HuggingFace
 - 3 services: discord, telegram, web
 - Supervisord for process management
 
+## Voice is a transport, not a permission (2026-11-24)
+
+Talking to GLUTEN and ordering it are one turn. `POST /api/voice/command`
+(`genesis_protocol/integrations/voice_commands.py`) reads a spoken turn as a
+command and parks it on the **existing** queues - a work order on the `/do`
+task queue, an approval on the `/approve` command queue - so nothing new
+merges code and the merge gate still decides.
+
+- Nothing acts on one utterance: speech mishears, so the action is read back
+  and needs an explicit "haan" (3-minute TTL). "nahi" cancels; an unrelated
+  sentence drops the pending action rather than confirming it.
+- `voice-live.js` offers each turn to this layer first; an ordinary sentence
+  falls through to the model, unchanged.
+- Grammar note: "do" is Hindi for two **and** the verb in "kar do", so it must
+  never be read as a PR number; routing words are matched before the help
+  keyword ("voice command test likho" is work, not a question about commands).
+- Owner gate: `_owner_name()` in `web/app.py` accepts `GLUTEN_OWNER_IDS` or an
+  `admin` session (the admin is seeded from `ADMIN_PASSWORD`, so it is the
+  person who runs the deployment). `GET /api/auth/me` reports
+  `user.is_owner` so "does GLUTEN know it is me?" is answerable without
+  issuing a command; the ids themselves are never exposed.
+- The prompt names the owner (`GLUTEN_OWNER_NAME`, default `Aakash`) in voice
+  and chat, and both carry an honesty rule: never refuse flatly, say what
+  cannot be done and what can be done instead. The voice cannot sing (speech
+  has no melody), so it offers lyrics or a poem instead of pretending.
+- A non-owner is refused; a refusal is never a permission the model can talk
+  itself into.
+
 ## Telegram delivery (HF Space)
 
 The HF Space `GenesisNo/Genesis-Automaton` runs Genesis, but HF free-tier
