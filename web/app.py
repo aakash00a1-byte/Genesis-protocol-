@@ -1502,8 +1502,10 @@ def api_voice_sing():
         lyrics = _sing_lyrics(topic)
         try:
             wav = singing.sing(lyrics)
-        except singing.SingingUnavailable as exc:
-            return jsonify({'ok': False, 'lyrics': lyrics, 'error': str(exc)}), 503
+        except singing.SingingUnavailable:
+            # The constant, never str(exc): an exception message can carry a
+            # stack trace or a provider path, and this text goes to a browser.
+            return jsonify({'ok': False, 'lyrics': lyrics, 'error': singing.UNAVAILABLE}), 503
         if len(_SONG_CACHE) >= 8:
             _SONG_CACHE.pop(next(iter(_SONG_CACHE)))
         _SONG_CACHE[key] = (lyrics, wav)
