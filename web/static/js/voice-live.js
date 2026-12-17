@@ -53,6 +53,7 @@
     var recorder = null;
     var recChunks = [];
     var abort = null;
+    var songAudio = null;
     var silenceTimer = null;
     var heardSpeech = false;
     var heard = '';
@@ -352,6 +353,10 @@
             try { neuralAudio.pause(); } catch (e) { /* already stopped */ }
             neuralAudio = null;
         }
+        if (songAudio) {
+            try { songAudio.pause(); } catch (e) { /* already stopped */ }
+            songAudio = null;
+        }
     }
 
     function chosenNeuralVoice() {
@@ -519,12 +524,59 @@
             lastSpokenAt = Date.now();
             bubble('gluten', res.reply);
             setMeta('command: ' + (res.kind || 'ok'));
+            if (res.kind === 'sing') {
+                // The song is the reply: fetch it, play it, and show the words.
+                return singSong(res.topic || '').then(function () { return true; });
+            }
             return speak(res.reply).then(function () { return true; });
         }).catch(function () {
             return false;
         }).then(function (handled) {
             if (handled) afterTurn();
             else askModel(text);
+        });
+    }
+
+
+    function singSong(topic) {
+        setState('thinking', 'writing a song');
+        return fetch('/api/voice/sing', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ topic: topic })
+        }).then(function (res) {
+            return res.json().then(function (body) { return { ok: res.ok, body: body }; });
+        }).then(function (r) {
+            var body = r.body || {};
+            if (!r.ok || !body.ok) {
+                var why = body.error || 'gaana nahi ban paya';
+                bubble('gluten', why);
+                lastSpoken = why;
+                lastSpokenAt = Date.now();
+                return speak(why);
+            }
+            if (body.lyrics) bubble('gluten', body.lyrics);
+            setMeta('song: ' + (body.note || 'chhota gaana'));
+            return playWav(body.audio, body.mime || 'audio/wav');
+        }).catch(function () {
+            var why = 'Gaana banane me dikkat aa gayi.';
+            bubble('gluten', why);
+            return speak(why);
+        });
+    }
+
+    function playWav(b64, mime) {
+        stopSpeaking();
+        var bin = atob(b64 || '');
+        var bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        var url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+        return new Promise(function (resolve) {
+            var audio = new Audio(url);
+            songAudio = audio;
+            audio.onended = function () { URL.revokeObjectURL(url); resolve(); };
+            audio.onerror = function () { URL.revokeObjectURL(url); resolve(); };
+            audio.play().catch(function () { resolve(); });
         });
     }
 

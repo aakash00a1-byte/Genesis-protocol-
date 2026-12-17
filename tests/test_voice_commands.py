@@ -35,6 +35,7 @@ from genesis_protocol.integrations import voice, voice_commands as vc
     ("reject 245", vc.REJECT, "245"),
     ("merge mat karo 247", vc.REJECT, "247"),
     ("work orders dikhao", vc.LIST_ORDERS, ""),
+    ("gaana sunao", vc.SING, ""),
     ("kaunse commands hain", vc.HELP, ""),
 ])
 def test_hinglish_orders_are_understood(said, kind, arg):
@@ -45,7 +46,6 @@ def test_hinglish_orders_are_understood(said, kind, arg):
 @pytest.mark.parametrize("said", [
     "tum kaise ho",
     "aaj mausam kaisa hai",
-    "mujhe gaana sunao",
     "main aapki madad kar sakta hoon",
     "do aur do chaar",
     "openhands kya hai",
