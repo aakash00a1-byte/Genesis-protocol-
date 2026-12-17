@@ -62,7 +62,12 @@
     // microphone can pick up the tail of that reply and send it back as if the
     // user had said it. The assistant then answers itself, forever.
     var lastSpoken = '';
-    var lastSpokenAt = 0;           // best transcript of the open turn
+    var lastSpokenAt = 0;
+    // A value of 'neural:<id>' plays a human-sounding clip from the server;
+    // 'device:<name>' uses the phone's own synthesis, which is the offline
+    // fallback and what plays if the server path fails.
+    var neuralBroken = false;
+    var neuralAudio = null;           // best transcript of the open turn
     var turnSubmitted = false;
     var srBroken = false;     // this browser cannot reach its speech service
 
@@ -257,9 +262,10 @@
         if (!TTS) return null;
         var voices = window.speechSynthesis.getVoices() || [];
         var want = (els.voice && els.voice.value) || 'auto';
-        if (want !== 'auto') {
+        if (want.indexOf('device:') === 0) {
+            var named = want.slice(7);
             for (var i = 0; i < voices.length; i++) {
-                if (voices[i].name === want) return voices[i];
+                if (voices[i].name === named) return voices[i];
             }
         }
         var prefix = lang.split('-')[0];
@@ -342,6 +348,67 @@
     function stopSpeaking() {
         generation++;
         if (TTS) window.speechSynthesis.cancel();
+        if (neuralAudio) {
+            try { neuralAudio.pause(); } catch (e) { /* already stopped */ }
+            neuralAudio = null;
+        }
+    }
+
+    function chosenNeuralVoice() {
+        var want = (els.voice && els.voice.value) || '';
+        if (want.indexOf('neural:') === 0) return want.slice(7);
+        return '';
+    }
+
+    function useNeural() {
+        return !neuralBroken && !muted && !!chosenNeuralVoice();
+    }
+
+    // One clip per sentence, fetched as the sentence is written, so the first
+    // sentence starts while the model is still writing the rest.
+    function playNeural(chunk) {
+        return fetch('/api/voice/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                text: chunk,
+                voice: chosenNeuralVoice(),
+                rate: speechRate()
+            })
+        }).then(function (res) {
+            if (!res.ok) throw new Error('tts ' + res.status);
+            return res.blob();
+        }).then(function (blob) {
+            return new Promise(function (resolve, reject) {
+                var url = URL.createObjectURL(blob);
+                var audio = new Audio(url);
+                neuralAudio = audio;
+                audio.onended = function () { URL.revokeObjectURL(url); resolve(); };
+                audio.onerror = function () { URL.revokeObjectURL(url); reject(new Error('audio failed')); };
+                setState('speaking', 'speaking the reply');
+                var played = audio.play();
+                if (played && played.catch) played.catch(reject);
+            });
+        });
+    }
+
+    function speakWithDevice(chunk) {
+        return new Promise(function (resolve) {
+            if (!TTS) return resolve();
+            var u = new SpeechSynthesisUtterance(chunk);
+            var lang = langFor(chunk);
+            u.lang = lang;
+            // 1.03 was brisk. A calm rate is most of what makes a voice sound
+            // like an assistant rather than an announcement.
+            u.rate = speechRate();
+            u.pitch = 1;
+            var voice = pickVoice(lang);
+            if (voice) u.voice = voice;
+            u.onend = function () { resolve(); };
+            u.onerror = function () { resolve(); };
+            setState('speaking', 'speaking the reply');
+            window.speechSynthesis.speak(u);
+        });
     }
 
     // A speaker that takes text as it arrives. The reply is streamed a sentence
@@ -358,27 +425,28 @@
 
         function pump() {
             if (mine !== generation) { queue.length = 0; resolveAll(); return; }
-            if (!TTS || muted) { queue.length = 0; if (ended) resolveAll(); return; }
+            if (muted || (!TTS && !useNeural())) { queue.length = 0; if (ended) resolveAll(); return; }
             if (!queue.length) {
                 busy = false;
                 if (ended) resolveAll();
                 return;
             }
             var chunk = queue.shift();
-            var u = new SpeechSynthesisUtterance(chunk);
-            var lang = langFor(chunk);
-            u.lang = lang;
-            // 1.03 was brisk. A calm rate is most of what makes a voice sound
-            // like an assistant rather than an announcement.
-            u.rate = speechRate();
-            u.pitch = 1;
-            var voice = pickVoice(lang);
-            if (voice) u.voice = voice;
-            u.onend = pump;
-            u.onerror = pump;
             busy = true;
-            setState('speaking', 'speaking the reply');
-            window.speechSynthesis.speak(u);
+            if (useNeural()) {
+                playNeural(chunk).catch(function () {
+                    // A failed clip must never cost the answer: say this
+                    // sentence with the device voice and stop asking.
+                    neuralBroken = true;
+                    return speakWithDevice(chunk);
+                }).then(function () {
+                    if (mine === generation) pump();
+                });
+                return;
+            }
+            speakWithDevice(chunk).then(function () {
+                if (mine === generation) pump();
+            });
         }
 
         return {
@@ -779,22 +847,57 @@
         startListening();
     }
 
+    // The natural voices come from the server, so they are listed only when the
+    // endpoint says they exist - never advertised from hope.
     function fillVoices() {
-        if (!els.voice || !TTS) return;
-        var voices = window.speechSynthesis.getVoices() || [];
-        var keep = els.voice.value;
+        if (!els.voice) return;
+        var keep = els.voice.value && els.voice.value !== 'auto' ? els.voice.value : null;
+        var remembered = null;
+        try { remembered = window.localStorage.getItem('gluten-voice'); } catch (e) { /* private mode */ }
         els.voice.innerHTML = '';
-        var auto = document.createElement('option');
-        auto.value = 'auto';
-        auto.textContent = 'Voice: automatic';
-        els.voice.appendChild(auto);
-        voices.forEach(function (v) {
+
+        var natural = document.createElement('optgroup');
+        natural.label = 'Natural (human)';
+        var device = document.createElement('optgroup');
+        device.label = 'This device';
+
+        function add(group, value, text) {
             var opt = document.createElement('option');
-            opt.value = v.name;
-            opt.textContent = v.name + ' · ' + v.lang;
-            els.voice.appendChild(opt);
+            opt.value = value;
+            opt.textContent = text;
+            group.appendChild(opt);
+            return opt;
+        }
+
+        var automatic = add(device, 'auto', 'Automatic (device)');
+        (TTS ? window.speechSynthesis.getVoices() : []).forEach(function (v) {
+            add(device, 'device:' + v.name, v.name + ' · ' + v.lang);
         });
+        els.voice.appendChild(device);
+
+        var chosen = null;
+        fetch('/api/voice/voices').then(function (r) { return r.json(); }).then(function (data) {
+            if (data && data.available && data.voices && data.voices.length) {
+                data.voices.forEach(function (v) {
+                    var opt = add(natural, 'neural:' + v.id, v.label);
+                    if (v.id === data.default) chosen = opt.value;
+                });
+                els.voice.insertBefore(natural, device);
+                setMeta('voice: natural (' + (data.default || '') + ')');
+                if (!keep && !remembered && chosen) els.voice.value = chosen;
+                reportCapabilities();
+            } else {
+                setMeta('voice: device only (natural voices unavailable)');
+            }
+        }).catch(function () { /* the device list is already usable */ });
+
         if (keep) els.voice.value = keep;
+        else if (remembered) els.voice.value = remembered;
+    }
+
+    function rememberVoice() {
+        try { window.localStorage.setItem('gluten-voice', els.voice.value || 'auto'); } catch (e) { /* ignore */ }
+        neuralBroken = false;
     }
 
     function wire() {
@@ -825,6 +928,10 @@
             lastSpoken = 'Haan boliye, main GLUTEN hoon. Aap kya poochna chahte hain?';
             lastSpokenAt = Date.now();
             speak(lastSpoken);
+        });
+        if (els.voice) els.voice.addEventListener('change', function () {
+            rememberVoice();
+            if (els.preview) els.preview.click();
         });
         if (els.speed) {
             var savedRate = null;
@@ -869,7 +976,7 @@
         if (els.engine) {
             var parts = [];
             parts.push(SR ? 'browser recognition' : (HAS_MEDIA ? 'record + server recognition' : 'no microphone support'));
-            parts.push(TTS ? 'device voice' : 'no voice output');
+            parts.push(chosenNeuralVoice() ? 'natural voice (server)' : (TTS ? 'device voice' : 'no voice output'));
             els.engine.textContent = parts.join(' · ');
         }
     }
@@ -885,7 +992,7 @@
         syncToggles();
         reportCapabilities();
         requestAnimationFrame(drawOrb);
-        if (TTS) fillVoices();
+        fillVoices();
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
