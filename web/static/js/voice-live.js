@@ -57,7 +57,12 @@
     var heardSpeech = false;
     var heard = '';
     var emptyRuns = 0;
-    var captureRetried = false;           // best transcript of the open turn
+    var captureRetried = false;
+    // Hands-free listens again as soon as the reply ends, so on a speaker the
+    // microphone can pick up the tail of that reply and send it back as if the
+    // user had said it. The assistant then answers itself, forever.
+    var lastSpoken = '';
+    var lastSpokenAt = 0;           // best transcript of the open turn
     var turnSubmitted = false;
     var srBroken = false;     // this browser cannot reach its speech service
 
@@ -401,6 +406,15 @@
             .trim();
     }
 
+    function echoOfReply(text) {
+        if (!lastSpoken || !text) return false;
+        if (Date.now() - lastSpokenAt > 8000) return false;
+        var said = text.toLowerCase().replace(/[^a-z0-9\u0900-\u097F ]+/g, ' ').replace(/\s+/g, ' ').trim();
+        var spoke = lastSpoken.toLowerCase().replace(/[^a-z0-9\u0900-\u097F ]+/g, ' ').replace(/\s+/g, ' ').trim();
+        if (said.length < 6) return false;
+        return spoke.indexOf(said) !== -1 || said.indexOf(spoke) !== -1;
+    }
+
     function speak(text) {
         var speaker = makeSpeaker();
         speaker.push(text);
@@ -415,6 +429,7 @@
     // front of the first word.
     function submit(text) {
         if (!text) return;
+        if (echoOfReply(text)) return;
         if (abort) abort.abort();
         stopSpeaking();
         bubble('you', text);
@@ -443,6 +458,8 @@
                 setMeta('reply from ' + (meta.provider || 'unknown') + ' / ' + (meta.model || 'unknown'));
             }
             if (!shown.trim()) throw new Error('the model returned an empty reply');
+            lastSpoken = shown;
+            lastSpokenAt = Date.now();
             if (tail.trim()) speaker.push(tail);
             speaker.end();
             return speaker.done;
@@ -805,7 +822,9 @@
         // picker was a list of names nobody could judge.
         if (els.preview) els.preview.addEventListener('click', function () {
             stopSpeaking();
-            speak('Haan boliye, main GLUTEN hoon. Aap kya poochna chahte hain?');
+            lastSpoken = 'Haan boliye, main GLUTEN hoon. Aap kya poochna chahte hain?';
+            lastSpokenAt = Date.now();
+            speak(lastSpoken);
         });
         if (els.speed) {
             var savedRate = null;
