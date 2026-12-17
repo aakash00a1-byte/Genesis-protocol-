@@ -141,6 +141,25 @@ clip measured a 0.6s held note with 24 distinct pitches.
   is fixed - keep response text constant.
 - Honest limits to keep in the reply: a small simple melody, not a Suno/Udio
   production; words can slur on high notes; it spends `GEMINI_API_KEY` quota.
+- **A prompt that denies a shipped feature makes the agent refuse its own
+  capability.** After singing shipped, both prompts still said "You cannot
+  sing: your voice is speech, it has no melody", so every request that reached
+  the model was refused by its own instructions - the user heard "main geet
+  nahi ga sakta" from a working feature. When you ship a capability, grep the
+  prompts for its old denial (`grep -rn "cannot sing"`), and keep a test that
+  fails if the denial returns (`test_no_prompt_claims_it_cannot_sing`).
+- **Never match speech input with one big regex.** The first song grammar was
+  a single pattern with overlapping whitespace quantifiers; CodeQL rejected it
+  as polynomial on long space runs (ReDoS), which for microphone input is a
+  real denial-of-service. `_song_request()` scans tokens instead - linear by
+  construction - and `_song_topic()` strips scaffolding word by word.
+- **A missing comma in a string set is a silent word.** `"liy"` followed by
+  `"sunao"` on the next line concatenated into `"liysunao"`, so "sunao" was
+  never in the scaffold set and leaked into the song topic. The test now
+  asserts each word and that no entry is a concatenation.
+- **Do not sing the model's scraps.** A live lyric came back as "M Mummy ka
+  pyaar"; a `Title:`/`Lyrics:` label, quotes or `**` would be sung too.
+  `_clean_lyrics()` strips them and keeps two lines.
 - `AIResponse` carries `content`, not `text`. Reading `.text` made every
   non-streaming reply empty and silently fell back to the canned line; use
   `_response_text()` in `web/app.py` or the content/text loop in
