@@ -119,3 +119,12 @@ def test_a_silent_recogniser_stops_instead_of_blinking_the_microphone():
     assert "handsFree = false;" in onend, "it must stop trying by itself"
     assert "type karo" in onend, "and say what the user can do instead"
     assert "!document.hidden" in onend, "never restart while the tab is hidden"
+
+
+def test_the_assistant_does_not_answer_its_own_echo():
+    # Hands-free listens again the moment the reply ends, so on a speaker the
+    # microphone can pick up that reply and send it back as if the user said it.
+    assert re.search(r"function echoOfReply\(text\)", JS)
+    assert "if (echoOfReply(text)) return;" in JS, "every submit path must check"
+    assert "lastSpoken = shown;" in JS, "the reply text is what gets compared"
+    assert "Date.now() - lastSpokenAt > 8000" in JS, "a stale reply must not swallow new speech"
