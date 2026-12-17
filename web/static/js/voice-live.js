@@ -495,6 +495,9 @@
     // sentence is handed to the speaker the moment it is complete. Speaking
     // only after the whole reply arrived put the entire generation time in
     // front of the first word.
+    // Ordering and asking are the same act, so one spoken turn is offered to the
+    // command layer first. A command is read back and needs a "haan" before it
+    // acts; anything else falls through to the model as before.
     function submit(text) {
         if (!text) return;
         if (echoOfReply(text)) return;
@@ -502,6 +505,30 @@
         stopSpeaking();
         bubble('you', text);
         showCaption('');
+        setState('thinking', 'checking for a command');
+
+        fetch('/api/voice/command', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: text })
+        }).then(function (res) {
+            return res.ok ? res.json() : { handled: false };
+        }).then(function (res) {
+            if (!res || !res.handled || !res.reply) return false;
+            lastSpoken = res.reply;
+            lastSpokenAt = Date.now();
+            bubble('gluten', res.reply);
+            setMeta('command: ' + (res.kind || 'ok'));
+            return speak(res.reply).then(function () { return true; });
+        }).catch(function () {
+            return false;
+        }).then(function (handled) {
+            if (handled) afterTurn();
+            else askModel(text);
+        });
+    }
+
+    function askModel(text) {
         setState('thinking', 'waiting for the model');
 
         var pending = bubble('gluten', '…');

@@ -15,6 +15,7 @@ Operates in NORMAL or AUTONOMOUS mode.
 import asyncio
 import json
 import logging
+import os
 import re
 from typing import Dict, List, Optional, Any
 from dataclasses import dataclass
@@ -286,7 +287,8 @@ class GenesisAgent:
             # In NORMAL mode: Simple direct response
             if not is_autonomous:
                 response = await self._process_normal(
-                    query, memory_context, turns=turns, language=language, intent=intent
+                    query, memory_context, turns=turns, language=language,
+                    intent=intent, user_id=user_id,
                 )
             else:
                 # In AUTONOMOUS mode: Full agent behavior
@@ -435,9 +437,10 @@ class GenesisAgent:
     async def _process_normal(self, query: str, context: str,
                               turns: Optional[List[Dict[str, str]]] = None,
                               language: str = "hinglish",
-                              intent: str = "question") -> AICallResult:
+                              intent: str = "question",
+                              user_id: int = 0) -> AICallResult:
         """Process in NORMAL mode - fast direct response."""
-        system_prompt = self._get_system_prompt()
+        system_prompt = self._get_system_prompt(user_id)
 
         # The directives sit beside the system prompt so a provider cannot read
         # the history without also seeing the language and the requested shape.
@@ -547,7 +550,8 @@ class GenesisAgent:
             
             # Use normal processing with enhanced context
             result = await self._process_normal(
-                query, context, turns=turns, language=language, intent=intent
+                query, context, turns=turns, language=language, intent=intent,
+                user_id=user_id,
             )
             result.model_used = f"[AUTONOMOUS] {result.model_used}"
             
@@ -564,7 +568,8 @@ class GenesisAgent:
             )
             # Fallback to normal mode
             return await self._process_normal(
-                query, context, turns=turns, language=language, intent=intent
+                query, context, turns=turns, language=language, intent=intent,
+                user_id=user_id,
             )
     
     def _with_durable_memory(self, user_id: int, query: str, base_context: str) -> str:
@@ -1194,7 +1199,7 @@ class GenesisAgent:
         """Get list of tools used in last execution."""
         return getattr(self, '_tools_used', [])
     
-    def _get_system_prompt(self) -> str:
+    def _get_system_prompt(self, user_id: int = 0) -> str:
         """Get system prompt for responses with live info."""
         
         # Get live info
@@ -1238,6 +1243,27 @@ class GenesisAgent:
             "- TELEGRAM BOT: not configured; do not name one.\n"
         )
 
+        # The owner is not "the user". He built this thing and he is the only
+        # one who may approve a merge, so he is named rather than described.
+        owner_line = ""
+        try:
+            from genesis_protocol.agentic.policy import owner_ids_from_env
+
+            if int(user_id or 0) in owner_ids_from_env():
+                owner_name = os.environ.get("GLUTEN_OWNER_NAME", "Aakash").strip() or "Aakash"
+                owner_line = (
+                    f"- YOU ARE TALKING TO {owner_name}, your owner and creator. He "
+                    f"built you. Address him directly as {owner_name} (boss is fine); "
+                    "never call him 'the user' and never ask who he is. He is the only "
+                    "person who can approve a change. Never refuse him flatly: if "
+                    "something cannot be done, say in one line what you cannot do and "
+                    "then what you can do instead. You cannot sing - your voice is "
+                    "speech and has no melody - so offer the lyrics or a poem instead "
+                    "of pretending.\n"
+                )
+        except Exception:  # noqa: BLE001 - no owner configured means no owner line
+            owner_line = ""
+
         weekday = getattr(info, "weekday", None) if info else None
         today = f"{weekday}, {info.date}" if (info and info.date and weekday) else (
             info.date if info and info.date else "Unknown")
@@ -1252,7 +1278,7 @@ class GenesisAgent:
             )
 
         return f"""**IMPORTANT - REAL-TIME DATA RULES:**
-{who_line}- TODAY IS: {today}
+{who_line}{owner_line}- TODAY IS: {today}
 {upcoming_line}
 - WORK OUT WEEKDAYS FROM THE LINES ABOVE. Do not guess: a date has exactly one
   weekday, and "this Friday" is the next Friday on or after today.
