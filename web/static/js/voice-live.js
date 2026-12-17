@@ -31,6 +31,8 @@
         lang: document.getElementById('vzLang'),
         voice: document.getElementById('vzVoice'),
         engine: document.getElementById('vzEngine'),
+        typeForm: document.getElementById('vzType'),
+        typeInput: document.getElementById('vzTypeInput'),
         server: document.getElementById('vzServer')
     };
 
@@ -49,6 +51,9 @@
     var abort = null;
     var silenceTimer = null;
     var heardSpeech = false;
+    var heard = '';           // best transcript of the open turn
+    var turnSubmitted = false;
+    var srBroken = false;     // this browser cannot reach its speech service
 
     // ---------------------------------------------------------------- state
     function setState(name, detail) {
@@ -490,13 +495,19 @@
 
     // -------------------------------------------------------------- engines
     function startListening() {
-        if (!SR) return startRecorder();
+        if (!SR || srBroken) return startRecorder();
         if (recogniser) return;
         var rec = new SR();
         rec.lang = els.lang && els.lang.value !== 'auto' ? els.lang.value : 'hi-IN';
-        rec.continuous = true;
+        // Chrome on Android ends the session after the first pause whatever
+        // `continuous` says, and sometimes never marks a result final. Ask for
+        // the non-continuous mode there and rely on onend to finish the turn.
+        var coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+        rec.continuous = !coarse;
         rec.interimResults = true;
         rec.maxAlternatives = 1;
+        heard = '';
+        turnSubmitted = false;
         rec.onresult = function (event) {
             var interim = '';
             var finalText = '';
@@ -506,26 +517,51 @@
                 else interim += piece;
             }
             if (interim) {
+                heard = interim;
                 showCaption(interim);
                 if (state === 'speaking') stopSpeaking();
             }
             if (finalText.trim()) {
+                heard = finalText.trim();
                 showCaption('');
-                submit(finalText.trim());
+                turnSubmitted = true;
+                submit(heard);
             }
         };
         rec.onerror = function (event) {
-            if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-                setState('error', 'microphone permission was refused');
+            if (event.error === 'not-allowed') {
+                setState('error', 'microphone permission was refused — allow the mic, or type below');
                 handsFree = false;
                 syncToggles();
                 return;
             }
             if (event.error === 'no-speech' || event.error === 'aborted') return;
+            // The browser has the API but cannot reach its speech service
+            // (no Google services, blocked network, unsupported language).
+            // Record a clip and let the server transcribe it instead of
+            // dead-ending the turn.
+            if (event.error === 'network' || event.error === 'service-not-allowed' ||
+                event.error === 'audio-capture' || event.error === 'language-not-supported') {
+                srBroken = true;
+                recogniser = null;
+                setState('listening', 'browser recognition unavailable — recording instead');
+                startRecorder();
+                return;
+            }
             setState('error', 'recognition error: ' + event.error);
         };
         rec.onend = function () {
             recogniser = null;
+            // A turn that only ever produced interim words still has to be
+            // answered: this is the common Android outcome.
+            if (!turnSubmitted && heard.trim() && state !== 'thinking') {
+                var text = heard.trim();
+                heard = '';
+                turnSubmitted = true;
+                showCaption('');
+                submit(text);
+                return;
+            }
             if (handsFree && (state === 'listening')) {
                 window.setTimeout(function () {
                     if (handsFree && state === 'listening') startListening();
@@ -538,7 +574,7 @@
             setState('listening', 'listening — speak');
         } catch (err) {
             recogniser = null;
-            setState('error', String(err.message || err));
+            setState('error', 'could not start recognition: ' + (err.message || err));
         }
     }
 
@@ -672,6 +708,16 @@
 
     function wire() {
         if (els.mic) els.mic.addEventListener('click', toggleTalk);
+        // Always-available path: a microphone problem must never leave someone
+        // with no way to ask a question.
+        if (els.typeForm) els.typeForm.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var text = ((els.typeInput && els.typeInput.value) || '').trim();
+            if (!text) return;
+            els.typeInput.value = '';
+            stopListening();
+            submit(text);
+        });
         if (els.handsFree) els.handsFree.addEventListener('click', function () {
             handsFree = !handsFree;
             syncToggles();
