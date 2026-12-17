@@ -291,3 +291,22 @@ def test_the_scaffold_set_is_one_set_not_a_smuggled_word():
         assert word in module._SCAFFOLD
     for word in module._SCAFFOLD:
         assert " " not in word and len(word) < 12, word
+
+
+@pytest.mark.parametrize("raw,clean", [
+    ("M Mummy ka pyaar,\nKhilti hai bahaar.", "Mummy ka pyaar\nKhilti hai bahaar."),
+    ('"Jhoom ke badal aaye"\n- Dil ye mera gaaye', "Jhoom ke badal aaye\nDil ye mera gaaye"),
+    ("**Lyrics:**\nSubah ki kiran\nPyaali mein chai", "Subah ki kiran\nPyaali mein chai"),
+    ("Title: Barsaat\nRimjhim barse", "Barsaat\nRimjhim barse"),
+])
+def test_the_model_scraps_are_not_sung(raw, clean):
+    """A live reply was "M Mummy ka pyaar" - that stray letter gets sung."""
+    import web.app as webapp
+
+    assert webapp._clean_lyrics(raw) == clean
+
+
+def test_only_two_lines_are_sung():
+    import web.app as webapp
+
+    assert webapp._clean_lyrics("one\ntwo\nthree\nfour").count("\n") == 1

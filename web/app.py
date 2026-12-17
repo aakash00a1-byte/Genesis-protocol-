@@ -1531,6 +1531,29 @@ def _response_text(result):
     return ""
 
 
+_LYRIC_LEAD_RE = re.compile(r"^[^\w]+")
+_LYRIC_STRAY_LETTER_RE = re.compile(r"^[A-Za-z][\s.:\-]+(?=[A-Za-z\u0900-\u097F])")
+_LYRIC_LABEL_RE = re.compile(r"^(?:lyrics?|song|title)\s*[:\-]\s*", re.IGNORECASE)
+
+
+def _clean_lyrics(text):
+    """The two lines, without the model's decorative scraps.
+
+    A live run answered "M Mummy ka pyaar" - a stray single letter before the
+    first word. Bullets, quotes and a "Lyrics:" label are the same kind of
+    noise, and they would be sung out loud.
+    """
+    lines = []
+    for raw in (text or "").splitlines():
+        line = _LYRIC_LEAD_RE.sub("", raw.strip())
+        line = _LYRIC_LABEL_RE.sub("", line)
+        line = _LYRIC_STRAY_LETTER_RE.sub("", line)
+        line = line.replace("*", "").replace("_", "").strip(" ,;:-\"'\u2018\u2019\u201c\u201d")
+        if line:
+            lines.append(line)
+    return "\n".join(lines[:2])
+
+
 def _sing_lyrics(topic):
     """Two short lines to sing. Never invents a claim; falls back to a couplet."""
     import asyncio
@@ -1552,7 +1575,7 @@ def _sing_lyrics(topic):
             result = loop.run_until_complete(get_provider_chain().call(messages, max_tokens=80))
         finally:
             loop.close()
-        text = _response_text(result)
+        text = _clean_lyrics(_response_text(result))
         if result.success and text:
             return text[:300]
     except Exception as exc:  # noqa: BLE001 - a missing song is not a crash
