@@ -31,6 +31,8 @@
         lang: document.getElementById('vzLang'),
         voice: document.getElementById('vzVoice'),
         engine: document.getElementById('vzEngine'),
+        speed: document.getElementById('vzSpeed'),
+        preview: document.getElementById('vzPreview'),
         typeForm: document.getElementById('vzType'),
         typeInput: document.getElementById('vzTypeInput'),
         server: document.getElementById('vzServer')
@@ -217,6 +219,12 @@
         return /[\u0900-\u097F]/.test(text) ? 'hi-IN' : 'en-IN';
     }
 
+    // A phone offers several voices for the same language and the first match
+    // is often the oldest one, which is what made the assistant sound like a
+    // 2010 GPS. Prefer the modern engines by name, then a cloud voice (the
+    // network ones are the good ones on Android), then a local one.
+    var QUALITY_VOICE = /google|natural|neural|premium|enhanced|wavenet|siri/i;
+
     function pickVoice(lang) {
         if (!TTS) return null;
         var voices = window.speechSynthesis.getVoices() || [];
@@ -227,13 +235,24 @@
             }
         }
         var prefix = lang.split('-')[0];
-        var exact = null, loose = null;
-        for (var j = 0; j < voices.length; j++) {
-            var v = voices[j];
-            if (!exact && v.lang === lang) exact = v;
-            if (!loose && v.lang && v.lang.split('-')[0] === prefix) loose = v;
+        var best = null;
+        var bestScore = -1;
+        for (var k = 0; k < voices.length; k++) {
+            var v = voices[k];
+            var exact = v.lang === lang;
+            var loose = v.lang && v.lang.split('-')[0] === prefix;
+            if (!exact && !loose) continue;
+            var score = exact ? 10 : 5;
+            if (QUALITY_VOICE.test(v.name || '')) score += 4;
+            if (v.localService === false) score += 2;
+            if (score > bestScore) { bestScore = score; best = v; }
         }
-        return exact || loose || null;
+        return best;
+    }
+
+    function speechRate() {
+        var want = parseFloat((els.speed && els.speed.value) || '');
+        return isFinite(want) && want > 0.4 && want < 2 ? want : 1;
     }
 
     // Sentence splitting is done by hand rather than with a lookbehind: Safari
@@ -321,7 +340,10 @@
             var u = new SpeechSynthesisUtterance(chunk);
             var lang = langFor(chunk);
             u.lang = lang;
-            u.rate = 1.03;
+            // 1.03 was brisk. A calm rate is most of what makes a voice sound
+            // like an assistant rather than an announcement.
+            u.rate = speechRate();
+            u.pitch = 1;
             var voice = pickVoice(lang);
             if (voice) u.voice = voice;
             u.onend = pump;
@@ -731,6 +753,21 @@
                 stopListening();
             }
         });
+        // Hearing the voice is the only way to choose one. Without this the
+        // picker was a list of names nobody could judge.
+        if (els.preview) els.preview.addEventListener('click', function () {
+            stopSpeaking();
+            speak('Haan boliye, main GLUTEN hoon. Aap kya poochna chahte hain?');
+        });
+        if (els.speed) {
+            var savedRate = null;
+            try { savedRate = window.localStorage.getItem('gluten-voice-rate'); } catch (e) { /* private mode */ }
+            if (savedRate) els.speed.value = savedRate;
+            els.speed.addEventListener('change', function () {
+                try { window.localStorage.setItem('gluten-voice-rate', els.speed.value); } catch (e) { /* ignore */ }
+                if (els.preview) els.preview.click();
+            });
+        }
         if (els.mute) els.mute.addEventListener('click', function () {
             muted = !muted;
             if (muted) stopSpeaking();
