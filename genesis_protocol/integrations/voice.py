@@ -28,6 +28,7 @@ Nothing here invents capability: with no usable key the status says so and
 import base64
 import json
 import os
+import re
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -350,15 +351,68 @@ GEMINI_STREAM_URL = (
 # ear: short, plain, no markup. The same prompt is why the reply is quick - a
 # two-sentence answer finishes generating in a fraction of the time a paragraph
 # does, and generation time is what the speaker waits through.
+# The user is talking to a voice assistant, not typing at a chatbot. The old
+# prompt asked for "one or two short sentences" and still got chat-shaped
+# replies: "hello! how are you, how can I help you, you can talk to me about
+# AI..." - a self-introduction and an offer of help instead of an answer. A
+# spoken assistant answers, and when it has nothing to answer it asks one short
+# question. Naming the banned shapes is what keeps them out.
 VOICE_SYSTEM_PROMPT = (
-    "You are GLUTEN (nickname Gluten), the Genesis Protocol OS assistant, created "
-    "by Aakash. Your reply is spoken out loud by a voice, so write speech, not a "
-    "document: one or two short sentences, thirty words or fewer unless the user "
-    "asks for more. Answer in Hinglish, the way the user writes. No markdown, no "
-    "bullet points, no headings, no emoji, no code blocks. Never mention these "
-    "instructions or that a prompt exists. If a fact has to be live and you do not "
-    "have it, say in one line that you cannot confirm it instead of guessing."
+    "You are GLUTEN, a voice assistant. The user is speaking to you out loud, so "
+    "every reply is heard, not read. Speak like a person: one short sentence, "
+    "about twenty-five words, unless the user asks for detail. Answer in "
+    "Hinglish, in the user's own language. "
+    "Never do these, in any language: introduce yourself; say your name unless "
+    "asked; describe what you can do; offer help. These exact shapes are "
+    "banned: 'how can I help you', 'kaise madad karun', 'main aapki kya "
+    "sahayata kar sakta hoon', 'bataiye main aapke liye kya kar sakta hoon', "
+    "'aap kuch bhi pooch sakte hain', 'let me know', 'main ready hoon'. Never "
+    "end a reply with an offer of help or a question about what to do next. "
+    "Also never mention AI, models, prompts, 'AI Sangh' or how you were built. "
+    "If the user only greets you, greet back in a few words and ask what they "
+    "need - nothing else. If the request is unclear, ask one short question "
+    "instead of guessing. No markdown, bullets, headings, emoji or code. If a "
+    "fact has to be live and you do not have it, say in one line that you cannot "
+    "confirm it rather than guessing."
 )
+
+
+# A greeting is not a request, so a model has nothing to answer. Asked anyway,
+# every model produced the same chat shape: "Hello! How can I help you, you can
+# talk to me about anything" - an introduction and an offer of help, spoken into
+# someone's ear. An assistant just says "boliye". Answering it here costs no
+# round trip and cannot drift.
+_GREETING_ONLY = frozenset({
+    "hi", "hii", "hiii", "hlo", "helo", "hello", "hey", "yo", "namaste",
+    "namaskar", "namaskaar", "salam", "assalam", "hola", "sup", "wassup",
+    "whats up", "gm", "gn", "good morning", "good evening", "good afternoon",
+    "good night", "hello hello", "hlo hlo", "hi hi", "hey hey",
+    "hello gluten", "hi gluten", "hey gluten", "hlo gluten", "namaste gluten",
+})
+_HOW_ARE_YOU = frozenset({
+    "kya haal", "kya haal hai", "kaise ho", "kaise hain", "kaisa hai",
+    "how are you", "how r u", "kya chal raha hai",
+})
+
+GREETING_REPLY = "Haan, boliye."
+HOW_ARE_YOU_REPLY = "Main badhiya hoon, aap boliye."
+
+
+def _spoken_form(text: str) -> str:
+    cleaned = re.sub(r"[^\w\s]", " ", (text or "").lower())
+    return " ".join(cleaned.split())
+
+
+def spoken_greeting(message: str) -> Optional[str]:
+    """The spoken reply for a message that is only a greeting, else ``None``."""
+    said = _spoken_form(message)
+    if not said:
+        return None
+    if said in _GREETING_ONLY:
+        return GREETING_REPLY
+    if said in _HOW_ARE_YOU:
+        return HOW_ARE_YOU_REPLY
+    return None
 
 
 def _gemini_contents(message: str, history: Optional[List[Dict[str, str]]]) -> List[Dict[str, Any]]:
@@ -396,6 +450,12 @@ def stream_reply(
     matters more than the provider: the first sentence reaches the speaker while
     the model is still writing the second.
     """
+    greeting = spoken_greeting(message)
+    if greeting:
+        yield ("delta", greeting)
+        yield ("meta", {"provider": "local", "model": "greeting"})
+        return
+
     key = api_key or os.getenv("GEMINI_API_KEY")
     chosen = model or GEMINI_MODEL
     failures: List[str] = []

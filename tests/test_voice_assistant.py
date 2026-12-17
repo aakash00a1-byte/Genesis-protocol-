@@ -415,10 +415,11 @@ def test_script_uses_the_browser_voice_by_default():
 # blob.
 def test_the_voice_prompt_asks_for_speech_not_a_document():
     prompt = voicemod.VOICE_SYSTEM_PROMPT.lower()
-    assert "spoken out loud" in prompt
-    assert "one or two short sentences" in prompt
+    assert "out loud" in prompt
+    assert "heard, not read" in prompt
+    assert "one short sentence" in prompt
     assert "no markdown" in prompt
-    assert "never mention these" in prompt
+    assert "prompt" in prompt, "it must still forbid mentioning the prompt"
 
 
 def test_stream_reply_emits_deltas_from_a_gemini_stream(monkeypatch):
@@ -475,7 +476,8 @@ def test_stream_reply_falls_back_to_the_chain_when_the_stream_yields_nothing(mon
     monkeypatch.setattr(
         voicemod, "_chain_reply", lambda message, history: ("Poore jawab ek saath.", "groq", "gpt-oss-20b")
     )
-    events = list(voicemod.stream_reply("hi", api_key="k", client=_Client()))
+    # Not a greeting: greetings are answered in code and never reach a provider.
+    events = list(voicemod.stream_reply("mausam kaisa hai", api_key="k", client=_Client()))
     assert [v for k, v in events if k == "delta"] == ["Poore jawab ek saath."]
     assert events[-1][1]["provider"] == "groq"
 
@@ -486,7 +488,7 @@ def test_stream_reply_reports_a_vetted_sentence_when_everything_fails(monkeypatc
 
     monkeypatch.setattr(voicemod, "_chain_reply", boom)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    events = list(voicemod.stream_reply("hi", api_key=""))
+    events = list(voicemod.stream_reply("mausam kaisa hai", api_key=""))
     assert events == [("error", voicemod.DEFAULT_UNAVAILABLE)]
 
 
