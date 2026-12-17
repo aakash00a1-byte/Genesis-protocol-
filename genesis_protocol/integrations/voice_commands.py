@@ -178,7 +178,7 @@ def _instruction_from(text: str, match: re.Match) -> str:
 _SCAFFOLD = frozenset({
     "ek", "koi", "mujhe", "mujhko", "zara", "zaraa", "thoda", "please", "plz", "kya",
     "tum", "aap", "sakte", "sakta", "sakti", "ho", "hain", "hai", "hoon",
-    "do", "de", "dena", "ke", "kar", "ko", "liye", "liy"
+    "do", "de", "dena", "ke", "kar", "ko", "liye", "liy",
     "sunao", "sunaao", "suna", "sunna", "sun", "suno",
     "gao", "gaao", "gaa", "ga", "banao", "banake", "banakar", "sing", "singing",
     "a", "an", "the", "me", "to",

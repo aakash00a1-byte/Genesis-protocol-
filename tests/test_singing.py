@@ -133,6 +133,10 @@ def test_a_song_request_can_carry_a_topic():
     "tum gaana gaa sakte ho",
     "gaana gaa do",
     "ek geet suna do",
+    "ga kar sunao",
+    "geet gaa ke sunao",
+    "gaana gaa kar sunao",
+    "sing a song",
 ])
 def test_polite_scaffolding_is_not_mistaken_for_a_topic(said):
     """"sakte ho" and "gaa do" ask for a song; they are not its subject."""
@@ -277,3 +281,13 @@ def test_no_prompt_claims_it_cannot_sing():
         text = handle.read().lower()
     assert "cannot sing" not in text
     assert "gaana sunao" in text
+
+
+def test_the_scaffold_set_is_one_set_not_a_smuggled_word():
+    """A missing comma once joined two strings into "liysunao" and leaked it."""
+    from genesis_protocol.integrations import voice_commands as module
+
+    for word in ("sunao", "sunaao", "suna", "suno", "gaa", "sing", "liye"):
+        assert word in module._SCAFFOLD
+    for word in module._SCAFFOLD:
+        assert " " not in word and len(word) < 12, word
