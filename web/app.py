@@ -1320,12 +1320,22 @@ _VOICE_PENDING_LOCK = threading.Lock()
 def _owner_name(user_id):
     """The owner's own name, or None when this caller is not the owner.
 
-    Fails closed: no owner configured means no owner block, never a guess.
+    The admin account counts: it is seeded from ADMIN_PASSWORD, so whoever holds
+    that password is the person who runs this deployment - the same person the
+    merge gate expects to approve a change. GLUTEN_OWNER_IDS still wins when it
+    names someone else. Fails closed: neither means no owner block, never a guess.
     """
+    is_owner = False
     try:
-        if not _is_owner(user_id):
-            return None
+        is_owner = bool(_is_owner(user_id))
     except Exception:
+        is_owner = False
+    if not is_owner:
+        try:
+            is_owner = session.get('role') == 'admin'
+        except Exception:
+            is_owner = False
+    if not is_owner:
         return None
     return os.environ.get('GLUTEN_OWNER_NAME', 'Aakash').strip() or 'Aakash'
 

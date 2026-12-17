@@ -159,6 +159,7 @@ def test_an_unrelated_sentence_drops_the_pending_action(client, tmp_path):
 def test_a_non_owner_is_refused_and_nothing_is_queued(client, tmp_path):
     with client.session_transaction() as sess:
         sess['user_id'] = 99
+        sess['role'] = 'user'
     refused = _say(client, "approve 245")
     assert refused['handled'] is True
     assert refused['reply'] == vc.NOT_OWNER_TEXT
@@ -192,3 +193,24 @@ def test_the_chat_prompt_names_the_owner_only_for_the_owner(monkeypatch):
     agent = GenesisAgent()
     assert "your owner and creator" in agent._get_system_prompt(7)
     assert "your owner and creator" not in agent._get_system_prompt(99)
+
+def test_the_admin_account_counts_as_the_owner(client):
+    # The admin is seeded from ADMIN_PASSWORD, so it is the person who runs the
+    # deployment - the one the merge gate expects to approve.
+    import web.app as webapp
+
+    webapp._VOICE_PENDING.clear()
+    with client.session_transaction() as sess:
+        sess['user_id'] = 4242          # not in the owner ids
+        sess['role'] = 'admin'
+    assert "245" in _say(client, "approve 245")['reply']
+
+
+def test_an_ordinary_user_is_still_not_the_owner(client):
+    import web.app as webapp
+
+    webapp._VOICE_PENDING.clear()
+    with client.session_transaction() as sess:
+        sess['user_id'] = 4242
+        sess['role'] = 'user'
+    assert _say(client, "approve 245")['reply'] == vc.NOT_OWNER_TEXT
