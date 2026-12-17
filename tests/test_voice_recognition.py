@@ -77,3 +77,45 @@ def test_the_voice_endpoints_exist():
     routes = _routes()
     for route in ("/api/voice/chat", "/api/voice/transcribe", "/api/voice/status"):
         assert route in routes, route
+
+
+# ---------------------------------------------------------------------------
+# The microphone is exclusive, and a silent recogniser must not blink forever.
+#
+# Reported live: "mic on off on off bar bar, par GLUTEN tak awaaz nahi ja rahi".
+# The page opened its own getUserMedia stream (for the orb level meter) and kept
+# it open, then started SpeechRecognition on top of it. On Android the
+# recogniser cannot get the device, so it failed with audio-capture, ended, and
+# hands-free restarted it - the indicator blinked and nothing was transcribed.
+# ---------------------------------------------------------------------------
+def test_the_recogniser_gets_the_microphone_to_itself():
+    start = JS.split("function startListening() {", 1)[1].split("\n        var rec = new SR();", 1)[0]
+    assert "releaseMic();" in start, "the page's own stream must be closed before rec.start()"
+
+
+def test_the_microphone_is_released_when_listening_stops():
+    stop = JS.split("function stopListening() {", 1)[1].split("\n    }", 1)[0]
+    assert "releaseMic();" in stop
+    release = JS.split("function releaseMic() {", 1)[1].split("\n    }", 1)[0]
+    assert "track.stop()" in release
+    assert "audioCtx.close()" in release
+
+
+def test_talk_does_not_open_the_microphone_before_recognising():
+    talk = JS.split("function toggleTalk() {", 1)[1].split("\n    }", 1)[0]
+    assert "openMic()" not in talk, "opening the mic first is what broke recognition"
+    assert "startListening();" in talk
+
+
+def test_a_busy_microphone_is_retried_once_before_giving_up():
+    handler = JS.split("rec.onerror = function (event) {", 1)[1].split("\n        };", 1)[0]
+    assert "event.error === 'audio-capture' && !captureRetried" in handler
+    assert "releaseMic();" in handler
+
+
+def test_a_silent_recogniser_stops_instead_of_blinking_the_microphone():
+    onend = JS.split("rec.onend = function () {", 1)[1].split("\n        };", 1)[0]
+    assert "emptyRuns >= 4" in onend
+    assert "handsFree = false;" in onend, "it must stop trying by itself"
+    assert "type karo" in onend, "and say what the user can do instead"
+    assert "!document.hidden" in onend, "never restart while the tab is hidden"

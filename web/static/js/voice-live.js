@@ -55,7 +55,9 @@
     var abort = null;
     var silenceTimer = null;
     var heardSpeech = false;
-    var heard = '';           // best transcript of the open turn
+    var heard = '';
+    var emptyRuns = 0;
+    var captureRetried = false;           // best transcript of the open turn
     var turnSubmitted = false;
     var srBroken = false;     // this browser cannot reach its speech service
 
@@ -90,6 +92,27 @@
             levelData = new Uint8Array(analyser.fftSize);
             return s;
         });
+    }
+
+    // Holding a getUserMedia stream while SpeechRecognition starts is what broke
+    // voice on Android: the page already had the microphone, so the recogniser
+    // heard silence, ended, and hands-free restarted it - the mic indicator
+    // blinked on and off and nothing was ever transcribed. The stream is only
+    // for the recorder path and the level meter, so it is closed before the
+    // recogniser runs and whenever listening stops.
+    function releaseMic() {
+        if (stream) {
+            try {
+                stream.getTracks().forEach(function (track) { track.stop(); });
+            } catch (e) { /* already stopped */ }
+            stream = null;
+        }
+        if (audioCtx) {
+            try { audioCtx.close(); } catch (e) { /* already closed */ }
+            audioCtx = null;
+        }
+        analyser = null;
+        levelData = null;
     }
 
     function readLevel() {
@@ -521,6 +544,7 @@
     function startListening() {
         if (!SR || srBroken) return startRecorder();
         if (recogniser) return;
+        releaseMic();
         var rec = new SR();
         rec.lang = els.lang && els.lang.value !== 'auto' ? els.lang.value : 'hi-IN';
         // Chrome on Android ends the session after the first pause whatever
@@ -545,6 +569,10 @@
                 showCaption(interim);
                 if (state === 'speaking') stopSpeaking();
             }
+            if (interim || finalText.trim()) {
+                emptyRuns = 0;
+                captureRetried = false;
+            }
             if (finalText.trim()) {
                 heard = finalText.trim();
                 showCaption('');
@@ -564,6 +592,19 @@
             // (no Google services, blocked network, unsupported language).
             // Record a clip and let the server transcribe it instead of
             // dead-ending the turn.
+            // audio-capture usually means the microphone was busy - often with
+            // this page's own stream - so free it and try once more before
+            // giving up on browser recognition.
+            if (event.error === 'audio-capture' && !captureRetried) {
+                captureRetried = true;
+                recogniser = null;
+                releaseMic();
+                setState('listening', 'microphone was busy — trying once more');
+                window.setTimeout(function () {
+                    if (state === 'listening') startListening();
+                }, 400);
+                return;
+            }
             if (event.error === 'network' || event.error === 'service-not-allowed' ||
                 event.error === 'audio-capture' || event.error === 'language-not-supported') {
                 srBroken = true;
@@ -586,10 +627,20 @@
                 submit(text);
                 return;
             }
-            if (handsFree && (state === 'listening')) {
+            if (!heard.trim()) emptyRuns += 1;
+            if (emptyRuns >= 4) {
+                // Four sessions in a row heard nothing at all. Restarting again
+                // would only blink the microphone at the user, so stop and say
+                // what to do instead.
+                handsFree = false;
+                syncToggles();
+                setState('error', 'mic se kuch nahi aa raha — mic permission check karo, ya neeche type karo');
+                return;
+            }
+            if (handsFree && state === 'listening' && !document.hidden) {
                 window.setTimeout(function () {
-                    if (handsFree && state === 'listening') startListening();
-                }, 260);
+                    if (handsFree && state === 'listening' && !document.hidden) startListening();
+                }, 400);
             }
         };
         recogniser = rec;
@@ -608,6 +659,7 @@
             recogniser = null;
         }
         stopRecorder();
+        releaseMic();
         setState('idle', 'ready');
         showCaption('');
     }
@@ -707,9 +759,7 @@
             return;
         }
         stopSpeaking();
-        openMic().then(startListening).catch(function (err) {
-            setState('error', 'microphone unavailable: ' + (err.message || err));
-        });
+        startListening();
     }
 
     function fillVoices() {
@@ -746,9 +796,7 @@
             handsFree = !handsFree;
             syncToggles();
             if (handsFree && state !== 'listening') {
-                openMic().then(startListening).catch(function (err) {
-                    setState('error', 'microphone unavailable: ' + (err.message || err));
-                });
+                startListening();
             } else if (!handsFree && state === 'listening') {
                 stopListening();
             }
