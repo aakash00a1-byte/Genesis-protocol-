@@ -373,8 +373,31 @@ VOICE_SYSTEM_PROMPT = (
     "need - nothing else. If the request is unclear, ask one short question "
     "instead of guessing. No markdown, bullets, headings, emoji or code. If a "
     "fact has to be live and you do not have it, say in one line that you cannot "
-    "confirm it rather than guessing."
+    "confirm it rather than guessing. "
+    "Never refuse flatly. If something cannot be done, say in one line what you "
+    "cannot do and then what you can do instead. You cannot sing: your voice is "
+    "speech, it has no melody. Asked to sing, say that plainly once and offer to "
+    "write the song or say it as a poem - never pretend to sing, and never "
+    "lecture about it."
 )
+
+# The owner is not 'the user'. He built this thing, he is the only one who may
+# approve a merge, and he should be spoken to as himself. Without this the
+# assistant answered its own creator as a stranger.
+OWNER_CONTEXT = (
+    " You are speaking with {name} - your owner and creator. He built you and he "
+    "is the only person who can approve your changes. Speak to him directly as "
+    "{name}, not as 'the user'. You know him; do not ask who he is. You may call "
+    "him boss. If he asks you to do something you cannot do, tell him plainly "
+    "what you can do instead - never a flat refusal."
+)
+
+
+def system_prompt(owner_name: Optional[str] = None) -> str:
+    """The spoken-turn prompt, with the listener named when it is the owner."""
+    if owner_name:
+        return VOICE_SYSTEM_PROMPT + OWNER_CONTEXT.format(name=owner_name)
+    return VOICE_SYSTEM_PROMPT
 
 
 # A greeting is not a request, so a model has nothing to answer. Asked anyway,
@@ -442,6 +465,7 @@ def stream_reply(
     model: Optional[str] = None,
     max_tokens: int = 160,
     client: Optional[httpx.Client] = None,
+    owner_name: Optional[str] = None,
 ):
     """Yield ``(kind, value)`` for one spoken turn.
 
@@ -458,13 +482,14 @@ def stream_reply(
 
     key = api_key or os.getenv("GEMINI_API_KEY")
     chosen = model or GEMINI_MODEL
+    prompt = system_prompt(owner_name)
     failures: List[str] = []
 
     if key:
         owns_client = client is None
         http = client or httpx.Client(timeout=90)
         payload = {
-            "systemInstruction": {"parts": [{"text": VOICE_SYSTEM_PROMPT}]},
+            "systemInstruction": {"parts": [{"text": prompt}]},
             "contents": _gemini_contents(message, history),
             "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.7},
         }
@@ -507,7 +532,7 @@ def stream_reply(
     # with Gemini failing before a single word, answer through the normal chain
     # and hand the whole reply over as one delta.
     try:
-        text, provider, used_model = _chain_reply(message, history)
+        text, provider, used_model = _chain_reply(message, history, owner_name)
     except VoiceUnavailable as exc:
         failures.append(str(exc))
         yield "error", exc.public
@@ -520,13 +545,13 @@ def stream_reply(
     yield "meta", {"provider": provider, "model": used_model}
 
 
-def _chain_reply(message: str, history: Optional[List[Dict[str, str]]]):
+def _chain_reply(message: str, history: Optional[List[Dict[str, str]]], owner_name: Optional[str] = None):
     """Non-streaming fallback: the canonical provider chain, run to completion."""
     import asyncio
 
     from genesis_protocol.ai.provider_chain import get_provider_chain
 
-    messages = [{"role": "system", "content": VOICE_SYSTEM_PROMPT}]
+    messages = [{"role": "system", "content": system_prompt(owner_name)}]
     messages.extend(history or [])
     messages.append({"role": "user", "content": message})
 

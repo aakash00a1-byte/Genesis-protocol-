@@ -28,6 +28,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import sqlite3
 
 from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
+
+from genesis_protocol.integrations import voice_commands
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -1299,6 +1301,159 @@ def api_voice_tts():
     )
 
 
+
+# ---------------------------------------------------------------------------
+# Spoken commands. A voice command is a transport, not a permission: a work
+# order is parked on the same queue the Telegram /do uses, and an approval is
+# parked on the same queue the owner's /approve uses. The merge gate (CI green
+# plus a verified patch) still decides whether anything lands.
+#
+# Speech recognition mishears, so nothing irreversible happens on one
+# utterance: a work order or an approval is read back and needs an explicit
+# "haan" within three minutes.
+# ---------------------------------------------------------------------------
+_VOICE_PENDING: dict = {}
+_VOICE_PENDING_TTL = 180
+_VOICE_PENDING_LOCK = threading.Lock()
+
+
+def _owner_name(user_id):
+    """The owner's own name, or None when this caller is not the owner.
+
+    Fails closed: no owner configured means no owner block, never a guess.
+    """
+    try:
+        if not _is_owner(user_id):
+            return None
+    except Exception:
+        return None
+    return os.environ.get('GLUTEN_OWNER_NAME', 'Aakash').strip() or 'Aakash'
+
+
+def _voice_pending_get(user_id):
+    with _VOICE_PENDING_LOCK:
+        entry = _VOICE_PENDING.get(user_id)
+        if not entry:
+            return None
+        if time.time() - entry['at'] > _VOICE_PENDING_TTL:
+            _VOICE_PENDING.pop(user_id, None)
+            return None
+        return entry
+
+
+def _voice_pending_set(user_id, intent):
+    with _VOICE_PENDING_LOCK:
+        _VOICE_PENDING[user_id] = {'intent': intent, 'at': time.time()}
+
+
+def _voice_pending_clear(user_id):
+    with _VOICE_PENDING_LOCK:
+        _VOICE_PENDING.pop(user_id, None)
+
+
+def _voice_execute(intent):
+    """Carry out a confirmed command and say what actually happened."""
+    from genesis_protocol.updates import WorkOrder
+
+    if intent.kind == voice_commands.WORK_ORDER:
+        order_id = f"{int(time.time() * 1000) % 100000000}"
+        order = WorkOrder(
+            id=order_id,
+            instruction=intent.arg[:2000],
+            state='queued',
+            note='web voice',
+            created=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        )
+        try:
+            _append_task(order.to_dict())
+        except Exception as exc:
+            logger.warning(f"Voice work order store failed: {exc}")
+            return "Order save nahi hua. Thodi der baad phir bolo."
+        return (
+            f"Bhej diya, order {order_id}. OpenHands ispe kaam karega aur PR kholega. "
+            f"Merge aapke approve ke baad hi hoga."
+        )
+
+    verb = 'approve' if intent.kind == voice_commands.APPROVE else 'reject'
+    _append_command('web-owner', f"/{verb} {intent.arg}")
+    if verb == 'approve':
+        return (
+            f"Approve bhej diya PR {intent.arg} ka. CI green hone par merge aur deploy "
+            f"ho jaayega. Result Telegram pe aa jaayega."
+        )
+    return f"Reject bhej diya PR {intent.arg} ka. Merge nahi hoga."
+
+
+def _voice_orders_reply():
+    from genesis_protocol.updates import WorkOrder, render_work_orders
+
+    orders = []
+    for row in _read_task_queue():
+        if not isinstance(row, dict):
+            continue
+        orders.append(WorkOrder(**{k: row.get(k, '') for k in
+                                   ('id', 'instruction', 'state', 'pr', 'note', 'created')}))
+    return render_work_orders(orders[-8:])
+
+
+@app.route('/api/voice/command', methods=['POST'])
+@login_required
+def api_voice_command():
+    """Understand one spoken turn as a command, and act only after a "haan"."""
+    payload = request.get_json(silent=True) or {}
+    text = (payload.get('text') or '').strip()
+    if not text:
+        return jsonify({'handled': False})
+
+    user_id = session['user_id']
+    is_owner = bool(_owner_name(user_id))
+
+    def answer(reply, kind, needs_confirmation=False):
+        return jsonify({
+            'handled': True, 'reply': reply, 'kind': kind,
+            'needs_confirmation': needs_confirmation,
+        })
+
+    pending = _voice_pending_get(user_id)
+    if pending is not None:
+        intent = pending['intent']
+        if voice_commands.is_no(text):
+            _voice_pending_clear(user_id)
+            return answer("Theek hai, cancel. Kuch nahi bheja.", 'cancelled')
+        if voice_commands.is_yes(text):
+            if voice_commands.needs_number(intent):
+                return answer(voice_commands.number_prompt(intent), intent.kind, True)
+            _voice_pending_clear(user_id)
+            return answer(_voice_execute(intent), intent.kind)
+        # A bare number answers "PR number bolo".
+        if voice_commands.needs_number(intent):
+            number = voice_commands._number(text)
+            if number is not None:
+                filled = voice_commands.Intent(intent.kind, str(number), True)
+                _voice_pending_set(user_id, filled)
+                return answer(voice_commands.readback(filled), filled.kind, True)
+        # Anything else is a new thought: drop the pending action rather than
+        # applying it to a sentence it was not meant for.
+        _voice_pending_clear(user_id)
+
+    intent = voice_commands.parse(text)
+    if intent.kind == voice_commands.NONE:
+        return jsonify({'handled': False})
+    if intent.owner_only and not is_owner:
+        return answer(voice_commands.NOT_OWNER_TEXT, intent.kind)
+    if intent.kind == voice_commands.HELP:
+        return answer(voice_commands.HELP_TEXT, intent.kind)
+    if intent.kind == voice_commands.LIST_ORDERS:
+        return answer(_voice_orders_reply(), intent.kind)
+    if voice_commands.needs_number(intent):
+        _voice_pending_set(user_id, intent)
+        return answer(voice_commands.number_prompt(intent), intent.kind, True)
+    if intent.needs_confirmation:
+        _voice_pending_set(user_id, intent)
+        return answer(voice_commands.readback(intent), intent.kind, True)
+    return answer(_voice_execute(intent), intent.kind)
+
+
 @app.route('/api/voice/chat', methods=['POST'])
 @login_required
 def api_voice_chat():
@@ -1333,12 +1488,14 @@ def api_voice_chat():
     finally:
         conn_history.close()
 
+    owner_name = _owner_name(user_id)
+
     def events():
         collected = []
         provider = model = None
         failed = None
         try:
-            for kind, value in voice.stream_reply(message, history=history):
+            for kind, value in voice.stream_reply(message, history=history, owner_name=owner_name):
                 if kind == 'delta':
                     collected.append(value)
                     yield _sse({'delta': value})

@@ -474,7 +474,8 @@ def test_stream_reply_falls_back_to_the_chain_when_the_stream_yields_nothing(mon
             return _Dead()
 
     monkeypatch.setattr(
-        voicemod, "_chain_reply", lambda message, history: ("Poore jawab ek saath.", "groq", "gpt-oss-20b")
+        voicemod, "_chain_reply",
+        lambda message, history, owner_name=None: ("Poore jawab ek saath.", "groq", "gpt-oss-20b"),
     )
     # Not a greeting: greetings are answered in code and never reach a provider.
     events = list(voicemod.stream_reply("mausam kaisa hai", api_key="k", client=_Client()))
@@ -483,7 +484,7 @@ def test_stream_reply_falls_back_to_the_chain_when_the_stream_yields_nothing(mon
 
 
 def test_stream_reply_reports_a_vetted_sentence_when_everything_fails(monkeypatch):
-    def boom(message, history):
+    def boom(message, history, owner_name=None):
         raise voicemod.VoiceUnavailable("upstream 500 body with a key sk-live-123")
 
     monkeypatch.setattr(voicemod, "_chain_reply", boom)

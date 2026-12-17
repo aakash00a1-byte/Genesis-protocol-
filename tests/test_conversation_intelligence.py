@@ -326,7 +326,7 @@ class TestAgentWiring:
             return result
 
         monkeypatch.setattr(agent.provider_chain, "call", fake_call)
-        monkeypatch.setattr(agent, "_get_system_prompt", lambda: "SYSTEM")
+        monkeypatch.setattr(agent, "_get_system_prompt", lambda user_id=0: "SYSTEM")
 
         history = [
             {"role": "user", "content": "vacuum energy kya hai"},
