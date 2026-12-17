@@ -179,10 +179,13 @@ def test_the_owner_is_named_in_the_spoken_prompt():
     assert "owner and creator" not in voice.system_prompt(None)
 
 
-def test_singing_is_stated_as_a_limit_not_refused():
-    prompt = voice.system_prompt("Aakash")
-    assert "cannot sing" in prompt
-    assert "no melody" in prompt
+def test_the_prompt_offers_singing_instead_of_denying_it():
+    """It was told "you cannot sing" after it could - so it refused its own feature."""
+    prompt = voice.system_prompt("Aakash").lower()
+    assert "cannot sing" not in prompt
+    assert "no melody" not in prompt
+    assert "you can sing" in prompt
+    assert "gaana sunao" in prompt
     assert "never a flat refusal" in prompt
 
 

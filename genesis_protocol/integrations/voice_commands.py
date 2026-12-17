@@ -68,11 +68,47 @@ _ORDERS_RE = re.compile(
     r"\b(?:work\s*orders?|tasks?\s*(?:list|dikhao|batao)|mere\s+kaam|kaam\s+kya\s+chal)\b",
     re.IGNORECASE,
 )
-_SING_RE = re.compile(
-    r"\b(?:gaana|gana|geet|song)\s+(?:sunao|sunaao|gao|gaao|sunna|banao|bana do)\b"
-    r"|\b(?:sing|suno\s+koi\s+gaana)\b",
-    re.IGNORECASE,
-)
+# A song request is a song noun near a request verb, in either order, with a
+# few words between them ("ek geet suna do", "gaana gaa ke sunao", "tum gaana
+# gaa sakte ho"). Word-by-word, not one regex: CodeQL flagged the regex form as
+# polynomial on long space runs, and a scan over tokens is linear by
+# construction and easier to read. "gaana kaisa hai" is still conversation.
+_SONG_NOUNS = frozenset({
+    "gaana", "gana", "gaane", "geet", "geeth", "song", "songs", "tarana", "taraana",
+})
+_SONG_VERBS = frozenset({
+    "sunao", "sunaao", "suna", "sunna", "sun", "suno",
+    "gao", "gaao", "gaa", "ga", "banao", "banake", "banakar", "sing", "singing",
+})
+_BARE_SONG_VERBS = frozenset({"sing", "singing"})
+_SING_AND_PLAY_VERBS = frozenset({"ga", "gaa", "gao", "gaao"})
+_HEAR_VERBS = frozenset({"sunao", "sunaao", "suna", "suno"})
+_WORD_RE = re.compile(r"[a-z']+")
+_SONG_WINDOW = 4
+
+
+def _song_request(text: str) -> Optional[str]:
+    """The tail of a song request, or None when this is not one."""
+    words = list(_WORD_RE.finditer(text.lower()))
+    nouns = [i for i, w in enumerate(words) if w.group() in _SONG_NOUNS]
+    verbs = [i for i, w in enumerate(words) if w.group() in _SONG_VERBS]
+
+    for i in nouns:
+        for j in verbs:
+            if abs(i - j) <= _SONG_WINDOW:
+                return text[max(words[i].end(), words[j].end()):]
+
+    for j in verbs:
+        word = words[j].group()
+        if word in _BARE_SONG_VERBS:
+            return text[words[j].end():]
+        # "ga kar sunao" - sing, then let me hear it.
+        if word in _SING_AND_PLAY_VERBS:
+            for k in verbs:
+                if 0 < k - j <= 2 and words[k].group() in _HEAR_VERBS:
+                    return text[words[k].end():]
+    return None
+
 
 _HELP_RE = re.compile(
     r"\b(?:kya\s+kya\s+kar\s+sakta|kaunse\s+commands?|commands?\s+kya|"
@@ -138,6 +174,28 @@ def _instruction_from(text: str, match: re.Match) -> str:
     return before
 
 
+# Words that ask for the song or ask whether it can sing - never a topic.
+_SCAFFOLD = frozenset({
+    "ek", "koi", "mujhe", "mujhko", "zara", "zaraa", "thoda", "please", "plz", "kya",
+    "tum", "aap", "sakte", "sakta", "sakti", "ho", "hain", "hai", "hoon",
+    "do", "de", "dena", "ke", "kar", "ko", "liye", "liy"
+    "sunao", "sunaao", "suna", "sunna", "sun", "suno",
+    "gao", "gaao", "gaa", "ga", "banao", "banake", "banakar", "sing", "singing",
+    "a", "an", "the", "me", "to",
+})
+
+
+def _song_topic(tail: str) -> str:
+    """The topic a song request carries, without the polite scaffolding."""
+    text = tail.strip(" ,.:-?!")
+    for _ in range(8):
+        word = _WORD_RE.match(text)
+        if not word or word.group() not in _SCAFFOLD:
+            break
+        text = text[word.end():].strip(" ,.:-?!")
+    return text
+
+
 def parse(text: str) -> Intent:
     """Understand one spoken turn as a command, or as ordinary conversation."""
     said = _clean(text)
@@ -170,9 +228,9 @@ def parse(text: str) -> Intent:
         if len(instruction) >= 4:
             return Intent(WORK_ORDER, instruction, True)
 
-    song = _SING_RE.search(said)
-    if song:
-        return Intent(SING, said[song.end():].strip(" ,.:-"))
+    song_tail = _song_request(said)
+    if song_tail is not None:
+        return Intent(SING, _song_topic(song_tail))
 
     if _ORDERS_RE.search(low):
         return Intent(LIST_ORDERS)

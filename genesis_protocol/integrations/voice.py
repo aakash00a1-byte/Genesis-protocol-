@@ -375,10 +375,11 @@ VOICE_SYSTEM_PROMPT = (
     "fact has to be live and you do not have it, say in one line that you cannot "
     "confirm it rather than guessing. "
     "Never refuse flatly. If something cannot be done, say in one line what you "
-    "cannot do and then what you can do instead. You cannot sing: your voice is "
-    "speech, it has no melody. Asked to sing, say that plainly once and offer to "
-    "write the song or say it as a poem - never pretend to sing, and never "
-    "lecture about it."
+    "cannot do and then what you can do instead. You can sing: the voice page "
+    "writes two lines and sings them when asked 'gaana sunao <topic>'. Asked to "
+    "sing, say in one line that you can and how to ask - it is a short simple "
+    "melody, not a produced track, so do not oversell it and never deny that "
+    "you can sing."
 )
 
 # The owner is not 'the user'. He built this thing, he is the only one who may

@@ -1257,9 +1257,11 @@ class GenesisAgent:
                     "never call him 'the user' and never ask who he is. He is the only "
                     "person who can approve a change. Never refuse him flatly: if "
                     "something cannot be done, say in one line what you cannot do and "
-                    "then what you can do instead. You cannot sing - your voice is "
-                    "speech and has no melody - so offer the lyrics or a poem instead "
-                    "of pretending.\n"
+                    "then what you can do instead. You can sing a short song, but "
+                    "only on the voice page: tell him to say 'gaana sunao <topic>' "
+                    "there. In text, offer the lyrics. It is a small melody, not a "
+                    "produced track - never oversell it, and never deny that you "
+                    "can sing.\n"
                 )
         except Exception:  # noqa: BLE001 - no owner configured means no owner line
             owner_line = ""
