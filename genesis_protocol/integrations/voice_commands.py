@@ -27,6 +27,7 @@ WORK_ORDER = "work_order"
 APPROVE = "approve"
 REJECT = "reject"
 LIST_ORDERS = "list_orders"
+SING = "sing"
 HELP = "help"
 NONE = "none"
 
@@ -67,6 +68,12 @@ _ORDERS_RE = re.compile(
     r"\b(?:work\s*orders?|tasks?\s*(?:list|dikhao|batao)|mere\s+kaam|kaam\s+kya\s+chal)\b",
     re.IGNORECASE,
 )
+_SING_RE = re.compile(
+    r"\b(?:gaana|gana|geet|song)\s+(?:sunao|sunaao|gao|gaao|sunna|banao|bana do)\b"
+    r"|\b(?:sing|suno\s+koi\s+gaana)\b",
+    re.IGNORECASE,
+)
+
 _HELP_RE = re.compile(
     r"\b(?:kya\s+kya\s+kar\s+sakta|kaunse\s+commands?|commands?\s+kya|"
     r"kaise\s+order\s+du|kaise\s+kaam\s+du|madad\s+chahiye\s+commands)\b",
@@ -163,6 +170,10 @@ def parse(text: str) -> Intent:
         if len(instruction) >= 4:
             return Intent(WORK_ORDER, instruction, True)
 
+    song = _SING_RE.search(said)
+    if song:
+        return Intent(SING, said[song.end():].strip(" ,.:-"))
+
     if _ORDERS_RE.search(low):
         return Intent(LIST_ORDERS)
 
@@ -194,7 +205,8 @@ def readback(intent: Intent) -> str:
 HELP_TEXT = (
     "Bolke ye kar sakte ho: kaam dene ke liye bolo OpenHands ko do ki ye karo. "
     "Approve ke liye bolo approve aur PR number. Reject ke liye bolo reject aur number. "
-    "Kaam ki list ke liye bolo work orders."
+    "Kaam ki list ke liye bolo work orders. "
+    "Gaana ke liye bolo gaana sunao."
 )
 
 NOT_OWNER_TEXT = "Ye command sirf owner ke liye hai."

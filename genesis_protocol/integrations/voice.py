@@ -567,5 +567,13 @@ def _chain_reply(message: str, history: Optional[List[Dict[str, str]]], owner_na
 
     if not result.success or not result.response:
         raise VoiceUnavailable(f"provider chain failed: {result.error}")
-    return str(result.response.text or "").strip(), result.provider_used, result.model_used
+    # AIResponse carries `content`; a provider may expose `text`. Reading only
+    # one of them silently turned every fallback reply into an empty answer.
+    text = ""
+    for field in ("content", "text"):
+        value = getattr(result.response, field, None)
+        if isinstance(value, str) and value.strip():
+            text = value.strip()
+            break
+    return text, result.provider_used, result.model_used
 

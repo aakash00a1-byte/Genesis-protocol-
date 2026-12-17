@@ -1458,6 +1458,13 @@ def api_voice_command():
         return answer(voice_commands.HELP_TEXT, intent.kind)
     if intent.kind == voice_commands.LIST_ORDERS:
         return answer(_voice_orders_reply(), intent.kind)
+    if intent.kind == voice_commands.SING:
+        # The song itself is fetched by the page, so a long synthesis does not
+        # hold this turn open.
+        return jsonify({
+            'handled': True, 'kind': intent.kind, 'needs_confirmation': False,
+            'topic': intent.arg, 'reply': "Theek hai, ek chhota gaana banata hoon.",
+        })
     if voice_commands.needs_number(intent):
         _voice_pending_set(user_id, intent)
         return answer(voice_commands.number_prompt(intent), intent.kind, True)
@@ -1465,6 +1472,92 @@ def api_voice_command():
         _voice_pending_set(user_id, intent)
         return answer(voice_commands.readback(intent), intent.kind, True)
     return answer(_voice_execute(intent), intent.kind)
+
+
+_SONG_CACHE = {}
+
+
+@app.route('/api/voice/sing', methods=['POST'])
+@login_required
+def api_voice_sing():
+    """Write two lines and sing them.
+
+    The words are the model's, the melody is Gemini's TTS asked to sing. That is
+    a small, simple song, not a produced track, and the reply says so instead of
+    implying more.
+    """
+    from genesis_protocol.integrations import singing
+
+    payload = request.get_json(silent=True) or {}
+    topic = (payload.get('topic') or '').strip()[:200]
+
+    # Keyed by topic, not by lyrics: the model writes fresh words each time, so
+    # a lyrics key would miss on every repeat. Synthesis is slow (10-60s), so a
+    # repeated request is served from memory instead of being sung again.
+    key = topic.lower().strip()
+    cached = _SONG_CACHE.get(key)
+    if cached:
+        lyrics, wav = cached
+    else:
+        lyrics = _sing_lyrics(topic)
+        try:
+            wav = singing.sing(lyrics)
+        except singing.SingingUnavailable:
+            # The constant, never str(exc): an exception message can carry a
+            # stack trace or a provider path, and this text goes to a browser.
+            return jsonify({'ok': False, 'lyrics': lyrics, 'error': singing.UNAVAILABLE}), 503
+        if len(_SONG_CACHE) >= 8:
+            _SONG_CACHE.pop(next(iter(_SONG_CACHE)))
+        _SONG_CACHE[key] = (lyrics, wav)
+
+    return jsonify({
+        'ok': True,
+        'lyrics': lyrics,
+        'mime': 'audio/wav',
+        'audio': base64.b64encode(wav).decode('ascii'),
+        'note': 'Chhota sa gaana - music model se, Suno jaisa produced track nahi.',
+    })
+
+
+def _response_text(result):
+    """The text of a provider response, whatever the provider calls the field."""
+    response = getattr(result, "response", None)
+    if response is None:
+        return ""
+    for field in ("content", "text"):
+        value = getattr(response, field, None)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _sing_lyrics(topic):
+    """Two short lines to sing. Never invents a claim; falls back to a couplet."""
+    import asyncio
+
+    from genesis_protocol.ai.provider_chain import get_provider_chain
+
+    ask = (
+        "Write exactly two short lines of a cheerful Hindi/Hinglish song"
+        + (f" about: {topic}." if topic else " about being a helpful friend named Gluten.")
+        + " No title, no explanation, no quotes, no emoji. Two lines only."
+    )
+    messages = [
+        {"role": "system", "content": "You write very short song lyrics. Answer with the two lines only."},
+        {"role": "user", "content": ask},
+    ]
+    try:
+        loop = asyncio.new_event_loop()
+        try:
+            result = loop.run_until_complete(get_provider_chain().call(messages, max_tokens=80))
+        finally:
+            loop.close()
+        text = _response_text(result)
+        if result.success and text:
+            return text[:300]
+    except Exception as exc:  # noqa: BLE001 - a missing song is not a crash
+        logger.warning(f"Singing lyrics failed: {exc}")
+    return "Gluten ka gaana, suno sabhi, main tumhara dost hoon. Chhoti si baat, bada sa pyaar."
 
 
 @app.route('/api/voice/chat', methods=['POST'])
