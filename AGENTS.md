@@ -115,6 +115,37 @@ merges code and the merge gate still decides.
 - A non-owner is refused; a refusal is never a permission the model can talk
   itself into.
 
+## Singing: a music model, not the speech voice (2026-11-24)
+
+The claim "the voice cannot sing" is about **Edge TTS**, which is a speech
+synthesiser: one global pitch shift per request, and every request carries its
+own padding, so shifting and stitching words yields silence between them and no
+held note (measured - that attempt produced a wandering contour, not a melody).
+It is **not** a claim that AI cannot sing; music models can.
+
+`genesis_protocol/integrations/singing.py` uses Gemini TTS
+(`gemini-2.5-flash-preview-tts`) with a style instruction. Asked to sing, it
+holds quantised notes: the live check in `tests/test_singing.py` requires 5+
+consecutive frames at one pitch and 3+ distinct pitches, and the production
+clip measured a 0.6s held note with 24 distinct pitches.
+
+- `POST /api/voice/sing {topic}` writes two lines with the provider chain, then
+  sings them; the page plays the WAV through the same stop path as speech.
+- Cached **by topic**, not by lyrics: the model writes fresh words each time, so
+  a lyrics key misses on every repeat. First request 20-45s, repeat ~0.2s.
+- The command layer reads `gaana sunao [topic]`; a question *about* singing is
+  still conversation.
+- Fails closed and never returns the exception text: a 503 body is
+  `singing.UNAVAILABLE`, a constant. CodeQL flagged `str(exc)` in the JSON
+  ("information exposure through an exception") and blocks the merge until it
+  is fixed - keep response text constant.
+- Honest limits to keep in the reply: a small simple melody, not a Suno/Udio
+  production; words can slur on high notes; it spends `GEMINI_API_KEY` quota.
+- `AIResponse` carries `content`, not `text`. Reading `.text` made every
+  non-streaming reply empty and silently fell back to the canned line; use
+  `_response_text()` in `web/app.py` or the content/text loop in
+  `voice._chain_reply`.
+
 ## Telegram delivery (HF Space)
 
 The HF Space `GenesisNo/Genesis-Automaton` runs Genesis, but HF free-tier
