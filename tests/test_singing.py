@@ -100,6 +100,15 @@ def test_a_response_without_audio_is_not_success(monkeypatch):
     "ek geet sunao",
     "mujhe gaana sunao zara",
     "sing",
+    # The phrasings that used to slip past the grammar and reach the model,
+    # which then refused - because its prompt said it could not sing.
+    "ek geet suna do",
+    "gaana gaa do",
+    "ga kar sunao",
+    "geet gaa ke sunao",
+    "tum gaana gaa sakte ho",
+    "song sunao",
+    "gaana banao",
 ])
 def test_a_song_request_is_understood(said):
     assert vc.parse(said).kind == vc.SING
@@ -117,7 +126,17 @@ def test_questions_about_singing_are_not_song_requests(said):
 def test_a_song_request_can_carry_a_topic():
     intent = vc.parse("gaana sunao mere dost par")
     assert intent.kind == vc.SING
-    assert "dost" in intent.arg
+    assert intent.arg == "mere dost par"
+
+
+@pytest.mark.parametrize("said", [
+    "tum gaana gaa sakte ho",
+    "gaana gaa do",
+    "ek geet suna do",
+])
+def test_polite_scaffolding_is_not_mistaken_for_a_topic(said):
+    """"sakte ho" and "gaa do" ask for a song; they are not its subject."""
+    assert vc.parse(said).arg == ""
 
 
 # --------------------------------------------------------------- the route
@@ -243,3 +262,18 @@ def test_a_response_is_read_wherever_the_text_lives():
 
     assert webapp._response_text(Result()) == "two lines"
     assert webapp._response_text(object()) == ""
+
+
+def test_no_prompt_claims_it_cannot_sing():
+    """Both surfaces were told it cannot sing - the chat one after it could."""
+    from genesis_protocol.integrations import voice
+    import genesis_protocol.ai.agent as agent_module
+
+    spoken = voice.system_prompt("Aakash").lower()
+    assert "cannot sing" not in spoken
+
+    source = agent_module.__file__
+    with open(source, encoding="utf-8") as handle:
+        text = handle.read().lower()
+    assert "cannot sing" not in text
+    assert "gaana sunao" in text
