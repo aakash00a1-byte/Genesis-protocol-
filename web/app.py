@@ -1230,6 +1230,75 @@ def api_voice_transcribe():
     return jsonify({'success': True, **result})
 
 
+# Neural speech costs a round trip to a free service, so it is rate limited
+# per user rather than left open. A conversation is a handful of clips a
+# minute; this is generous for that and cheap for an abuser.
+_TTS_HITS: dict = {}
+_TTS_WINDOW_SECONDS = 300
+_TTS_MAX_PER_WINDOW = 90
+_TTS_LOCK = threading.Lock()
+
+
+def _tts_allowed(user_id):
+    import time as _time
+    now = _time.time()
+    with _TTS_LOCK:
+        hits = [t for t in _TTS_HITS.get(user_id, []) if now - t < _TTS_WINDOW_SECONDS]
+        if len(hits) >= _TTS_MAX_PER_WINDOW:
+            _TTS_HITS[user_id] = hits
+            return False
+        hits.append(now)
+        _TTS_HITS[user_id] = hits
+    return True
+
+
+@app.route('/api/voice/voices', methods=['GET'])
+@login_required
+def api_voice_voices():
+    """Which voice engines this deployment can actually offer."""
+    from genesis_protocol.integrations import neural_voice
+
+    payload = neural_voice.status()
+    payload['device'] = {'available': True, 'label': 'Device voice (offline)'}
+    return jsonify(payload)
+
+
+@app.route('/api/voice/tts', methods=['POST'])
+@login_required
+def api_voice_tts():
+    """One spoken sentence as MP3, from the free neural voices.
+
+    The page falls back to the device voice when this fails, so a 503 here
+    costs a nicer voice, never the answer.
+    """
+    from genesis_protocol.integrations import neural_voice
+
+    payload = request.get_json(silent=True) or {}
+    text = (payload.get('text') or '').strip()
+    if not text:
+        return jsonify({'error': 'text required'}), 400
+    if len(text) > neural_voice.MAX_CHARS:
+        return jsonify({'error': f'text too long (max {neural_voice.MAX_CHARS} characters)'}), 413
+
+    voice = payload.get('voice') or neural_voice.DEFAULT_VOICE
+    if voice not in neural_voice.VOICES:
+        return jsonify({'error': 'unknown voice'}), 400
+
+    if not _tts_allowed(session['user_id']):
+        return jsonify({'error': 'too many voice requests, try again shortly'}), 429
+
+    try:
+        audio = neural_voice.synthesize(text, voice=voice, rate=payload.get('rate', 1.0))
+    except neural_voice.NeuralVoiceUnavailable:
+        return jsonify({'error': 'neural voice unavailable', 'fallback': 'device'}), 503
+
+    return Response(
+        audio,
+        mimetype='audio/mpeg',
+        headers={'Cache-Control': 'private, max-age=600'},
+    )
+
+
 @app.route('/api/voice/chat', methods=['POST'])
 @login_required
 def api_voice_chat():
