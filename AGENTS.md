@@ -923,6 +923,61 @@ single-design-system rewrite.) A general `--delete` mirror would also delete
 script generates for the Space, so any pruning change must preserve those.
 
 
+## Live-data skills, and what "background autonomy" actually means here
+
+Verified against the deployed Space on 2026-12-18.
+
+**Skills inventory.** `GET /api/skills` merges two different things: runtime
+skills (`genesis_protocol/skills/*/SKILLS`, code + declared tools) and
+instruction packs (`genesis_protocol/skills/agent_skill_packs.py`, markdown
+guidance with no tools). After this change it reports 94 = 33 runtime + 61
+packs. An instruction pack has no `declared_tools` by design - that is not a
+broken skill.
+
+**The gap the inventory showed.** Before this change no skill declared a
+live-data tool, so `POST /api/agent/skill` could not answer "what is the
+temperature" with a number - only the chat path could, through
+`integrations/live_facts.py`. `skills/live_data/` now declares three:
+
+| skill | tool | provider |
+|---|---|---|
+| `live_weather` | `weather` | wttr.in |
+| `live_exchange_rate` | `fx` | ECB via Frankfurter |
+| `live_crypto_price` | `crypto` | CoinGecko, Coinbase fallback |
+
+The tools live in `tools/skill_tools.py` (`WeatherTool`, `FxTool`,
+`CryptoPriceTool`), are `SAFE` (read-only public data, so any user may run
+them), normalise a provider failure to `success: false`, and refuse a call with
+no location/currencies before any request. `_run_async` runs the provider
+coroutine from sync code *and* from a running loop; a bare `asyncio.run` raises
+inside the Telegram webhook, which builds a loop per request.
+
+**`unavailable_tools` is honest, not broken.** 11 skills declare tools whose
+binary or key is missing on the Space (`browser`, `tavily`, `kubectl`, `aws`,
+`gcloud`, `az`, `terraform`, `crontab`, `pdflatex`, `pandoc`). `resolve()`
+reports them under `unavailable_tools` instead of pretending they run. Do not
+"fix" that by declaring the tools as available.
+
+**Background autonomy: there is none, on purpose.** `GET /api/capabilities`
+answers `background_autonomy: false`, and that is literally true - grepping
+`genesis_protocol/` and `web/` finds no `APScheduler`, `BackgroundScheduler`,
+`schedule.every` or `threading.Timer`. Nothing in the app wakes itself up.
+What exists instead, and what each is for:
+
+- durable task state (`/api/agent/tasks`) - a task survives a restart, but a
+  caller still has to resume it;
+- the bounded gate (`bounded/`, P8) - budget, rate limit, runaway guard, kill
+  switch, governor; it can only *refuse* work, never start it;
+- the mission engine (P10) - plans a DAG freely, runs it only with
+  `owner_approved=True`;
+- the evolution engine (P9) - proposes changes, never lands them.
+
+The only real timers are outside the app, in GitHub Actions
+(`keepalive.yml`, `self-improve.yml`, `health-check.yml`). Keep it that way
+unless the owner explicitly asks for a scheduler: adding one would make the
+`background_autonomy` flag a lie, and it would bypass the owner-approval gate
+that every other autonomous path obeys.
+
 ## CodeQL blocks a ledger write it cannot model, and the suppression does not work
 
 Verified 2026-12-18 on PR #229. `SecurityEventLog.record()` redacts every
