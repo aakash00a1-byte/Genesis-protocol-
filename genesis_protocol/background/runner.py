@@ -230,12 +230,24 @@ class BackgroundRunner:
         return self.source.execute(item)
 
     def _refuse(self, reason: str, action: str = "tick") -> Dict[str, Any]:
+        # A refusal that does not say which resource blocked it cannot be acted
+        # on, so the governor's own reasons travel with it.
+        governor = None
+        try:
+            gov = getattr(self.gate, "governor", None)
+            if gov is not None:
+                governor = gov.evaluate().to_dict()
+        except Exception:
+            governor = None
         with self._status_lock:
             self.status_data.refused += 1
             self.status_data.last_action = action
             self.status_data.last_reason = reason
-        self._journal("background_refused", allowed=False, reason=reason, detail={"action": action})
-        return self._save({"ok": False, "refused": True, "reason": reason})
+            self.status_data.last_result = {"refused": True, "reason": reason,
+                                            "governor": governor}
+        self._journal("background_refused", allowed=False, reason=reason,
+                      detail={"action": action, "governor": governor})
+        return self._save({"ok": False, "refused": True, "reason": reason, "governor": governor})
 
     def _record_failure(self, error: str) -> None:
         with self._status_lock:
