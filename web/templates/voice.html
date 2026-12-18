@@ -23,10 +23,12 @@
     <div class="vz-log-wrap">
         <div class="vz-log" id="vzLog" aria-live="polite"></div>
         <div class="vz-empty">
-            Kuch bolo — ya Talk dabao. Reply yahan aur awaaz me aayega.<br>
-            Kaam bhi bol sakte ho: <em>OpenHands ko do ki ye karo</em>, phir <em>haan</em>.
-            Approve ke liye: <em>approve 245</em>, phir <em>haan</em>.
-            Gaana ke liye: <em>gaana sunao</em> (banne me thoda time lagta hai).
+            <p>
+                Kuch bolo — ya Talk dabao. Reply yahan aur awaaz me aayega.<br>
+                Kaam bhi bol sakte ho: <em>OpenHands ko do ki ye karo</em>, phir <em>haan</em>.
+                Approve ke liye: <em>approve 245</em>, phir <em>haan</em>.
+                Gaana ke liye: <em>gaana sunao</em> (banne me thoda time lagta hai).
+            </p>
         </div>
     </div>
 </div>
@@ -154,6 +156,10 @@
     .vz-empty {
         position: absolute;
         inset: 0;
+        /* The hint is one sentence with <em> examples. As a direct child of a
+           flex/grid box every text run and <em> became its own item, so the
+           words scattered into overlapping columns; the <p> wrapper keeps it
+           one block that wraps as prose. */
         display: flex;
         align-items: center;
         justify-content: center;
@@ -163,6 +169,7 @@
         color: var(--text-dim);
         pointer-events: none;
     }
+    .vz-empty p { margin: 0; max-width: 62ch; }
     .vz-log:not(:empty) ~ .vz-empty { display: none; }
 
     .vz-controls {
@@ -184,10 +191,10 @@
         font-weight: 600;
         letter-spacing: .02em;
         cursor: pointer;
-        box-shadow: 0 10px 30px -12px rgba(255, 59, 48, 0.8);
+        box-shadow: 0 10px 30px -12px rgba(168, 85, 247, 0.8);
         transition: transform .16s var(--ease), box-shadow .16s var(--ease);
     }
-    .vz-mic:hover { transform: translateY(-1px); box-shadow: 0 14px 38px -12px rgba(255, 59, 48, 1); }
+    .vz-mic:hover { transform: translateY(-1px); box-shadow: 0 14px 38px -12px rgba(168, 85, 247, 1); }
     .vz-mic[data-mode="listening"] { background: transparent; color: var(--accent); }
     .vz-mic[data-mode="thinking"] { opacity: .65; }
     .vz-mic:disabled { opacity: .4; cursor: not-allowed; }
