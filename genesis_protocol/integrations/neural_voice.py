@@ -215,7 +215,12 @@ def synthesize(text: str, voice: Optional[str] = None, rate: float = 1.0) -> byt
     spoken = _clean(text)
     if not spoken:
         raise NeuralVoiceUnavailable("nothing to say")
-    chosen = voice if supports_voice(voice or "") else preferred_voice()
+    if voice == GEMINI_VOICE_ID or voice in VOICES:
+        chosen = voice
+        if not supports_voice(chosen):
+            raise NeuralVoiceUnavailable("selected speech provider is unavailable")
+    else:
+        chosen = preferred_voice()
     if not chosen:
         raise NeuralVoiceUnavailable("no server speech provider is configured")
 
