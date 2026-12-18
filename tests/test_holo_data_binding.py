@@ -21,7 +21,7 @@ ROUTED_PAGES = [
     "prompts.html", "history.html",
 ]
 
-PAGES_WITHOUT_ENDPOINT = {"files.html", "prompts.html", "voice.html"}
+PAGES_WITHOUT_ENDPOINT = {"files.html", "prompts.html"}
 
 # The control room ships its own hero and binds several endpoints directly, so
 # it satisfies the contract through its panels rather than the shared partial.

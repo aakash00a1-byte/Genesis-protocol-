@@ -27,7 +27,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import sqlite3
 
-from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
+
+from genesis_protocol.integrations import voice_commands
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -731,13 +733,16 @@ def api_auth_me():
     if not user:
         return jsonify({'error': 'User not found'}), 404
     
+    # is_owner answers "does GLUTEN know it is me?" without exposing the owner
+    # ids: a boolean, computed the same way the spoken command layer decides.
     return jsonify({
         'user': {
             'id': user['id'],
             'username': user['username'],
             'email': user['email'],
             'role': user['role'],
-            'created_at': user['created_at']
+            'created_at': user['created_at'],
+            'is_owner': _owner_name(session['user_id']) is not None
         }
     })
 
@@ -1151,6 +1156,513 @@ def api_chat():
         logger.error(f"Chat error: {e}")
         return jsonify({'error': str(e)}), 500
 
+
+
+
+# ============================================================================
+# VOICE CONSOLE
+# ----------------------------------------------------------------------------
+# Chrome, Edge and Android transcribe in the browser (Web Speech API) and never
+# touch these routes. They exist for the browsers with no recognition at all
+# (Safari, Firefox): the page records audio and posts it here. TTS stays
+# browser-side; see genesis_protocol/integrations/voice.py for why.
+
+def _sse(payload):
+    """One server-sent event frame."""
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _chat_quota_exhausted(user_id):
+    """True when this user has spent the daily chat allowance."""
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM chat_history "
+            "WHERE user_id = ? AND created_at > datetime('now', '-1 day')",
+            (user_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    return (row[0] if row else 0) >= 100
+
+
+@app.route('/api/voice/status', methods=['GET'])
+@login_required
+def api_voice_status():
+    """Report what voice can actually do here, so the page never guesses."""
+    from genesis_protocol.integrations import voice
+
+    return jsonify(voice.status())
+
+
+@app.route('/api/voice/transcribe', methods=['POST'])
+@login_required
+def api_voice_transcribe():
+    """Transcribe one uploaded clip. Fails closed with a stated reason."""
+    from genesis_protocol.integrations import voice
+
+    upload = request.files.get('audio')
+    if upload is None:
+        return jsonify({'error': 'audio file required', 'field': 'audio'}), 400
+
+    data = upload.read(voice.MAX_AUDIO_BYTES + 1)
+    if not data:
+        return jsonify({'error': 'empty audio'}), 400
+    if len(data) > voice.MAX_AUDIO_BYTES:
+        limit_mb = voice.MAX_AUDIO_BYTES // (1024 * 1024)
+        return jsonify({'error': f'audio too large (max {limit_mb} MB)'}), 413
+
+    content_type = (upload.content_type or voice.DEFAULT_TYPE).split(';')[0].strip()
+    if not voice.type_allowed(content_type):
+        return jsonify({'error': f'unsupported audio type: {content_type}'}), 415
+
+    try:
+        result = voice.transcribe(
+            data,
+            filename=upload.filename or 'clip.webm',
+            content_type=content_type,
+            language=(request.form.get('language') or '').strip() or None,
+        )
+    except voice.VoiceUnavailable as exc:
+        # The exception text can carry a provider's response body, so it goes to
+        # the log and the caller gets the vetted sentence instead.
+        logger.warning(f"Voice transcription unavailable: {exc}")
+        return jsonify({'error': exc.public, 'unavailable': True}), 503
+    except ValueError as exc:
+        logger.warning(f"Voice transcription rejected the clip: {exc}")
+        return jsonify({'error': 'The audio clip was rejected: empty, too large, or an unsupported type.'}), 400
+
+    return jsonify({'success': True, **result})
+
+
+# Neural speech costs a round trip to a free service, so it is rate limited
+# per user rather than left open. A conversation is a handful of clips a
+# minute; this is generous for that and cheap for an abuser.
+_TTS_HITS: dict = {}
+_TTS_WINDOW_SECONDS = 300
+_TTS_MAX_PER_WINDOW = 90
+_TTS_LOCK = threading.Lock()
+
+
+def _tts_allowed(user_id):
+    import time as _time
+    now = _time.time()
+    with _TTS_LOCK:
+        hits = [t for t in _TTS_HITS.get(user_id, []) if now - t < _TTS_WINDOW_SECONDS]
+        if len(hits) >= _TTS_MAX_PER_WINDOW:
+            _TTS_HITS[user_id] = hits
+            return False
+        hits.append(now)
+        _TTS_HITS[user_id] = hits
+    return True
+
+
+@app.route('/api/voice/voices', methods=['GET'])
+@login_required
+def api_voice_voices():
+    """Which voice engines this deployment can actually offer."""
+    from genesis_protocol.integrations import neural_voice
+
+    payload = neural_voice.status()
+    payload['device'] = {'available': True, 'label': 'Device voice (offline)'}
+    return jsonify(payload)
+
+
+@app.route('/api/voice/tts', methods=['POST'])
+@login_required
+def api_voice_tts():
+    """One spoken sentence as MP3, from the free neural voices.
+
+    The page falls back to the device voice when this fails, so a 503 here
+    costs a nicer voice, never the answer.
+    """
+    from genesis_protocol.integrations import neural_voice
+
+    payload = request.get_json(silent=True) or {}
+    text = (payload.get('text') or '').strip()
+    if not text:
+        return jsonify({'error': 'text required'}), 400
+    if len(text) > neural_voice.MAX_CHARS:
+        return jsonify({'error': f'text too long (max {neural_voice.MAX_CHARS} characters)'}), 413
+
+    voice = payload.get('voice') or neural_voice.DEFAULT_VOICE
+    if voice not in neural_voice.VOICES:
+        return jsonify({'error': 'unknown voice'}), 400
+
+    if not _tts_allowed(session['user_id']):
+        return jsonify({'error': 'too many voice requests, try again shortly'}), 429
+
+    try:
+        audio = neural_voice.synthesize(text, voice=voice, rate=payload.get('rate', 1.0))
+    except neural_voice.NeuralVoiceUnavailable:
+        return jsonify({'error': 'neural voice unavailable', 'fallback': 'device'}), 503
+
+    return Response(
+        audio,
+        mimetype='audio/mpeg',
+        headers={'Cache-Control': 'private, max-age=600'},
+    )
+
+
+
+# ---------------------------------------------------------------------------
+# Spoken commands. A voice command is a transport, not a permission: a work
+# order is parked on the same queue the Telegram /do uses, and an approval is
+# parked on the same queue the owner's /approve uses. The merge gate (CI green
+# plus a verified patch) still decides whether anything lands.
+#
+# Speech recognition mishears, so nothing irreversible happens on one
+# utterance: a work order or an approval is read back and needs an explicit
+# "haan" within three minutes.
+# ---------------------------------------------------------------------------
+_VOICE_PENDING: dict = {}
+_VOICE_PENDING_TTL = 180
+_VOICE_PENDING_LOCK = threading.Lock()
+
+
+def _owner_name(user_id):
+    """The owner's own name, or None when this caller is not the owner.
+
+    The admin account counts: it is seeded from ADMIN_PASSWORD, so whoever holds
+    that password is the person who runs this deployment - the same person the
+    merge gate expects to approve a change. GLUTEN_OWNER_IDS still wins when it
+    names someone else. Fails closed: neither means no owner block, never a guess.
+    """
+    is_owner = False
+    try:
+        is_owner = bool(_is_owner(user_id))
+    except Exception:
+        is_owner = False
+    if not is_owner:
+        try:
+            is_owner = session.get('role') == 'admin'
+        except Exception:
+            is_owner = False
+    if not is_owner:
+        return None
+    return os.environ.get('GLUTEN_OWNER_NAME', 'Aakash').strip() or 'Aakash'
+
+
+def _voice_pending_get(user_id):
+    with _VOICE_PENDING_LOCK:
+        entry = _VOICE_PENDING.get(user_id)
+        if not entry:
+            return None
+        if time.time() - entry['at'] > _VOICE_PENDING_TTL:
+            _VOICE_PENDING.pop(user_id, None)
+            return None
+        return entry
+
+
+def _voice_pending_set(user_id, intent):
+    with _VOICE_PENDING_LOCK:
+        _VOICE_PENDING[user_id] = {'intent': intent, 'at': time.time()}
+
+
+def _voice_pending_clear(user_id):
+    with _VOICE_PENDING_LOCK:
+        _VOICE_PENDING.pop(user_id, None)
+
+
+def _voice_execute(intent):
+    """Carry out a confirmed command and say what actually happened."""
+    from genesis_protocol.updates import WorkOrder
+
+    if intent.kind == voice_commands.WORK_ORDER:
+        order_id = f"{int(time.time() * 1000) % 100000000}"
+        order = WorkOrder(
+            id=order_id,
+            instruction=intent.arg[:2000],
+            state='queued',
+            note='web voice',
+            created=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        )
+        try:
+            _append_task(order.to_dict())
+        except Exception as exc:
+            logger.warning(f"Voice work order store failed: {exc}")
+            return "Order save nahi hua. Thodi der baad phir bolo."
+        return (
+            f"Bhej diya, order {order_id}. OpenHands ispe kaam karega aur PR kholega. "
+            f"Merge aapke approve ke baad hi hoga."
+        )
+
+    verb = 'approve' if intent.kind == voice_commands.APPROVE else 'reject'
+    _append_command('web-owner', f"/{verb} {intent.arg}")
+    if verb == 'approve':
+        return (
+            f"Approve bhej diya PR {intent.arg} ka. CI green hone par merge aur deploy "
+            f"ho jaayega. Result Telegram pe aa jaayega."
+        )
+    return f"Reject bhej diya PR {intent.arg} ka. Merge nahi hoga."
+
+
+def _voice_orders_reply():
+    from genesis_protocol.updates import WorkOrder, render_work_orders
+
+    orders = []
+    for row in _read_task_queue():
+        if not isinstance(row, dict):
+            continue
+        orders.append(WorkOrder(**{k: row.get(k, '') for k in
+                                   ('id', 'instruction', 'state', 'pr', 'note', 'created')}))
+    return render_work_orders(orders[-8:])
+
+
+@app.route('/api/voice/command', methods=['POST'])
+@login_required
+def api_voice_command():
+    """Understand one spoken turn as a command, and act only after a "haan"."""
+    payload = request.get_json(silent=True) or {}
+    text = (payload.get('text') or '').strip()
+    if not text:
+        return jsonify({'handled': False})
+
+    user_id = session['user_id']
+    is_owner = bool(_owner_name(user_id))
+
+    def answer(reply, kind, needs_confirmation=False):
+        return jsonify({
+            'handled': True, 'reply': reply, 'kind': kind,
+            'needs_confirmation': needs_confirmation,
+        })
+
+    pending = _voice_pending_get(user_id)
+    if pending is not None:
+        intent = pending['intent']
+        if voice_commands.is_no(text):
+            _voice_pending_clear(user_id)
+            return answer("Theek hai, cancel. Kuch nahi bheja.", 'cancelled')
+        if voice_commands.is_yes(text):
+            if voice_commands.needs_number(intent):
+                return answer(voice_commands.number_prompt(intent), intent.kind, True)
+            _voice_pending_clear(user_id)
+            return answer(_voice_execute(intent), intent.kind)
+        # A bare number answers "PR number bolo".
+        if voice_commands.needs_number(intent):
+            number = voice_commands._number(text)
+            if number is not None:
+                filled = voice_commands.Intent(intent.kind, str(number), True)
+                _voice_pending_set(user_id, filled)
+                return answer(voice_commands.readback(filled), filled.kind, True)
+        # Anything else is a new thought: drop the pending action rather than
+        # applying it to a sentence it was not meant for.
+        _voice_pending_clear(user_id)
+
+    intent = voice_commands.parse(text)
+    if intent.kind == voice_commands.NONE:
+        return jsonify({'handled': False})
+    if intent.owner_only and not is_owner:
+        return answer(voice_commands.NOT_OWNER_TEXT, intent.kind)
+    if intent.kind == voice_commands.HELP:
+        return answer(voice_commands.HELP_TEXT, intent.kind)
+    if intent.kind == voice_commands.LIST_ORDERS:
+        return answer(_voice_orders_reply(), intent.kind)
+    if intent.kind == voice_commands.SING:
+        # The song itself is fetched by the page, so a long synthesis does not
+        # hold this turn open.
+        return jsonify({
+            'handled': True, 'kind': intent.kind, 'needs_confirmation': False,
+            'topic': intent.arg, 'reply': "Theek hai, ek chhota gaana banata hoon.",
+        })
+    if voice_commands.needs_number(intent):
+        _voice_pending_set(user_id, intent)
+        return answer(voice_commands.number_prompt(intent), intent.kind, True)
+    if intent.needs_confirmation:
+        _voice_pending_set(user_id, intent)
+        return answer(voice_commands.readback(intent), intent.kind, True)
+    return answer(_voice_execute(intent), intent.kind)
+
+
+_SONG_CACHE = {}
+
+
+@app.route('/api/voice/sing', methods=['POST'])
+@login_required
+def api_voice_sing():
+    """Write two lines and sing them.
+
+    The words are the model's, the melody is Gemini's TTS asked to sing. That is
+    a small, simple song, not a produced track, and the reply says so instead of
+    implying more.
+    """
+    from genesis_protocol.integrations import singing
+
+    payload = request.get_json(silent=True) or {}
+    topic = (payload.get('topic') or '').strip()[:200]
+
+    # Keyed by topic, not by lyrics: the model writes fresh words each time, so
+    # a lyrics key would miss on every repeat. Synthesis is slow (10-60s), so a
+    # repeated request is served from memory instead of being sung again.
+    key = topic.lower().strip()
+    cached = _SONG_CACHE.get(key)
+    if cached:
+        lyrics, wav = cached
+    else:
+        lyrics = _sing_lyrics(topic)
+        try:
+            wav = singing.sing(lyrics)
+        except singing.SingingUnavailable:
+            # The constant, never str(exc): an exception message can carry a
+            # stack trace or a provider path, and this text goes to a browser.
+            return jsonify({'ok': False, 'lyrics': lyrics, 'error': singing.UNAVAILABLE}), 503
+        if len(_SONG_CACHE) >= 8:
+            _SONG_CACHE.pop(next(iter(_SONG_CACHE)))
+        _SONG_CACHE[key] = (lyrics, wav)
+
+    return jsonify({
+        'ok': True,
+        'lyrics': lyrics,
+        'mime': 'audio/wav',
+        'audio': base64.b64encode(wav).decode('ascii'),
+        'note': 'Chhota sa gaana - music model se, Suno jaisa produced track nahi.',
+    })
+
+
+def _response_text(result):
+    """The text of a provider response, whatever the provider calls the field."""
+    response = getattr(result, "response", None)
+    if response is None:
+        return ""
+    for field in ("content", "text"):
+        value = getattr(response, field, None)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+_LYRIC_LEAD_RE = re.compile(r"^[^\w]+")
+_LYRIC_STRAY_LETTER_RE = re.compile(r"^[A-Za-z][\s.:\-]+(?=[A-Za-z\u0900-\u097F])")
+_LYRIC_LABEL_RE = re.compile(r"^(?:lyrics?|song|title)\s*[:\-]\s*", re.IGNORECASE)
+
+
+def _clean_lyrics(text):
+    """The two lines, without the model's decorative scraps.
+
+    A live run answered "M Mummy ka pyaar" - a stray single letter before the
+    first word. Bullets, quotes and a "Lyrics:" label are the same kind of
+    noise, and they would be sung out loud.
+    """
+    lines = []
+    for raw in (text or "").splitlines():
+        line = _LYRIC_LEAD_RE.sub("", raw.strip())
+        line = _LYRIC_LABEL_RE.sub("", line)
+        line = _LYRIC_STRAY_LETTER_RE.sub("", line)
+        line = line.replace("*", "").replace("_", "").strip(" ,;:-\"'\u2018\u2019\u201c\u201d")
+        if line:
+            lines.append(line)
+    return "\n".join(lines[:2])
+
+
+def _sing_lyrics(topic):
+    """Two short lines to sing. Never invents a claim; falls back to a couplet."""
+    import asyncio
+
+    from genesis_protocol.ai.provider_chain import get_provider_chain
+
+    ask = (
+        "Write exactly two short lines of a cheerful Hindi/Hinglish song"
+        + (f" about: {topic}." if topic else " about being a helpful friend named Gluten.")
+        + " No title, no explanation, no quotes, no emoji. Two lines only."
+    )
+    messages = [
+        {"role": "system", "content": "You write very short song lyrics. Answer with the two lines only."},
+        {"role": "user", "content": ask},
+    ]
+    try:
+        loop = asyncio.new_event_loop()
+        try:
+            result = loop.run_until_complete(get_provider_chain().call(messages, max_tokens=80))
+        finally:
+            loop.close()
+        text = _clean_lyrics(_response_text(result))
+        if result.success and text:
+            return text[:300]
+    except Exception as exc:  # noqa: BLE001 - a missing song is not a crash
+        logger.warning(f"Singing lyrics failed: {exc}")
+    return "Gluten ka gaana, suno sabhi, main tumhara dost hoon. Chhoti si baat, bada sa pyaar."
+
+
+@app.route('/api/voice/chat', methods=['POST'])
+@login_required
+def api_voice_chat():
+    """Answer one spoken turn as a server-sent event stream.
+
+    A voice turn is spoken, so it is generated for the ear (short, Hinglish, no
+    markup) and streamed a sentence at a time: the speaker starts on the first
+    sentence while the model is still writing the rest. Waiting for the whole
+    reply before saying anything added the entire generation time to the pause.
+
+    The turn is still stored like any other chat, so follow-ups have context and
+    `/history` sees the conversation.
+    """
+    from genesis_protocol.integrations import voice
+
+    payload = request.get_json(silent=True) or {}
+    message = (payload.get('message') or '').strip()
+    if not message:
+        return jsonify({'error': 'message required'}), 400
+    if len(message) > 4000:
+        return jsonify({'error': 'message too long (max 4000 characters)'}), 413
+
+    user_id = session['user_id']
+    if session.get('role') != 'admin' and _chat_quota_exhausted(user_id):
+        return jsonify({'error': 'Rate limit exceeded. Try again tomorrow.'}), 429
+
+    from genesis_protocol.ai.conversation import load_db_turns
+
+    conn_history = get_db()
+    try:
+        history = load_db_turns(conn_history, user_id, limit=4)
+    finally:
+        conn_history.close()
+
+    owner_name = _owner_name(user_id)
+
+    def events():
+        collected = []
+        provider = model = None
+        failed = None
+        try:
+            for kind, value in voice.stream_reply(message, history=history, owner_name=owner_name):
+                if kind == 'delta':
+                    collected.append(value)
+                    yield _sse({'delta': value})
+                elif kind == 'meta':
+                    provider = value.get('provider')
+                    model = value.get('model')
+                elif kind == 'error':
+                    failed = value
+                    yield _sse({'error': value})
+        except Exception as exc:  # noqa: BLE001 - the detail is logged, never sent
+            logger.warning(f"Voice reply failed: {exc}")
+            failed = voice.DEFAULT_UNAVAILABLE
+            yield _sse({'error': voice.DEFAULT_UNAVAILABLE})
+
+        reply = ''.join(collected).strip()
+        if reply:
+            try:
+                conn = get_db()
+                conn.execute(
+                    '''INSERT INTO chat_history
+                       (user_id, message, response, model_used, provider, quality_score, mode)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)''',
+                    (user_id, message, reply, model or 'unknown', provider or 'unknown', 0, 'voice'),
+                )
+                conn.execute('UPDATE users SET usage_count = usage_count + 1 WHERE id = ?', (user_id,))
+                conn.commit()
+                conn.close()
+            except Exception as exc:  # noqa: BLE001 - a lost row must not kill the audio
+                logger.warning(f"Voice turn was not stored: {exc}")
+
+        yield _sse({'done': True, 'provider': provider, 'model': model,
+                    'chars': len(reply), 'error': failed})
+
+    response = Response(events(), mimetype='text/event-stream')
+    # A proxy that buffers would hold the whole stream and undo the point of it.
+    response.headers['Cache-Control'] = 'no-cache'
+    response.headers['X-Accel-Buffering'] = 'no'
+    return response
 
 
 

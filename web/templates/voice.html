@@ -3,117 +3,260 @@
 {% block header_title %}Voice{% endblock %}
 {% block content %}
 {% set holo_scene = 'wave' %}
-{# no endpoint serves this page yet; the chip must say so #}
+{% set holo_source = '/api/voice/status' %}
+{% set holo_noun = 'providers' %}
 {% set holo_eyebrow = 'Instruments · speech' %}
 {% set holo_title = 'Talk to GLUTEN' %}
-{% set holo_desc = "Speech runs in your browser, so no audio is uploaded to a server. Your words are transcribed locally, sent as text, and the reply can be read back aloud." %}
+{% set holo_desc = "Speech stays on your device: Chrome, Edge and Android transcribe in the browser, and the reply is spoken by the device's own voice. No audio leaves the page unless your browser has no recognition at all." %}
 {% set holo_label = 'Matlab' %}
-{% set holo_meaning = 'Bolo, aur GLUTEN bol ke jawab de — awaaz browser me hi rehti hai.' %}
+{% set holo_meaning = 'Bolo, GLUTEN sun ke jawab dega — awaaz aur shabd dono.' %}
 {% include "_holo_hero.html" %}
-<div class="vx-card vx-enter" style="text-align:center;padding:36px 20px">
-    <button id="vMic" class="btn btn-primary" style="font-size:16px;padding:16px 30px;border-radius:999px">
-        Start talking
-    </button>
-    <div id="vState" style="margin-top:14px;font-size:13px;color:var(--muted,#94a3b8)">Idle</div>
-    <div id="vWave" style="display:flex;gap:4px;justify-content:center;margin-top:18px;height:34px;align-items:flex-end"></div>
+
+<div class="vz-stage vx-card vx-enter">
+    <div class="vz-orb-wrap">
+        <canvas id="vzOrb" class="vz-orb" data-mode="idle" aria-hidden="true"></canvas>
+        <div class="vz-state" id="vzState">idle</div>
+        <div class="vz-detail" id="vzDetail">ready</div>
+        <div class="vz-caption" id="vzCaption" aria-live="polite"></div>
+    </div>
+
+    <div class="vz-log-wrap">
+        <div class="vz-log" id="vzLog" aria-live="polite"></div>
+        <div class="vz-empty">
+            Kuch bolo — ya Talk dabao. Reply yahan aur awaaz me aayega.<br>
+            Kaam bhi bol sakte ho: <em>OpenHands ko do ki ye karo</em>, phir <em>haan</em>.
+            Approve ke liye: <em>approve 245</em>, phir <em>haan</em>.
+            Gaana ke liye: <em>gaana sunao</em> (banne me thoda time lagta hai).
+        </div>
+    </div>
 </div>
 
-<div class="vx-card" style="margin-top:18px">
-    <h3>Transcript</h3>
-    <div id="vLog" style="margin-top:10px;display:flex;flex-direction:column;gap:10px"></div>
+<div class="vz-controls">
+    <button id="vzMic" class="vz-mic" data-mode="idle" type="button">Talk</button>
+    <div class="vz-switches">
+        <button id="vzHandsFree" class="vz-toggle" type="button" aria-pressed="false">Hands-free: off</button>
+        <button id="vzMute" class="vz-toggle" type="button" aria-pressed="false">Voice on</button>
+    </div>
+    <div class="vz-selects">
+        <label class="vz-field">
+            <span>Language</span>
+            <select id="vzLang" class="input">
+                <option value="auto" selected>Auto (Hinglish)</option>
+                <option value="hi-IN">हिन्दी</option>
+                <option value="en-IN">English (India)</option>
+                <option value="en-US">English (US)</option>
+            </select>
+        </label>
+        <label class="vz-field">
+            <span>Voice</span>
+            <select id="vzVoice" class="input">
+                <option value="auto">Automatic</option>
+            </select>
+        </label>
+        <label class="vz-field">
+            <span>Speed</span>
+            <select id="vzSpeed" class="input">
+                <option value="0.9">Dheere</option>
+                <option value="1" selected>Normal</option>
+                <option value="1.15">Tez</option>
+            </select>
+        </label>
+        <button id="vzPreview" class="vz-toggle" type="button">Sunao</button>
+    </div>
+</div>
+
+<form class="vz-type" id="vzType" autocomplete="off">
+    <input class="input" id="vzTypeInput" type="text"
+           placeholder="Ya yahan type karo — mic na chale to bhi jawab milega"
+           aria-label="Type a message instead of speaking">
+    <button class="vz-toggle" type="submit">Bhejo</button>
+</form>
+
+<div class="vz-meta">
+    <div><span class="vz-meta__k">Engine</span> <span id="vzEngine">checking…</span></div>
+    <div><span class="vz-meta__k">Fallback</span> <span id="vzServer">checking…</span></div>
 </div>
 {% endblock %}
 
 {% block scripts %}
+<style>
+    .vz-stage {
+        display: grid;
+        grid-template-columns: minmax(300px, 38%) minmax(0, 1fr);
+        gap: 26px;
+        margin-top: 20px;
+        padding: 26px;
+    }
+    .vz-orb-wrap {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 260px;
+        border-radius: var(--r-lg);
+        border: 1px solid var(--line);
+        background: radial-gradient(60% 60% at 50% 42%, var(--accent-soft), transparent 70%);
+        overflow: hidden;
+    }
+    .vz-orb { width: 100%; height: 200px; display: block; }
+    .vz-state {
+        font-family: var(--mono);
+        font-size: 13.5px;
+        letter-spacing: .14em;
+        text-transform: uppercase;
+        color: var(--accent);
+    }
+    .vz-orb-wrap[data-mode="error"] .vz-state { color: var(--danger); }
+    .vz-detail { font-size: 13.5px; color: var(--text-dim); margin-top: 6px; text-align: center; padding: 0 18px; }
+    .vz-caption {
+        min-height: 24px;
+        margin-top: 12px;
+        padding: 0 18px;
+        font-size: 15px;
+        color: var(--text-soft);
+        text-align: center;
+        font-style: italic;
+    }
+    .vz-log-wrap { position: relative; min-height: 260px; }
+    .vz-log {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        max-height: 260px;
+        overflow-y: auto;
+        padding-right: 6px;
+    }
+    .vz-line { display: flex; flex-direction: column; gap: 4px; max-width: 92%; }
+    .vz-line--you { align-self: flex-end; text-align: right; }
+    .vz-line__who {
+        font-family: var(--mono);
+        font-size: 11px;
+        letter-spacing: .16em;
+        text-transform: uppercase;
+        color: var(--text-dim);
+    }
+    .vz-line__body {
+        margin: 0;
+        padding: 13px 16px;
+        border-radius: var(--r);
+        font-size: 16.5px;
+        line-height: 1.55;
+        background: rgba(255, 255, 255, 0.035);
+        border: 1px solid var(--line);
+        color: var(--text);
+        white-space: pre-wrap;
+    }
+    .vz-line--you .vz-line__body {
+        background: var(--accent-soft);
+        border-color: var(--accent-line);
+    }
+    .vz-empty {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 26px;
+        text-align: center;
+        font-size: 15px;
+        color: var(--text-dim);
+        pointer-events: none;
+    }
+    .vz-log:not(:empty) ~ .vz-empty { display: none; }
+
+    .vz-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 14px;
+        margin-top: 16px;
+    }
+    .vz-mic {
+        min-width: 150px;
+        padding: 16px 32px;
+        font-size: 1.02rem;
+        border-radius: 999px;
+        border: 1px solid var(--accent-line);
+        background: var(--accent);
+        color: var(--accent-ink);
+        font: inherit;
+        font-weight: 600;
+        letter-spacing: .02em;
+        cursor: pointer;
+        box-shadow: 0 10px 30px -12px rgba(255, 59, 48, 0.8);
+        transition: transform .16s var(--ease), box-shadow .16s var(--ease);
+    }
+    .vz-mic:hover { transform: translateY(-1px); box-shadow: 0 14px 38px -12px rgba(255, 59, 48, 1); }
+    .vz-mic[data-mode="listening"] { background: transparent; color: var(--accent); }
+    .vz-mic[data-mode="thinking"] { opacity: .65; }
+    .vz-mic:disabled { opacity: .4; cursor: not-allowed; }
+    .vz-switches, .vz-selects { display: flex; gap: 10px; flex-wrap: wrap; }
+    .vz-toggle {
+        padding: 11px 18px;
+        border-radius: 999px;
+        border: 1px solid var(--line-strong);
+        background: transparent;
+        color: var(--text-soft);
+        font: inherit;
+        font-size: 13.5px;
+        cursor: pointer;
+    }
+    .vz-toggle[aria-pressed="true"] {
+        border-color: var(--accent-line);
+        color: var(--accent);
+        background: var(--accent-soft);
+    }
+    .vz-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--text-dim); }
+    .vz-field .input { min-width: 168px; padding: 9px 12px; font-size: 13.5px; }
+    .vz-type {
+        display: flex;
+        gap: 10px;
+        margin-top: 14px;
+        flex-wrap: wrap;
+    }
+    .vz-type .input { flex: 1 1 240px; min-width: 0; padding: 12px 14px; }
+    .vz-type .vz-toggle { flex: 0 0 auto; }
+    .vz-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 24px;
+        margin-top: 16px;
+        font-family: var(--mono);
+        font-size: 12.5px;
+        color: var(--text-dim);
+    }
+    .vz-meta__k { color: var(--accent); letter-spacing: .1em; text-transform: uppercase; margin-right: 6px; }
+
+    @media (max-width: 860px) {
+        .vz-stage { grid-template-columns: 1fr; padding: 12px; gap: 12px; }
+        .vz-orb-wrap { min-height: 170px; }
+        .vz-orb { height: 130px; }
+        .vz-log-wrap { min-height: 150px; }
+        .vz-log { max-height: 240px; }
+        /* One full-width button is easier to hit with a thumb than a small pill
+           next to two toggles. */
+        .vz-mic { width: 100%; padding: 18px 24px; }
+        /* The action bar stays reachable with a thumb: on a phone the console is
+           taller than one screen, and Talk must never be the thing you scroll
+           for. Sits just above the tab bar. */
+        .vz-controls {
+            gap: 10px;
+            position: sticky;
+            bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+            z-index: 6;
+            margin-top: 10px;
+            padding: 10px 0 4px;
+            background: linear-gradient(180deg, rgba(8, 5, 6, 0), rgba(8, 5, 6, 0.94) 26%);
+            backdrop-filter: blur(6px);
+        }
+        .vz-switches { flex: 1 1 100%; }
+        .vz-toggle { flex: 1 1 0; text-align: center; }
+        .vz-selects { flex: 1 1 100%; }
+        .vz-field { flex: 1 1 0; }
+        .vz-field .input { min-width: 0; width: 100%; }
+    }
+</style>
 <script src="{{ url_for('static', filename='js/views.js', v=asset_version) }}"></script>
-<script>
-(function () {
-    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    var mic = document.getElementById('vMic');
-    var state = document.getElementById('vState');
-    var log = document.getElementById('vLog');
-    var wave = document.getElementById('vWave');
-    var rec = null;
-
-    // A static bar strip reads as "listening" without faking audio levels.
-    for (var i = 0; i < 14; i++) {
-        var bar = document.createElement('span');
-        bar.style.cssText = 'width:3px;height:8px;background:var(--accent);border-radius:2px;opacity:.35';
-        wave.appendChild(bar);
-    }
-    function animateWave(on) {
-        Array.prototype.forEach.call(wave.children, function (bar, i) {
-            bar.style.animation = on ? 'vx-pulse 900ms ease-in-out infinite ' + (i * 60) + 'ms' : 'none';
-            bar.style.height = on ? (10 + (i % 5) * 5) + 'px' : '8px';
-            bar.style.opacity = on ? '.9' : '.35';
-        });
-    }
-
-    function bubble(role, text) {
-        var b = vx.el('div', '', text);
-        b.style.cssText = 'padding:10px 14px;border-radius:12px;font-size:14px;max-width:80%;' +
-            (role === 'you' ? 'align-self:flex-end;background:var(--accent-soft);border:1px solid var(--accent-border)'
-                            : 'align-self:flex-start;background:rgba(255,255,255,0.04);border:1px solid var(--border)');
-        log.appendChild(b);
-        log.scrollTop = log.scrollHeight;
-        return b;
-    }
-
-    function speak(text) {
-        if (!('speechSynthesis' in window) || !text) return;
-        var u = new SpeechSynthesisUtterance(text.slice(0, 400));
-        u.lang = 'en-IN';
-        window.speechSynthesis.speak(u);
-    }
-
-    function ask(text) {
-        bubble('you', text);
-        var pending = bubble('gluten', '…');
-        vx.fetch('/api/chat', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-            body: JSON.stringify({ message: text, autonomous: false }),
-        }).then(function (d) {
-            var reply = d.response || d.message || 'No reply returned.';
-            pending.textContent = reply;
-            speak(reply);
-        }).catch(function (err) {
-            pending.textContent = 'Could not answer: ' + err.message;
-        });
-    }
-
-    if (!SR) {
-        mic.disabled = true;
-        state.textContent = 'This browser has no speech recognition. Chrome or Edge on Android works; the Console still takes typed input.';
-        return;
-    }
-
-    mic.addEventListener('click', function () {
-        if (rec) { rec.stop(); return; }
-        rec = new SR();
-        rec.lang = 'en-IN';
-        rec.interimResults = false;
-        rec.maxAlternatives = 1;
-        rec.onstart = function () {
-            mic.textContent = '⏹ Stop';
-            state.textContent = 'Listening…';
-            animateWave(true);
-        };
-        rec.onresult = function (e) {
-            var said = e.results[0][0].transcript;
-            state.textContent = 'Heard: ' + said;
-            ask(said);
-        };
-        rec.onerror = function (e) {
-            state.textContent = 'Microphone error: ' + e.error;
-        };
-        rec.onend = function () {
-            rec = null;
-            mic.textContent = 'Start talking';
-            animateWave(false);
-        };
-        try { rec.start(); } catch (err) { state.textContent = String(err.message); }
-    });
-})();
-</script>
+<script src="{{ url_for('static', filename='js/voice-live.js', v=asset_version) }}"></script>
 {% endblock %}
