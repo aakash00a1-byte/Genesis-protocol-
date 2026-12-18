@@ -121,3 +121,37 @@ def test_council_vote_strategy_parsed(client):
     text = _replies(tmp_path)[-1]["text"]
     assert "vote" in text.lower()
     assert "42" in text
+
+
+class FailingProvider(FakeProvider):
+    """A member that is down: the council records the failure, it does not raise."""
+
+    async def generate(self, request):
+        raise RuntimeError(f"{self.name} down")
+
+
+def _patch_council(monkeypatch, providers):
+    from genesis_protocol.ai import council as council_mod
+    monkeypatch.setattr(council_mod, "get_council",
+                        lambda: LLMCouncil(chain=FakeChain(providers)))
+
+
+@pytest.mark.parametrize("command", ["vote", "synth"])
+def test_council_strategies_survive_a_failing_member(client, monkeypatch, command):
+    """VOTE and SYNTHESIS answer from the survivors and report the one that was down."""
+    c, tmp_path = client
+    _patch_council(monkeypatch, {
+        "alpha": FailingProvider("alpha", ""),
+        "beta": FakeProvider("beta", "The answer is 42."),
+        "gamma": FakeProvider("gamma", "The answer is 42."),
+    })
+    resp = c.post("/api/telegram/webhook", json=_msg(f"/council {command} what is the answer?"))
+    assert resp.status_code == 200
+    assert resp.get_json()["queued"] == "council"
+    text = _replies(tmp_path)[-1]["text"]
+    assert command in text.lower()
+    assert "42" in text
+    # A member that was down is reported, not silently dropped from the summary.
+    assert "alpha✗" in text
+    assert "beta✓" in text
+
