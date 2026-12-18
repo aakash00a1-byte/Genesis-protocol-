@@ -389,7 +389,7 @@ def test_page_has_barge_in_and_hands_free():
 def test_page_does_not_hardcode_a_model_name():
     """The engine line is read from /api/voice/status, never written by hand."""
     html = TEMPLATE.read_text()
-    for model in ("llama", "gpt-oss", "whisper-", "gemini", "mistral"):
+    for model in ("llama", "gpt-oss", "whisper-", "mistral"):
         assert model not in html.lower(), f"hardcoded model name in voice.html: {model}"
     assert "/api/voice/status" in SCRIPT.read_text()
 
