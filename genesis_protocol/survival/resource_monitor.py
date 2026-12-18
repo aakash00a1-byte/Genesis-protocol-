@@ -1,9 +1,44 @@
 """Resource Monitor - GLUTEN v3.0 Survival Layer"""
 
-import psutil
 import platform
 from datetime import datetime
-from typing import Dict
+from typing import Dict, Optional, Tuple
+
+import psutil
+
+# Inside a container ``psutil.virtual_memory()`` reads the host's /proc/meminfo,
+# so on a shared host it reports the neighbours' usage and the governor sees
+# pressure that is not ours. When a cgroup limit exists, that limit is the
+# memory this process can actually exhaust.
+CGROUP_V2_MAX = "/sys/fs/cgroup/memory.max"
+CGROUP_V2_CURRENT = "/sys/fs/cgroup/memory.current"
+CGROUP_V1_MAX = "/sys/fs/cgroup/memory/memory.limit_in_bytes"
+CGROUP_V1_CURRENT = "/sys/fs/cgroup/memory/memory.usage_in_bytes"
+
+
+def _read_int(path: str) -> Optional[int]:
+    try:
+        with open(path) as fh:
+            raw = fh.read().strip()
+    except OSError:
+        return None
+    if not raw or raw == "max":
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
+def container_memory() -> Optional[Tuple[int, int]]:
+    """(used_bytes, limit_bytes) from the cgroup, or None when unbounded."""
+    for max_path, current_path in ((CGROUP_V2_MAX, CGROUP_V2_CURRENT),
+                                   (CGROUP_V1_MAX, CGROUP_V1_CURRENT)):
+        limit = _read_int(max_path)
+        used = _read_int(current_path)
+        if limit and used is not None and 0 < limit < (1 << 60) and used <= limit:
+            return used, limit
+    return None
 
 
 class ResourceMonitor:
@@ -19,13 +54,24 @@ class ResourceMonitor:
         return psutil.cpu_percent(interval=0.1)
     
     def get_memory_usage(self) -> Dict:
-        """Get memory usage stats."""
+        """Get memory usage stats, scoped to the container when it has a limit."""
         mem = psutil.virtual_memory()
+        scoped = container_memory()
+        if scoped is not None:
+            used, limit = scoped
+            return {
+                "total_mb": limit / (1024 * 1024),
+                "used_mb": used / (1024 * 1024),
+                "available_mb": (limit - used) / (1024 * 1024),
+                "percent": (used / limit) * 100.0,
+                "scope": "container",
+            }
         return {
             "total_mb": mem.total / (1024 * 1024),
             "used_mb": mem.used / (1024 * 1024),
             "available_mb": mem.available / (1024 * 1024),
-            "percent": mem.percent
+            "percent": mem.percent,
+            "scope": "host",
         }
     
     def get_disk_usage(self) -> Dict:
