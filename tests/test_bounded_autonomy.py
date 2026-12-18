@@ -615,6 +615,30 @@ class TestBoundedAutonomyGate:
         denied = auto.authorize("a", "x")
         assert denied.allowed is False and "rate limiter unavailable" in denied.reason
 
+    def test_rate_hit_lost_to_a_race_fails_closed(self):
+        # Step 3 checks the window and step 5 records the hit. Between them the
+        # budget is charged, so another caller can take the last slot. A limiter
+        # that answers not-allowed at record time must refuse: an unrecorded hit
+        # is uncounted work, not permission.
+        class RacingLimiter:
+            def check(self, scope):
+                return RateDecision(True, 0.0, 1, "ok")
+
+            def allow(self, scope, consume=True):
+                return RateDecision(False, 1.0, 0, "rate limit reached for 'a'")
+
+        auto = _autonomy(limiter=RacingLimiter())
+        denied = auto.authorize("a", "x")
+        assert denied.allowed is False and "rate limit" in denied.reason
+
+        # A limiter that answers nothing readable is equally unusable.
+        class SilentLimiter(RacingLimiter):
+            def allow(self, scope, consume=True):
+                return None
+
+        denied = _autonomy(limiter=SilentLimiter()).authorize("a", "x")
+        assert denied.allowed is False and "rate limit" in denied.reason
+
     def test_gates_run_in_documented_order_and_stop_at_first_refusal(self):
         log = []
 
