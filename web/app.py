@@ -3483,7 +3483,9 @@ def _handle_council(chat_id, arg):
         _append_reply(chat_id, f"❌ Council failed: {(result.error or 'unknown')[:500]}")
         return jsonify({'ok': True, 'queued': 'council-failed'})
 
-    members = ", ".join(f"{m.provider}✓" for m in result.members if m.ok)
+    # Every convened member is listed: a member that failed is a degraded
+    # deliberation, so it must not be dropped from the report.
+    members = ", ".join(f"{m.provider}{'✓' if m.ok else '✗'}" for m in result.members)
     header = f"Council ({result.strategy.value}) — {result.answered_by}"
     if result.consensus:
         header += f" | agreement {int(result.consensus * 100)}%"
