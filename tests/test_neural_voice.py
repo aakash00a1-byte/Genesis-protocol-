@@ -17,6 +17,7 @@ availability report, the guards, and the fact that a failure here never costs
 the answer.
 """
 
+import io
 import re
 from pathlib import Path
 
@@ -42,18 +43,25 @@ def test_every_advertised_voice_is_one_of_the_measured_four():
         assert meta["label"] and meta["lang"], name
 
 
-def test_status_never_advertises_a_voice_it_cannot_produce(monkeypatch):
-    monkeypatch.setattr(nv, "available", lambda: False)
+def test_status_only_advertises_configured_providers(monkeypatch):
+    monkeypatch.setattr(nv, "_gemini_available", lambda: False)
+    monkeypatch.setattr(nv, "_edge_available", lambda: False)
     status = nv.status()
     assert status["available"] is False
     assert status["voices"] == []
     assert status["default"] is None
 
-    monkeypatch.setattr(nv, "available", lambda: True)
+    monkeypatch.setattr(nv, "_edge_available", lambda: True)
     status = nv.status()
     assert status["available"] is True
     assert status["default"] == nv.DEFAULT_VOICE
     assert len(status["voices"]) == len(nv.VOICES)
+
+    monkeypatch.setattr(nv, "_gemini_available", lambda: True)
+    status = nv.status()
+    assert status["default"] == nv.GEMINI_VOICE_ID
+    assert status["voices"][0]["id"] == nv.GEMINI_VOICE_ID
+    assert status["provider"] == "gemini"
 
 
 def test_empty_text_is_refused_rather_than_spoken():
@@ -80,6 +88,8 @@ def test_the_speed_control_reaches_the_voice():
 
 
 def test_an_unknown_voice_falls_back_to_the_default(monkeypatch):
+    monkeypatch.setattr(nv, "_gemini_available", lambda: False)
+    monkeypatch.setattr(nv, "_edge_available", lambda: True)
     calls = {}
 
     class FakeCommunicate:
@@ -108,9 +118,78 @@ def test_the_page_plays_the_natural_voice_and_falls_back_to_the_device():
     assert "neuralBroken = true;" in JS
     assert "return speakWithDevice(chunk);" in JS
     # The engine line must say what will actually speak.
-    assert "natural voice (server)" in JS
+    # The label describes the engine, not the vendor: the provider is read from
+    # /api/voice/status, so a page that names one is asserting a fact it does not own.
+    assert "expressive server voice" in JS
+    assert "natural server voice" in JS
+    # A label is read from /api/voice/status; only the voice id prefix may name
+    # a provider, because that is the id the server hands back.
+    assert "expressive Gemini voice" not in JS
+    assert "natural Edge voice" not in JS
 
 
 def test_the_voice_choice_survives_a_reload():
     assert "gluten-voice" in JS
     assert "rememberVoice()" in JS
+
+
+
+def test_gemini_is_the_preferred_voice_when_configured(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    assert nv.preferred_voice() == nv.GEMINI_VOICE_ID
+    assert nv.mime_type(nv.GEMINI_VOICE_ID) == "audio/wav"
+
+
+def test_gemini_speech_uses_shared_voice_and_expressive_style(monkeypatch):
+    import base64
+    import json
+    import wave
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(nv, "_cache_get", lambda *args: None)
+    monkeypatch.setattr(nv, "_cache_put", lambda *args: None)
+    pcm = b"\x01\x00" * 32
+    response_body = {
+        "candidates": [{
+            "content": {
+                "parts": [{
+                    "inlineData": {
+                        "mimeType": "audio/L16;codec=pcm;rate=24000",
+                        "data": base64.b64encode(pcm).decode("ascii"),
+                    }
+                }]
+            }
+        }]
+    }
+    captured = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps(response_body).encode()
+
+    def fake_urlopen(request, timeout):
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        captured["key"] = request.get_header("X-goog-api-key")
+        captured["timeout"] = timeout
+        return FakeResponse()
+
+    monkeypatch.setattr(nv.urllib.request, "urlopen", fake_urlopen)
+    audio = nv.synthesize("Aaj tum kaise ho?", voice=nv.GEMINI_VOICE_ID)
+    with wave.open(io.BytesIO(audio), "rb") as result:
+        assert result.getframerate() == 24000
+        assert result.readframes(result.getnframes()) == pcm
+
+    assert captured["key"] == "test-key"
+    assert captured["payload"]["generationConfig"]["speechConfig"]["voiceConfig"][
+        "prebuiltVoiceConfig"
+    ]["voiceName"] == nv.GEMINI_VOICE_NAME
+    prompt = captured["payload"]["contents"][0]["parts"][0]["text"].lower()
+    assert "natural pitch variation" in prompt
+    assert "short human pauses" in prompt
+    assert "do not sing" in prompt
