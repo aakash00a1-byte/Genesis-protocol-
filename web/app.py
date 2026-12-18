@@ -5966,7 +5966,10 @@ def _background_autonomy_state():
         status['enabled_by_env'] = background_enabled()
         return status
     except Exception as e:
-        return {'running': False, 'error': f'{type(e).__name__}: {e}'}
+        # The detail belongs in the server log, not in a response: exception
+        # text is how internals leak to an external caller.
+        logger.warning('background status unavailable: %s: %s', type(e).__name__, e)
+        return {'running': False, 'available': False}
 
 
 @app.route('/api/background/status', methods=['GET'])
