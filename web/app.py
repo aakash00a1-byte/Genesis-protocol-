@@ -1285,9 +1285,9 @@ def api_voice_tts():
     if len(text) > neural_voice.MAX_CHARS:
         return jsonify({'error': f'text too long (max {neural_voice.MAX_CHARS} characters)'}), 413
 
-    voice = payload.get('voice') or neural_voice.DEFAULT_VOICE
-    if voice not in neural_voice.VOICES:
-        return jsonify({'error': 'unknown voice'}), 400
+    voice = payload.get('voice') or neural_voice.preferred_voice()
+    if not neural_voice.supports_voice(voice):
+        return jsonify({'error': 'unknown or unavailable voice'}), 400
 
     if not _tts_allowed(session['user_id']):
         return jsonify({'error': 'too many voice requests, try again shortly'}), 429
@@ -1299,10 +1299,9 @@ def api_voice_tts():
 
     return Response(
         audio,
-        mimetype='audio/mpeg',
+        mimetype=neural_voice.mime_type(voice),
         headers={'Cache-Control': 'private, max-age=600'},
     )
-
 
 
 # ---------------------------------------------------------------------------
