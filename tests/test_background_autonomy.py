@@ -251,3 +251,30 @@ def test_autostart_is_off_unless_the_deployment_asks(monkeypatch):
 def test_interval_cannot_be_set_below_the_floor():
     runner, _ = make_runner(interval_s=0.001)
     assert runner.interval_s >= 15.0
+
+
+class _Governor:
+    def evaluate(self):
+        class State:
+            def to_dict(self):
+                return {"mode": "minimal",
+                        "reasons": ["memory at 93.0% >= minimal 90%"],
+                        "reading": {"cpu_percent": 4.0, "memory_percent": 93.0,
+                                    "disk_percent": 41.0, "read_ok": True}}
+        return State()
+
+
+class GateWithGovernor(FakeGate):
+    def __init__(self):
+        super().__init__(allow=False, reason="resource mode 'minimal' blocks 'optional' work")
+        self.governor = _Governor()
+
+
+def test_a_refusal_says_which_resource_blocked_it():
+    runner, _ = make_runner(gate=GateWithGovernor())
+    out = runner.tick()
+
+    assert out["refused"] is True
+    assert out["governor"]["mode"] == "minimal"
+    assert "memory at 93.0%" in out["governor"]["reasons"][0]
+    assert runner.status()["last_result"]["governor"]["reading"]["memory_percent"] == 93.0
