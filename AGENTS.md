@@ -958,11 +958,15 @@ binary or key is missing on the Space (`browser`, `tavily`, `kubectl`, `aws`,
 reports them under `unavailable_tools` instead of pretending they run. Do not
 "fix" that by declaring the tools as available.
 
-**Background autonomy: there is none, on purpose.** `GET /api/capabilities`
-answers `background_autonomy: false`, and that is literally true - grepping
-`genesis_protocol/` and `web/` finds no `APScheduler`, `BackgroundScheduler`,
-`schedule.every` or `threading.Timer`. Nothing in the app wakes itself up.
-What exists instead, and what each is for:
+**Background autonomy: none for agent work (a runner was added later - see
+"Continuous background autonomy" below).** Until 2026-12-18 `GET
+/api/capabilities` answered `background_autonomy: false`, and for *agent* work
+that was literally true: no `APScheduler`, `BackgroundScheduler`,
+`schedule.every` or `threading.Timer` in `genesis_protocol/` or `web/`.
+Housekeeping timers did exist (`_start_backup_scheduler`, `_start_data_sync` in
+`web/app.py`, plus the `auto_updater` supervisord program), so "nothing wakes
+itself up" was too strong - what was missing was work on behalf of the agent.
+What existed before the runner, and what each is for:
 
 - durable task state (`/api/agent/tasks`) - a task survives a restart, but a
   caller still has to resume it;
@@ -972,11 +976,87 @@ What exists instead, and what each is for:
   `owner_approved=True`;
 - the evolution engine (P9) - proposes changes, never lands them.
 
-The only real timers are outside the app, in GitHub Actions
-(`keepalive.yml`, `self-improve.yml`, `health-check.yml`). Keep it that way
-unless the owner explicitly asks for a scheduler: adding one would make the
-`background_autonomy` flag a lie, and it would bypass the owner-approval gate
-that every other autonomous path obeys.
+The timers that drive *agent* work used to be outside the app, in GitHub
+Actions (`keepalive.yml`, `self-improve.yml`, `health-check.yml`). The owner
+asked for in-process autonomy on 2026-12-18; see the next section for what was
+built and what deliberately stayed gated.
+
+## Continuous background autonomy (2026-12-18)
+
+The owner asked for "fully autonomous". `genesis_protocol/background/` is the
+answer: the process now initiates work on its own schedule. It did **not** gain
+authority to merge, deploy, change secrets, change settings or grant
+permissions - those are still owner-only, and the runner has no code path to
+them.
+
+**How it runs.** `BackgroundRunner` is one daemon thread, one tick at a time
+(single-flight; an overlapping tick is skipped, never queued). A tick passes, in
+order:
+
+1. the P6/P8 kill switch (engaged or unreadable -> refuse; the gate is not even
+   consulted);
+2. the P8 bounded gate: governor -> rate limit -> runaway guard -> budget;
+3. the job itself.
+
+Every tick is journalled to the canonical audit log. `stop()` interrupts the
+sleeping interval rather than waiting it out. `max_consecutive_failures` (3)
+halts the loop, and restarting a halted loop requires `owner_approved=True`.
+
+**What it does unattended** (`background/work.py`, `ReadOnlyWorkSource`):
+`diagnostics_scan`, `guardian_monitor`, `gate_status`, `recovery_status` - all
+read-only probes. A job that names a privileged operation is refused **at
+registration** (`PrivilegedJobRefused`), parameterised over every entry in
+`PRIVILEGED_OPERATIONS`, so editing the catalog cannot hand the runner
+authority.
+
+**Surfaces:** `GET /api/background/status`, `POST /api/background/{start,stop,tick}`
+(owner-only; JSON 401 anonymous, JSON 403 non-owner). `/api/capabilities` now
+reports `background_autonomy` from the live thread plus a `background` block, so
+the flag cannot lie in either direction.
+
+**Config:** `GLUTEN_BACKGROUND_AUTONOMY=1` (default off; the Space sets it),
+`GLUTEN_BACKGROUND_INTERVAL_S` (default 300, floor 15),
+`GLUTEN_BACKGROUND_MAX_FAILURES`, `GLUTEN_BACKGROUND_STATUS_FILE`.
+
+Autostart happens in the `__main__` block of `web/app.py`, which is how
+supervisord launches it. Importing the module does not start a thread, so tests
+and WSGI imports are unaffected.
+
+### The three bugs that only the live Space revealed
+
+All three were found by watching the deployed runner, not by the tests. The
+tests then pinned each one.
+
+1. **`psutil.virtual_memory()` measures the host, not the container.** Inside a
+   container `/proc/meminfo` is the machine's, so the governor saw 92.5% on a
+   shared host while our container was idle, sat in `minimal`, and refused every
+   probe forever. `survival/resource_monitor.py` now reads the process's **own**
+   cgroup (path from `/proc/self/cgroup`; v2 `memory.max`/`memory.current`, v1
+   `memory.limit_in_bytes`/`memory.usage_in_bytes`) and reports
+   `scope: "container" | "host"`.
+2. **The first cgroup attempt under-reported (0.77%).** It paired a host-sized
+   `memory.max` with our `memory.current`. A reading that is wrong *low* is worse
+   than the host reading it replaced. Guards now: a limit above 1 TiB is treated
+   as "this is the host"; a container figure under 1% while the host is over 50%
+   is not trusted and the higher host number is reported instead. Pressure is
+   never hidden. `ResourceReading.memory_scope` says which one was measured, so
+   a refusal is actionable.
+3. **A lifetime budget starves a process-lifetime scope.** `wall_seconds` was
+   measured from budget creation with nothing to refill it, so the background
+   scope spent its 900 seconds and then refused forever
+   (`budget exceeded: wall_seconds`). `BudgetLimits.window_seconds` (default
+   `None` = old behaviour) makes a budget roll its counters; the runner
+   configures its scope with a 15-minute window and per-window caps (20 requests,
+   10 tool calls, 5k tokens, $0.05).
+
+**Work class matters.** The probes are submitted as `standard`, not `optional`.
+`permits()` allows `optional` only in `normal` mode, and the Space's disk sits at
+~82%, so a self-monitor would never check itself. `minimal`/`halted` still
+refuse. This changed the work class, not a threshold.
+
+**Do not** turn this into a merge/deploy path. The runner is deliberately unable
+to approve its own work; `tests/test_background_autonomy.py` and
+`tests/test_background_api.py` hold that contract.
 
 ## CodeQL blocks a ledger write it cannot model, and the suppression does not work
 
