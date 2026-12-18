@@ -1,0 +1,253 @@
+"""The background runner: bounded, observable, and stoppable.
+
+The contract these tests hold:
+
+* a tick does read-only work and returns evidence of what it did;
+* the emergency kill switch refuses before any work runs;
+* a gate refusal costs nothing and is recorded as a refusal, not a failure;
+* ticks never overlap;
+* ``stop`` is prompt (a sleeping interval is interrupted, not waited out);
+* repeated failures halt the loop instead of spinning, and only an owner can
+  restart it;
+* a job that names a privileged operation is refused at registration, so the
+  runner cannot gain authority by editing its catalog;
+* the capability flag reflects the thread, not a hardcoded claim.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from genesis_protocol.agentic.policy import PRIVILEGED_OPERATIONS
+from genesis_protocol.background import (
+    BackgroundRunner,
+    PrivilegedJobRefused,
+    ReadOnlyWorkSource,
+    WorkItem,
+    background_enabled,
+)
+from genesis_protocol.background.work import READ_ONLY_JOBS
+
+
+class _Decision:
+    def __init__(self, allowed, reason):
+        self.allowed = allowed
+        self.reason = reason
+
+
+class FakeGate:
+    def __init__(self, allow=True, reason="ok"):
+        self.allow = allow
+        self.reason = reason
+        self.calls = []
+
+    def authorize(self, **kwargs):
+        self.calls.append(kwargs)
+        return _Decision(self.allow, self.reason)
+
+
+class FakeKillSwitch:
+    def __init__(self, engaged=False):
+        self.engaged = engaged
+
+    def is_engaged(self):
+        return self.engaged
+
+
+class RecordingAudit:
+    def __init__(self):
+        self.entries = []
+        self._lock = threading.Lock()
+
+    def record(self, event, **kwargs):
+        with self._lock:
+            self.entries.append({"event": event, **kwargs})
+        return {"event": event}
+
+    def events(self):
+        return [e["event"] for e in self.entries]
+
+
+def make_runner(**kwargs):
+    audit = kwargs.pop("audit", None) or RecordingAudit()
+    runner = BackgroundRunner(
+        interval_s=kwargs.pop("interval_s", 15),
+        gate=kwargs.pop("gate", None) or FakeGate(),
+        kill_switch=kwargs.pop("kill_switch", None) or FakeKillSwitch(),
+        audit=audit,
+        **kwargs,
+    )
+    return runner, audit
+
+
+def test_a_tick_runs_read_only_work_and_reports_it():
+    runner, audit = make_runner()
+    out = runner.tick()
+
+    assert out["ok"] is True
+    assert out["action"] == "diagnostics_scan"
+    assert out["result"]["success"] is True
+    status = out["status"]
+    assert status["ticks"] == 1 and status["allowed"] == 1 and status["refused"] == 0
+    assert status["last_action"] == "diagnostics_scan"
+    assert "background_tick" in audit.events()
+
+
+def test_kill_switch_refuses_before_any_work_runs():
+    gate = FakeGate()
+    runner, audit = make_runner(gate=gate, kill_switch=FakeKillSwitch(engaged=True))
+    out = runner.tick()
+
+    assert out["refused"] is True
+    assert out["reason"] == "kill switch engaged"
+    assert gate.calls == [], "the gate must not even be consulted after the kill switch"
+    assert runner.status()["allowed"] == 0
+    assert "background_refused" in audit.events()
+
+
+def test_gate_refusal_is_recorded_as_refused_not_failed():
+    runner, audit = make_runner(gate=FakeGate(allow=False, reason="budget exhausted"))
+    out = runner.tick()
+
+    assert out["refused"] is True and out["reason"] == "budget exhausted"
+    status = runner.status()
+    assert status["refused"] == 1
+    assert status["failed"] == 0, "a refusal is not a failure"
+    assert status["last_action"] == "diagnostics_scan"
+    assert "background_refused" in audit.events()
+
+
+def test_ticks_never_overlap():
+    release = threading.Event()
+    started = threading.Event()
+
+    def slow(item):
+        started.set()
+        release.wait(timeout=5)
+        return {"success": True}
+
+    runner, _ = make_runner(executor=slow)
+    thread = threading.Thread(target=runner.tick)
+    thread.start()
+    assert started.wait(timeout=5)
+
+    second = runner.tick()
+    assert second["skipped"] is True
+    assert "already running" in second["reason"]
+
+    release.set()
+    thread.join(timeout=5)
+    assert runner.status()["ticks"] == 1
+
+
+def test_stop_interrupts_the_sleeping_interval():
+    runner, _ = make_runner(interval_s=600)  # a long interval we must not wait out
+    started = runner.start()
+    assert started["started"] is True
+    time.sleep(0.3)
+
+    began = time.monotonic()
+    stopped = runner.stop(owner_approved=True)
+    elapsed = time.monotonic() - began
+
+    assert stopped["stopped"] is True
+    assert elapsed < 2.0, f"stop took {elapsed:.1f}s; the interval was not interrupted"
+    assert runner.status()["thread_alive"] is False
+
+
+def test_repeated_failures_halt_and_need_an_owner_to_restart():
+    runner, audit = make_runner(
+        executor=lambda item: {"success": False, "error": "provider down"},
+        max_consecutive_failures=2,
+    )
+    runner.tick()
+    out = runner.tick()
+
+    status = out["status"]
+    assert status["halted"] is True
+    assert "2 consecutive failures" in status["halt_reason"]
+    assert "background_halted" in audit.events()
+
+    refused = runner.start()
+    assert refused["started"] is False
+    assert "owner approval required" in refused["reason"]
+
+    allowed = runner.start(owner_approved=True)
+    assert allowed["started"] is True
+    runner.stop(owner_approved=True)
+
+
+def test_success_resets_the_failure_streak():
+    outcomes = iter([{"success": False, "error": "blip"}, {"success": True}])
+    runner, _ = make_runner(
+        executor=lambda item: next(outcomes, {"success": True}),
+        max_consecutive_failures=3,
+    )
+    runner.tick()
+    assert runner.status()["consecutive_failures"] == 1
+    runner.tick()
+    assert runner.status()["consecutive_failures"] == 0
+    assert runner.status()["halted"] is False
+
+
+@pytest.mark.parametrize("operation", sorted(PRIVILEGED_OPERATIONS))
+def test_a_privileged_job_is_refused_at_registration(operation):
+    with pytest.raises(PrivilegedJobRefused):
+        ReadOnlyWorkSource(jobs=[WorkItem(id="sneaky", kind="read_only",
+                                          goal="do it", operation=operation)])
+
+
+def test_the_default_catalog_contains_no_privileged_operation():
+    for job in ReadOnlyWorkSource().jobs:
+        assert job.operation not in PRIVILEGED_OPERATIONS
+
+
+def test_the_default_catalog_only_names_real_probes():
+    for job in ReadOnlyWorkSource().jobs:
+        assert job.id in READ_ONLY_JOBS
+
+
+def test_status_is_written_to_disk(tmp_path):
+    store = tmp_path / "nested" / "status.json"
+    runner, _ = make_runner(store_path=str(store))
+    runner.tick()
+
+    saved = json.loads(store.read_text())
+    assert saved["ticks"] == 1
+    assert saved["last_action"] == "diagnostics_scan"
+
+
+def test_status_reports_the_thread_not_a_claim():
+    runner, _ = make_runner()
+    assert runner.status()["running"] is False
+    assert runner.status()["thread_alive"] is False
+    runner.start()
+    try:
+        assert runner.status()["thread_alive"] is True
+    finally:
+        runner.stop(owner_approved=True)
+    assert runner.status()["thread_alive"] is False
+
+
+def test_autostart_is_off_unless_the_deployment_asks(monkeypatch):
+    monkeypatch.delenv("GLUTEN_BACKGROUND_AUTONOMY", raising=False)
+    assert background_enabled() is False
+
+    from genesis_protocol.background import autostart
+
+    result = autostart()
+    assert result["started"] is False
+    assert "not enabled" in result["reason"]
+
+
+def test_interval_cannot_be_set_below_the_floor():
+    runner, _ = make_runner(interval_s=0.001)
+    assert runner.interval_s >= 15.0

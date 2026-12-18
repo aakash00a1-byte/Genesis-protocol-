@@ -1,0 +1,316 @@
+"""Continuous background work, bounded and owner-controllable.
+
+This is the piece that was deliberately missing: nothing in the app woke itself
+up. The runner adds that, without widening authority:
+
+* Every tick passes the P8 gate (kill switch, resource governor, rate limit,
+  runaway guard, budget) before anything runs. A refusal is free and recorded.
+* The work it self-initiates is read-only (``work.ReadOnlyWorkSource``): it
+  inspects subsystems and reports. It never merges, deploys, writes a setting
+  or touches a credential - those stay behind ``AgentPolicy`` and an owner.
+* A tick that keeps failing halts the runner instead of spinning. Restarting
+  after a halt needs an owner.
+* Every tick is journalled, and the status is written to disk, so the answer to
+  "what has it been doing?" is evidence, not a claim.
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Callable, Dict, Optional
+
+from genesis_protocol.agentic.audit import AuditLog, get_audit_log
+from genesis_protocol.background.work import ReadOnlyWorkSource, WorkItem
+
+
+def _utcnow() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+DEFAULT_INTERVAL_S = 300.0
+MIN_INTERVAL_S = 15.0
+DEFAULT_MAX_CONSECUTIVE_FAILURES = 3
+
+
+@dataclass
+class RunnerStatus:
+    running: bool = False
+    halted: bool = False
+    halt_reason: str = ""
+    interval_s: float = DEFAULT_INTERVAL_S
+    ticks: int = 0
+    allowed: int = 0
+    refused: int = 0
+    failed: int = 0
+    idle: int = 0
+    consecutive_failures: int = 0
+    started_at: Optional[str] = None
+    last_tick_at: Optional[str] = None
+    last_action: Optional[str] = None
+    last_reason: str = ""
+    last_result: Dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+class BackgroundRunner:
+    """One bounded loop that initiates read-only work on a schedule."""
+
+    def __init__(
+        self,
+        interval_s: float = DEFAULT_INTERVAL_S,
+        gate: Optional[Any] = None,
+        kill_switch: Optional[Any] = None,
+        source: Optional[Any] = None,
+        audit: Optional[AuditLog] = None,
+        store_path: Optional[str] = None,
+        max_consecutive_failures: int = DEFAULT_MAX_CONSECUTIVE_FAILURES,
+        executor: Optional[Callable[[WorkItem], Dict[str, Any]]] = None,
+    ):
+        self.interval_s = max(MIN_INTERVAL_S, float(interval_s))
+        self._gate = gate
+        self._kill_switch = kill_switch
+        self.source = source if source is not None else ReadOnlyWorkSource()
+        self.audit = audit or get_audit_log()
+        self.store_path = store_path
+        self.max_consecutive_failures = max(1, int(max_consecutive_failures))
+        self._executor = executor
+
+        self.status_data = RunnerStatus(interval_s=self.interval_s)
+        self._stop_event = threading.Event()
+        self._tick_lock = threading.Lock()
+        self._thread: Optional[threading.Thread] = None
+        # Reentrant: the early-return paths in start()/stop() report status()
+        # while still holding this lock, and status() reads it too.
+        self._status_lock = threading.RLock()
+
+    # -- lazily resolved collaborators -------------------------------------
+    @property
+    def gate(self) -> Any:
+        if self._gate is None:
+            from genesis_protocol.bounded.autonomy import get_bounded_autonomy
+
+            self._gate = get_bounded_autonomy()
+        return self._gate
+
+    @property
+    def kill_switch(self) -> Any:
+        if self._kill_switch is None:
+            from genesis_protocol.guardian.killswitch import get_kill_switch
+
+            self._kill_switch = get_kill_switch()
+        return self._kill_switch
+
+    # -- lifecycle ---------------------------------------------------------
+    def start(self, owner_approved: bool = False) -> Dict[str, Any]:
+        """Start the loop. A halted runner needs an owner to restart it."""
+        with self._status_lock:
+            if self._thread is not None and self._thread.is_alive():
+                return {"started": False, "reason": "already running", **self.status()}
+            if self.status_data.halted and not owner_approved:
+                return {
+                    "started": False,
+                    "reason": f"halted ({self.status_data.halt_reason}); owner approval required",
+                    **self.status(),
+                }
+            self.status_data.halted = False
+            self.status_data.halt_reason = ""
+            self.status_data.consecutive_failures = 0
+            self.status_data.running = True
+            self.status_data.started_at = _utcnow()
+            self._stop_event = threading.Event()
+            thread = threading.Thread(
+                target=self._loop, name="genesis-background", daemon=True
+            )
+            self._thread = thread
+        self._journal("background_started", allowed=True, reason="start")
+        thread.start()
+        return {"started": True, **self.status()}
+
+    def stop(self, owner_approved: bool = False, reason: str = "stopped") -> Dict[str, Any]:
+        """Stop the loop promptly; the sleeping interval is interrupted."""
+        with self._status_lock:
+            if not owner_approved and self.status_data.halted is False and self._thread is None:
+                # Nothing to stop, but say so instead of pretending.
+                return {"stopped": False, "reason": "not running", **self.status()}
+            self._stop_event.set()
+            thread = self._thread
+            self._thread = None
+            self.status_data.running = False
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=5.0)
+        self._journal("background_stopped", allowed=True, reason=reason)
+        return {"stopped": True, "reason": reason, **self.status()}
+
+    def _loop(self) -> None:
+        stop_event = self._stop_event
+        while not stop_event.is_set():
+            try:
+                self.tick()
+            except Exception as exc:  # a tick must never kill the thread silently
+                self._record_failure(f"{type(exc).__name__}: {exc}")
+            if self.status_data.halted:
+                break
+            stop_event.wait(self.interval_s)
+        with self._status_lock:
+            self.status_data.running = False
+
+    # -- one iteration -----------------------------------------------------
+    def tick(self) -> Dict[str, Any]:
+        """Run at most one work item. Refuses rather than overlapping."""
+        if not self._tick_lock.acquire(blocking=False):
+            return {"skipped": True, "reason": "a tick is already running", **self.status()}
+        try:
+            return self._tick()
+        finally:
+            self._tick_lock.release()
+
+    def _tick(self) -> Dict[str, Any]:
+        with self._status_lock:
+            self.status_data.ticks += 1
+            self.status_data.last_tick_at = _utcnow()
+
+        # 1. emergency stop, checked before anything else.
+        try:
+            engaged = self.kill_switch.is_engaged()
+        except Exception:
+            engaged = True
+        if engaged is not False:
+            return self._refuse("kill switch engaged")
+
+        item = self.source.next()
+        if item is None:
+            with self._status_lock:
+                self.status_data.idle += 1
+            return self._save({"ok": True, "idle": True, "reason": "no work"})
+
+        # 2. the bounded gate decides whether this action may run at all.
+        decision = self.gate.authorize(
+            scope="background", action=item.id, work="optional"
+        )
+        allowed = getattr(decision, "allowed", False)
+        reason = getattr(decision, "reason", "")
+        if not allowed:
+            return self._refuse(reason or "gate refused", action=item.id)
+
+        # 3. run it.
+        try:
+            result = self._execute(item)
+            ok = bool(result.get("success"))
+        except Exception as exc:
+            result = {"success": False, "error": f"{type(exc).__name__}: {exc}"}
+            ok = False
+
+        with self._status_lock:
+            self.status_data.allowed += 1
+            self.status_data.last_action = item.id
+            self.status_data.last_reason = "ok" if ok else result.get("error", "failed")
+            self.status_data.last_result = {
+                k: v for k, v in result.items() if k in ("success", "error", "healthy", "read_only",
+                                                        "findings", "severity", "ok", "idle")
+            }
+        self._journal("background_tick", allowed=True, reason=item.id, detail={
+            "kind": item.kind, "success": ok,
+        })
+        if ok:
+            with self._status_lock:
+                self.status_data.consecutive_failures = 0
+        else:
+            self._record_failure(result.get("error", "job failed"))
+        return self._save({"ok": ok, "action": item.id, "result": result})
+
+    def _execute(self, item: WorkItem) -> Dict[str, Any]:
+        if self._executor is not None:
+            return self._executor(item)
+        return self.source.execute(item)
+
+    def _refuse(self, reason: str, action: str = "tick") -> Dict[str, Any]:
+        with self._status_lock:
+            self.status_data.refused += 1
+            self.status_data.last_action = action
+            self.status_data.last_reason = reason
+        self._journal("background_refused", allowed=False, reason=reason, detail={"action": action})
+        return self._save({"ok": False, "refused": True, "reason": reason})
+
+    def _record_failure(self, error: str) -> None:
+        with self._status_lock:
+            self.status_data.failed += 1
+            self.status_data.consecutive_failures += 1
+            failures = self.status_data.consecutive_failures
+            halt = failures >= self.max_consecutive_failures
+            if halt:
+                self.status_data.halted = True
+                self.status_data.halt_reason = (
+                    f"{failures} consecutive failures; last: {error}"
+                )
+        if halt:
+            self._journal("background_halted", allowed=False, reason=error)
+            self._stop_event.set()
+
+    def _journal(self, event: str, allowed: bool, reason: str = "", detail: Any = None) -> None:
+        try:
+            self.audit.record(event, user_id=None, tool="background_runner",
+                              allowed=allowed, reason=reason, detail=detail)
+        except Exception:
+            pass
+
+    # -- reporting ---------------------------------------------------------
+    def status(self) -> Dict[str, Any]:
+        with self._status_lock:
+            data = self.status_data.to_dict()
+            data["thread_alive"] = bool(self._thread is not None and self._thread.is_alive())
+            data["work_kinds"] = sorted({item.kind for item in getattr(self.source, "jobs", [])})
+            data["store_path"] = self.store_path
+        return data
+
+    def _save(self, outcome: Dict[str, Any]) -> Dict[str, Any]:
+        status = self.status()
+        if self.store_path:
+            try:
+                os.makedirs(os.path.dirname(self.store_path) or ".", exist_ok=True)
+                tmp = f"{self.store_path}.tmp"
+                with open(tmp, "w") as fh:
+                    json.dump(status, fh)
+                os.replace(tmp, self.store_path)
+            except Exception:
+                pass
+        return {**outcome, "status": status}
+
+
+_runner: Optional[BackgroundRunner] = None
+_runner_lock = threading.Lock()
+
+
+def get_background_runner() -> BackgroundRunner:
+    """The process-wide runner, configured from the environment."""
+    global _runner
+    with _runner_lock:
+        if _runner is None:
+            interval = float(os.getenv("GLUTEN_BACKGROUND_INTERVAL_S", DEFAULT_INTERVAL_S))
+            failures = int(os.getenv("GLUTEN_BACKGROUND_MAX_FAILURES", DEFAULT_MAX_CONSECUTIVE_FAILURES))
+            store = os.getenv(
+                "GLUTEN_BACKGROUND_STATUS_FILE",
+                os.path.join("data", "gluten_background.json"),
+            )
+            _runner = BackgroundRunner(
+                interval_s=interval,
+                store_path=store,
+                max_consecutive_failures=failures,
+            )
+        return _runner
+
+
+def background_enabled() -> bool:
+    return os.getenv("GLUTEN_BACKGROUND_AUTONOMY", "0").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def autostart() -> Dict[str, Any]:
+    """Start the runner when the deployment asked for it, and say what happened."""
+    if not background_enabled():
+        return {"started": False, "reason": "GLUTEN_BACKGROUND_AUTONOMY is not enabled"}
+    return get_background_runner().start(owner_approved=True)
