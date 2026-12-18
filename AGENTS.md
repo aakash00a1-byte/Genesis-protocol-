@@ -87,6 +87,84 @@ HUGGINGFACE_API_TOKEN - HuggingFace
 - 3 services: discord, telegram, web
 - Supervisord for process management
 
+## Voice is a transport, not a permission (2026-11-24)
+
+Talking to GLUTEN and ordering it are one turn. `POST /api/voice/command`
+(`genesis_protocol/integrations/voice_commands.py`) reads a spoken turn as a
+command and parks it on the **existing** queues - a work order on the `/do`
+task queue, an approval on the `/approve` command queue - so nothing new
+merges code and the merge gate still decides.
+
+- Nothing acts on one utterance: speech mishears, so the action is read back
+  and needs an explicit "haan" (3-minute TTL). "nahi" cancels; an unrelated
+  sentence drops the pending action rather than confirming it.
+- `voice-live.js` offers each turn to this layer first; an ordinary sentence
+  falls through to the model, unchanged.
+- Grammar note: "do" is Hindi for two **and** the verb in "kar do", so it must
+  never be read as a PR number; routing words are matched before the help
+  keyword ("voice command test likho" is work, not a question about commands).
+- Owner gate: `_owner_name()` in `web/app.py` accepts `GLUTEN_OWNER_IDS` or an
+  `admin` session (the admin is seeded from `ADMIN_PASSWORD`, so it is the
+  person who runs the deployment). `GET /api/auth/me` reports
+  `user.is_owner` so "does GLUTEN know it is me?" is answerable without
+  issuing a command; the ids themselves are never exposed.
+- The prompt names the owner (`GLUTEN_OWNER_NAME`, default `Aakash`) in voice
+  and chat, and both carry an honesty rule: never refuse flatly, say what
+  cannot be done and what can be done instead. The voice cannot sing (speech
+  has no melody), so it offers lyrics or a poem instead of pretending.
+- A non-owner is refused; a refusal is never a permission the model can talk
+  itself into.
+
+## Singing: a music model, not the speech voice (2026-11-24)
+
+The claim "the voice cannot sing" is about **Edge TTS**, which is a speech
+synthesiser: one global pitch shift per request, and every request carries its
+own padding, so shifting and stitching words yields silence between them and no
+held note (measured - that attempt produced a wandering contour, not a melody).
+It is **not** a claim that AI cannot sing; music models can.
+
+`genesis_protocol/integrations/singing.py` uses Gemini TTS
+(`gemini-2.5-flash-preview-tts`) with a style instruction. Asked to sing, it
+holds quantised notes: the live check in `tests/test_singing.py` requires 5+
+consecutive frames at one pitch and 3+ distinct pitches, and the production
+clip measured a 0.6s held note with 24 distinct pitches.
+
+- `POST /api/voice/sing {topic}` writes two lines with the provider chain, then
+  sings them; the page plays the WAV through the same stop path as speech.
+- Cached **by topic**, not by lyrics: the model writes fresh words each time, so
+  a lyrics key misses on every repeat. First request 20-45s, repeat ~0.2s.
+- The command layer reads `gaana sunao [topic]`; a question *about* singing is
+  still conversation.
+- Fails closed and never returns the exception text: a 503 body is
+  `singing.UNAVAILABLE`, a constant. CodeQL flagged `str(exc)` in the JSON
+  ("information exposure through an exception") and blocks the merge until it
+  is fixed - keep response text constant.
+- Honest limits to keep in the reply: a small simple melody, not a Suno/Udio
+  production; words can slur on high notes; it spends `GEMINI_API_KEY` quota.
+- **A prompt that denies a shipped feature makes the agent refuse its own
+  capability.** After singing shipped, both prompts still said "You cannot
+  sing: your voice is speech, it has no melody", so every request that reached
+  the model was refused by its own instructions - the user heard "main geet
+  nahi ga sakta" from a working feature. When you ship a capability, grep the
+  prompts for its old denial (`grep -rn "cannot sing"`), and keep a test that
+  fails if the denial returns (`test_no_prompt_claims_it_cannot_sing`).
+- **Never match speech input with one big regex.** The first song grammar was
+  a single pattern with overlapping whitespace quantifiers; CodeQL rejected it
+  as polynomial on long space runs (ReDoS), which for microphone input is a
+  real denial-of-service. `_song_request()` scans tokens instead - linear by
+  construction - and `_song_topic()` strips scaffolding word by word.
+- **A missing comma in a string set is a silent word.** `"liy"` followed by
+  `"sunao"` on the next line concatenated into `"liysunao"`, so "sunao" was
+  never in the scaffold set and leaked into the song topic. The test now
+  asserts each word and that no entry is a concatenation.
+- **Do not sing the model's scraps.** A live lyric came back as "M Mummy ka
+  pyaar"; a `Title:`/`Lyrics:` label, quotes or `**` would be sung too.
+  `_clean_lyrics()` strips them and keeps two lines.
+- `AIResponse` carries `content`, not `text`. Reading `.text` made every
+  non-streaming reply empty and silently fell back to the canned line; use
+  `_response_text()` in `web/app.py` or the content/text loop in
+  `voice._chain_reply`.
+
 ## Telegram delivery (HF Space)
 
 The HF Space `GenesisNo/Genesis-Automaton` runs Genesis, but HF free-tier
@@ -2949,3 +3027,220 @@ Rules:
   (`scripts/seed_roles.py --owner-approved`, `--flat` for no tree).
 - Do not add a second role/permission engine: `AgentPolicy` still decides
   whether a tool runs, and `coordination/registry.py` still derives manifests.
+
+## The holographic UI: scenes are painted, not assumed (2026-12-16)
+
+The website rebuild shipped the *structure* of a holographic shell and none of
+the light. A page audit found the real cause, and it was not taste:
+
+- **61 classes the templates emit had no CSS rule at all.** `gx-hero*`,
+  `gx-section*`, `gx-grid*`, `gx-workspace*`, `gx-list*`, `gx-sticky`,
+  `auth-*`, `field`, `agent-*`, `fp-*`, `rm-*`, `inf-*`, `settings-grid`, `kv`.
+  The landing hero and the whole login card were unstyled divs, which is why the
+  site read as "an empty frame". Anything a template emits must have a rule.
+- **Every hero canvas was hidden and nothing painted it.** `views.css` said
+  `.vx-hero canvas { display: none }` and `genesis-ui.css` said
+  `.holo-hero__scene { display: none }`; the three scripts that used to draw them
+  (`js/holo.js`, `js/holo-data.js`, `js/holo-core.js`) were deleted in the
+  rewrite. The heroes rendered as hollow frames while the copy still promised a
+  scene. `web/static/js/holo-scene.js` is the one renderer now: ten scenes
+  (`rings`, `orbit`, `wave`, `timeline`, `mesh`, `grid`, `cube`, `stream`,
+  `graph`, `constellation`), DPR-aware, paused offscreen, one static frame under
+  `prefers-reduced-motion`, and it also paints the bare `data-holo-core` canvas.
+- **The scene must not invent a live state.** With `data-holo-source` the chip
+  reports how many records were read; a failed read says `unreachable`; with no
+  source the scene stays decoration and the chip keeps saying `schematic`.
+  Do not bind a scene to a number it did not read.
+- **`tests/test_holo_scene_wiring.py` holds the contract**: the shell loads the
+  renderer, every scene a template asks for exists in it, every scene hero ships
+  a canvas, no stylesheet hides a canvas, motion degrades, and the renderer
+  never invents a live state. A scene cannot go dark again without failing.
+
+Design rules kept from the single-system rewrite: new colour is a token in
+`:root`, never a literal; `overflow-x: clip` (not `hidden`) so sticky panels keep
+working; and no year in branding (`test_holo_branding.py` rejects it).
+
+## The depth layer (2026-11-24)
+
+The UI moved from "styled" to "lit". Everything below is decoration and each
+piece degrades to a complete, static page when motion is reduced or JS never
+runs.
+
+- **`lattice` is a real 3D scene.** `web/static/js/holo-scene.js` gained a
+  wireframe sphere: latitude and longitude circles projected through a rotating
+  camera, each circle split where it passes behind the sphere (dim back half,
+  lit front half), a scanning latitude band, and nodes that brighten as they
+  face the camera. The landing hero uses it (`index_v4.html` sets
+  `holo_scene = 'lattice'`); the control room keeps `orbit`.
+- **Cursor light + film grain** are two fixed layers emitted by both shells
+  (`base_v4.html`, `auth_base.html`): `.gx-aura` reads `--px`/`--py`, which the
+  script writes on `pointermove`; `.gx-grain` is one static SVG-noise tile.
+  Both are `pointer-events: none`, and the aura is hidden under reduced motion.
+- **Scroll reveal was dead markup.** Templates have emitted `data-gx-reveal`
+  and `data-gx-delay` for a while and nothing read them, so every panel arrived
+  with a stagger that did not exist. `initReveal()` now applies both. The
+  hiding rule is gated on `html[data-reveal-ready]`, an attribute the script
+  sets itself, so a JS failure shows content instead of a blank column. There
+  is a regression test for that gating.
+- **Cross-page transitions.** `@view-transition { navigation: auto }` plus
+  `view-transition-name` on `.gx-rail` and `.gx-topbar`, so the shell holds
+  still while the content cross-fades. Unsupported browsers just reload.
+- **Runtime CSS variables are declared in `:root`** (`--px`, `--py`,
+  `--reveal-delay`). `tests/test_design_parity.py` requires every `var()` to
+  have a definition, and an undefined one is a real bug, not a lint nit.
+- **Two mask gotchas, both hit here.** A `radial-gradient(circle, ...)` mask
+  defaults to `farthest-corner`, whose radius on a square box is 1.41x the
+  inscribed one; a band near 95% therefore fell outside the circle and the
+  `.auth-halo` ring never painted. Use `closest-side`. And `.gx-card__meta` had
+  no `display`, so a card with two captions rendered
+  `no model reportedno credential configured` on one line; it is `block` now.
+
+## The palette is signal red on black (2026-11-24)
+
+The UI is no longer acid lime. It is one accent — signal red — on near-black,
+and the accent is treated as a signal, not a wash.
+
+- **Tokens** (`genesis-ui.css` `:root`): `--accent: #ff3b30`, with
+  `--accent-2: #ff2e88` used **only** inside a gradient together with the
+  accent. `--ink #080506`, `--surface #100a0a`, `--surface-2 #150e0e`,
+  `--surface-3 #1b1212` are black with a red cast. Text is warm-neutral
+  (`#f2eaea` / `#c6b8b8` / `#8b7d7d`).
+- **Holo light**: `--holo-cyan` is now ember `#ff7a3d` and `--holo-violet` is
+  magenta `#ff2e88`, so every glow, edge and scene stays in the red family.
+  The canvas reads those tokens at boot, so the scenes follow the palette
+  automatically — do not hardcode a colour in `holo-scene.js`.
+- **Status**: `--ok` is ember `#ff8a5c` (live/healthy reads warm), `--warn`
+  `#ffc44d`, `--danger` `#ff1744`, `--info` steel `#8ab4ff`. There is no green
+  anywhere; a green hex is a regression.
+- **The accent is spent in four places only**: the mark, the live chips, the
+  ember hairline under the top bar (`.gx-topbar::after`), and the primary
+  action's bloom. Everything else is black, white text and a low-alpha red rim.
+- **Hero surfaces stay black.** The corner tints are 0.05-0.06 alpha with tight
+  stops (`55% 70%`). At 0.15 the whole card read as maroon instead of glass;
+  that is the failure mode to watch when raising them.
+- **The headline gradient is one clause**, via `<span class="gx-grad">`, never
+  the whole line — a fully gradient heading is unreadable at body sizes.
+- The favicon (`img/genesis-mark.svg`), the web manifest colours and the
+  `theme-color` meta moved with the palette. The PNG app icons are older
+  renders and still carry the previous mark; regenerate them if that matters.
+
+## Voice console: speak to GLUTEN (2026-11-24)
+
+`/voice` is a real voice assistant now, not push-to-talk. One loop: listen →
+transcribe → `/api/chat` → speak → listen again.
+
+- **Recognition runs in the browser** (`web/static/js/voice-live.js`, Web Speech
+  API). It gives interim words for a live caption and uploads nothing, so the
+  common path costs ₹0 and works offline-ish. Chrome, Edge and Android only.
+- **Safari and Firefox have no Web Speech API at all**, so the page falls back
+  to `MediaRecorder`: it records a clip, ends the turn on 1.5 s of silence and
+  posts it to `POST /api/voice/transcribe` (login-gated, 8 MB cap, type
+  allowlist, returns 503 with the fix when unconfigured).
+- **Two transcription providers, tried in order** (`genesis_protocol/integrations/voice.py`):
+  `gemini` (`generateContent` with the audio inline) first, then `groq`
+  (`whisper-large-v3-turbo`). Gemini is first because it is the key that was
+  verified working; the sandbox copy of `GROQ_API_KEY` is dead and returns 401.
+  A failure falls through to the next provider, and if all fail the error names
+  every one that was tried.
+- **Gemini must be asked for JSON, not prose.** With a plain "reply with the
+  transcript" prompt, a pure 440 Hz tone came back as a Hindi place name
+  (`चंडीगढ़`) and would have been sent to chat as if the user had said it. The
+  request now carries `responseMimeType: application/json` and a schema
+  `{has_speech, text}`; `has_speech: false` yields an empty transcript. Verified
+  both ways: the tone returns `has_speech: False`, a synthesized
+  "नमस्ते, मैं ग्लूटेन हूँ" returns that text exactly.
+- **TTS is the browser's `speechSynthesis` on purpose.** Groq's TTS models are
+  English-only, so a server voice would read Hindi with an English mouth.
+  `speechSynthesis` has real `hi-IN` voices, is free and needs no round trip.
+  Replies are chunked per sentence and each chunk picks `hi-IN` when it holds
+  Devanagari, else `en-IN`.
+- **Barge-in is real**: interim recognition while the voice is speaking calls
+  `speechSynthesis.cancel()` and aborts the in-flight request. Hands-free keeps
+  the loop running; the engine line reports what the runtime actually has
+  (`browser recognition · device voice`), and a missing capability is named, not
+  faked.
+- Verified end to end with a scripted clip: `/api/voice/transcribe` returned
+  `नमस्ते, मैं ग्लूटेन हूँ।` → `/api/chat` answered in Hinglish. The page itself
+  was checked in the browser (orb, states, controls, truthful engine line).
+- Tests: `tests/test_voice_assistant.py` (provider order, fall-through, the
+  no-speech guard, route auth/caps/503, and the page's honesty rules).
+
+**Never put an exception string in a response.** CodeQL flagged the transcribe
+route twice (`Information exposure through an exception`): the 503/400 branches
+echoed `str(exc)`, and that text can carry an upstream response body. The merge
+gate blocks on those alerts, so this is not cosmetic. `VoiceUnavailable` now
+carries a vetted `public` sentence for the caller while `str(exc)` stays the
+log detail; the route logs the detail and answers with `exc.public`, and the
+400 branch answers fixed text. `test_route_never_echoes_the_exception_detail`
+pins it. Apply the same shape to any new route that reports a provider failure.
+
+**Deploy race.** `deploy-space.yml` already mirrors `main` into the Space on
+every push, so a manual `scripts/hf_deploy.sh` run started at the same time
+loses with `Updates were rejected` (the workflow pushed first). Confirm with
+`git clone https://hf:$HF_TOKEN@huggingface.co/spaces/GenesisNo/Genesis-Automaton`
+and read `deploy/sha.txt`; if it holds the merge sha, the Space is current and
+the manual failure was harmless.
+
+### A voice turn is streamed, because waiting for the whole reply is the wait
+
+Measured on prod before this change: transcription 6.4s (server path), chat
+3-5s for a short answer and 17.2s for a longer one, and nothing was spoken until
+the last token arrived. That is the difference a user hears when they compare it
+to ChatGPT: not features, latency.
+
+`POST /api/voice/chat` (`web/app.py`) streams one spoken turn as server-sent
+events and `voice.stream_reply()` (`genesis_protocol/integrations/voice.py`)
+produces it:
+
+- **The reply is written for the ear.** `VOICE_SYSTEM_PROMPT` asks for one or two
+  short sentences in Hinglish with no markdown. A short answer also generates
+  faster, and generation time is the pause.
+- **Gemini is streamed** (`streamGenerateContent?alt=sse`). Deltas go out as they
+  arrive. If Gemini fails before the first word, `_chain_reply` answers through
+  the canonical provider chain and the whole reply is emitted as one delta -
+  streaming is an optimisation, never a requirement.
+- **The client speaks per sentence.** `takeSentences()` buffers a partial
+  sentence and hands over each completed one, so the first sentence is audible
+  while the second is still being written. Measured locally: first audio 1.7-1.9s
+  for a normal question, 4.7s for a joke (the model thinks longer).
+- **The turn is still stored** in `chat_history` (`mode='voice'`), so follow-ups
+  have context and `/history` sees the conversation.
+
+Two traps worth keeping in mind:
+
+- **No regex lookbehind in `voice-live.js`.** Safari before 16.4 throws while
+  *parsing* a lookbehind, which would take the whole script down on exactly the
+  browser that needs the server path. `splitSentences()` is hand-written and
+  `test_the_page_has_no_regex_lookbehind` pins it.
+- **An SSE route must not buffer.** The response sets `X-Accel-Buffering: no`
+  and `Cache-Control: no-cache`; a proxy that buffers would hold the stream and
+  undo the point of it. Exceptions are logged, never echoed (`_sse` frames carry
+  only vetted text).
+
+### The shell scale lives in one place, and two heights are load-bearing
+
+The whole UI is set from a **fluid base size** on `body`
+(`clamp(16px, 0.42vw + 10px, 19px)`) in `web/static/css/genesis-ui.css`. Almost
+every label, chip and table row is already in `rem`, so that one line sets the
+scale for the entire app. It was a fixed `15px` with a `1360px` column until
+2026-12-16, which read as small print on a 1080p/1440p monitor with ~280px of
+empty space on each side. Change the base or the `--rail`/`--pad`/column tokens;
+do not sprinkle new `px` font sizes into templates, or the scale stops being
+coherent.
+
+Two heights are load-bearing and were both wrong in a way only a screenshot
+shows:
+
+- **`.vx-hero canvas` has no natural upper bound.** It is `height: 100%` and
+  sizes itself from its own box, so the *decorative* wave decided the height of
+  every page's hero and pushed the primary control below the fold on 1080p. It
+  is capped (`min-height: 190px; max-height: 280px`) - keep the cap.
+- **The voice stage must leave room for its own controls.** `/voice` is
+  hero + stage + controls + Engine/Fallback line; if the stage grows, the Talk
+  button is the first thing to disappear. The stage heights (orb wrap, log,
+  orb canvas) are set for that budget, not for looks.
+
+Verify a UI change by screenshotting at 1920x1080 (`/voice` and `/dashboard`
+between them cover hero, cards, three-column grid and the voice console), not by
+reading the CSS. `.gx-hero` styles the logged-out landing page only; the
+in-app hero is `.vx-hero` in `views.css` - editing the wrong one is silent.

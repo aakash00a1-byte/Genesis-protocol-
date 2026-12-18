@@ -17,6 +17,10 @@ huggingface-hub>=0.19.0
 
 # Memory & Vector
 chromadb>=0.4.0
+# chromadb's default embedding calls Tokenizer.enable_truncation, which
+# tokenizers 1.0 removed. Unpinned, a fresh CI install pulled 1.0 and every
+# memory test failed with AttributeError; pin below the major that dropped it.
+tokenizers>=0.13.2,<1.0
 redis>=5.0.0
 sqlalchemy>=2.0.0
 
@@ -53,3 +57,4 @@ ruff>=0.1.0
 flask-limiter>=3.5.0
 requests>=2.31.0
 PyYAML>=6.0.1
+edge-tts>=6.1.0

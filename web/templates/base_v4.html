@@ -2,8 +2,9 @@
 <html lang="en" data-theme="dark">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="color-scheme" content="dark">
+    <meta name="view-transition" content="same-origin">
     <title>{% block title %}GLUTEN{% endblock %}</title>
     <meta name="description" content="{% block description %}GLUTEN — a governed AI agent with multi-provider routing, persistent memory and an authority gate on every action.{% endblock %}">
     <meta property="og:type" content="website">
@@ -12,13 +13,13 @@
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/genesis-mark.svg') }}">
     <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/icon-192.png') }}">
     <link rel="manifest" href="/manifest.webmanifest">
-    <meta name="theme-color" content="#070908">
+    <meta name="theme-color" content="#080506">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     {# One design system, then the one page-specific layer. The old shell stacked
        app + stitch + holo + cinematic + alien + holo-v2, which redefined the same
        classes, so every change became a specificity fight. #}
@@ -27,11 +28,13 @@
     {% block extra_head %}{% endblock %}
 </head>
 <body class="gx-body">
+    <div class="gx-aura" aria-hidden="true"></div>
+    <div class="gx-grain" aria-hidden="true"></div>
     {% set is_admin = session.get('role') == 'admin' %}
     <div class="gx-shell" id="gxShell">
         <aside class="gx-rail" id="gxRail" aria-label="Primary">
             <a href="/" class="gx-rail__brand" aria-label="GLUTEN home">
-                <span class="gx-mark" aria-hidden="true"><svg viewBox="0 0 108 108" focusable="false"><rect width="108" height="108" rx="24" fill="#0A1000"/><circle cx="54" cy="54" r="44" fill="#C6FF3D" opacity=".14"/><circle cx="54" cy="54" r="31" fill="none" stroke="#C6FF3D" stroke-width="2" opacity=".6"/><path d="M68.1,39.9 A20,20 0 1,0 74,54" fill="none" stroke="#EAF7D8" stroke-width="6" stroke-linecap="round"/><path d="M60,54 H74" stroke="#EAF7D8" stroke-width="6" stroke-linecap="round"/></svg></span>
+                <span class="gx-mark" aria-hidden="true"><svg viewBox="0 0 108 108" focusable="false"><rect width="108" height="108" rx="24" fill="#140406"/><circle cx="54" cy="54" r="44" fill="#FF3B30" opacity=".14"/><circle cx="54" cy="54" r="31" fill="none" stroke="#FF3B30" stroke-width="2" opacity=".6"/><path d="M68.1,39.9 A20,20 0 1,0 74,54" fill="none" stroke="#FFEDEA" stroke-width="6" stroke-linecap="round"/><path d="M60,54 H74" stroke="#FFEDEA" stroke-width="6" stroke-linecap="round"/></svg></span>
                 <span>
                     <strong>GLUTEN</strong>
                     <span>Genesis OS</span>
@@ -170,6 +173,28 @@
                     {% block content %}{% endblock %}
                 </div>
             </main>
+
+            {# Phone navigation lives at the thumb, not behind a hamburger. The
+               drawer still holds every page; these four are the ones a phone
+               user actually opens. #}
+            <nav class="gx-tabbar" aria-label="Primary">
+                <a href="/dashboard" class="gx-tab {% if request.path == '/dashboard' %}is-active{% endif %}">
+                    <span class="gx-tab__icon" aria-hidden="true">⌂</span><span>Command</span>
+                </a>
+                <a href="/chat" class="gx-tab {% if request.path == '/chat' %}is-active{% endif %}">
+                    <span class="gx-tab__icon" aria-hidden="true">⌁</span><span>Console</span>
+                </a>
+                <a href="/voice" class="gx-tab {% if request.path == '/voice' %}is-active{% endif %}">
+                    <span class="gx-tab__icon" aria-hidden="true">◉</span><span>Voice</span>
+                </a>
+                <a href="/history" class="gx-tab {% if request.path == '/history' %}is-active{% endif %}">
+                    <span class="gx-tab__icon" aria-hidden="true">◷</span><span>History</span>
+                </a>
+                <button type="button" class="gx-tab" data-gx-rail-toggle
+                        aria-expanded="false" aria-controls="gxRail">
+                    <span class="gx-tab__icon" aria-hidden="true">☰</span><span>More</span>
+                </button>
+            </nav>
         </div>
     </div>
 
@@ -184,18 +209,20 @@
             setTimeout(() => el.remove(), 5000);
         }
 
-        // Mobile rail. The only navigation behaviour, kept in one place.
+        // Mobile rail. The only navigation behaviour, kept in one place. Both the
+        // topbar button and the tabbar's "More" tab carry the same hook.
         (function () {
             const shell = document.getElementById('gxShell');
             const scrim = document.getElementById('gxScrim');
-            const toggle = document.querySelector('[data-gx-rail-toggle]');
-            if (!shell || !toggle) return;
+            const toggles = document.querySelectorAll('[data-gx-rail-toggle]');
+            if (!shell || !toggles.length) return;
             function setOpen(open) {
                 shell.classList.toggle('is-rail-open', open);
                 if (scrim) scrim.classList.toggle('is-open', open);
-                toggle.setAttribute('aria-expanded', String(open));
+                toggles.forEach((t) => t.setAttribute('aria-expanded', String(open)));
             }
-            toggle.addEventListener('click', () => setOpen(!shell.classList.contains('is-rail-open')));
+            toggles.forEach((t) =>
+                t.addEventListener('click', () => setOpen(!shell.classList.contains('is-rail-open'))));
             if (scrim) scrim.addEventListener('click', () => setOpen(false));
             document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
         })();
@@ -263,6 +290,7 @@
         }
     </script>
 
+    <script src="{{ url_for('static', filename='js/holo-scene.js', v=asset_version) }}"></script>
     <script src="{{ url_for('static', filename='js/nav-search.js', v=asset_version) }}"></script>
     {% block scripts %}{% endblock %}
 </body>

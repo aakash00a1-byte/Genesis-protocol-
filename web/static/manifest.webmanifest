@@ -1,5 +1,5 @@
 {
-  "name": "GLUTEN — Genesis Protocol",
+  "name": "GLUTEN \u2014 Genesis Protocol",
   "short_name": "GLUTEN",
   "description": "A governed AI agent with multi-provider routing, persistent memory and an authority gate on every action.",
   "id": "/",
@@ -7,9 +7,12 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#0A0812",
-  "theme_color": "#170A2B",
-  "categories": ["productivity", "utilities"],
+  "background_color": "#0B0506",
+  "theme_color": "#2A0A10",
+  "categories": [
+    "productivity",
+    "utilities"
+  ],
   "icons": [
     {
       "src": "/static/img/icon-192.png",
@@ -28,6 +31,30 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Talk to GLUTEN",
+      "short_name": "Voice",
+      "url": "/voice",
+      "icons": [
+        {
+          "src": "/static/img/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Console",
+      "short_name": "Console",
+      "url": "/chat",
+      "icons": [
+        {
+          "src": "/static/img/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     }
   ]
 }
