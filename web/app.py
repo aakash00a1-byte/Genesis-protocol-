@@ -1823,10 +1823,13 @@ def api_capabilities():
         'durable_task_state': True,
         'skill_execution': skill_error is None,
         'skill_error': skill_error,
-        'background_autonomy': False,
+        'background_autonomy': _background_autonomy_state()['running'],
+        'background': _background_autonomy_state(),
         'notes': [
-            'background_autonomy is False: there is no scheduler driving tasks '
-            'on a timer; execution is caller-driven.',
+            'background_autonomy is True only while the runner thread is alive. '
+            'It initiates read-only work (diagnostics, guardian monitor, gate '
+            'status, recovery status) on an interval, and every tick passes the '
+            'bounded gate; merging, deploying and secret changes stay owner-only.',
             'Code generation and code execution are separate steps.',
             'Skills run through the tools they declare; each tool call is '
             'policy-checked, and restricted tools require the owner.',
@@ -5954,6 +5957,67 @@ if _backup_scheduler:
     print('backup scheduler: running (GENESIS_BACKUP_INTERVAL_HOURS)')
 
 
+def _background_autonomy_state():
+    """The runner's live state, or a truthful "not configured" answer."""
+    try:
+        from genesis_protocol.background import background_enabled, get_background_runner
+
+        status = get_background_runner().status()
+        status['enabled_by_env'] = background_enabled()
+        return status
+    except Exception as e:
+        return {'running': False, 'error': f'{type(e).__name__}: {e}'}
+
+
+@app.route('/api/background/status', methods=['GET'])
+@login_required
+def api_background_status():
+    """Owner-only: what the background runner is doing right now."""
+    if not _is_owner(session['user_id']):
+        return jsonify({'error': 'owner access required'}), 403
+    return jsonify(_background_autonomy_state())
+
+
+@app.route('/api/background/start', methods=['POST'])
+@login_required
+def api_background_start():
+    """Owner-only: start the runner (a halted runner needs this too)."""
+    if not _is_owner(session['user_id']):
+        return jsonify({'error': 'owner access required'}), 403
+    from genesis_protocol.background import get_background_runner
+
+    data = request.get_json(silent=True) or {}
+    interval = data.get('interval_s')
+    runner = get_background_runner()
+    if isinstance(interval, (int, float)):
+        runner.interval_s = max(15.0, float(interval))
+    return jsonify(runner.start(owner_approved=True))
+
+
+@app.route('/api/background/stop', methods=['POST'])
+@login_required
+def api_background_stop():
+    """Owner-only: stop the runner; a running tick is not interrupted."""
+    if not _is_owner(session['user_id']):
+        return jsonify({'error': 'owner access required'}), 403
+    from genesis_protocol.background import get_background_runner
+
+    data = request.get_json(silent=True) or {}
+    return jsonify(get_background_runner().stop(
+        owner_approved=True, reason=data.get('reason') or 'owner stop'))
+
+
+@app.route('/api/background/tick', methods=['POST'])
+@login_required
+def api_background_tick():
+    """Owner-only: run exactly one tick now, and report what it did."""
+    if not _is_owner(session['user_id']):
+        return jsonify({'error': 'owner access required'}), 403
+    from genesis_protocol.background import get_background_runner
+
+    return jsonify(get_background_runner().tick())
+
+
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     debug = os.environ.get('FLASK_DEBUG', 'false').lower() == 'true'
@@ -5962,4 +6026,11 @@ if __name__ == '__main__':
     run_startup_checks()
     
     print(f"\nStarting server on port {port}...")
+    try:
+        from genesis_protocol.background import autostart
+
+        result = autostart()
+        logger.info("background autonomy: %s", result.get("reason") or "started")
+    except Exception as e:
+        logger.warning("background autonomy did not start: %s: %s", type(e).__name__, e)
     app.run(host='0.0.0.0', port=port, debug=debug)
