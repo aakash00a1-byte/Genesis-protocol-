@@ -5,9 +5,9 @@
  * interim words and needs no upload. Browsers with no recognition (Safari,
  * Firefox) record with MediaRecorder and post the clip to /api/voice/transcribe.
  *
- * TTS is the browser's own speechSynthesis: it has real hi-IN voices and costs
- * nothing. Groq's TTS models are English-only, so a server voice would read
- * Hindi words with an English mouth.
+ * Replies prefer the configured Gemini expressive TTS voice. Edge Neural TTS
+ * is the no-key server fallback; device speechSynthesis is the offline fallback.
+ * Recognition remains browser-first, with server transcription where needed.
  *
  * Nothing here claims a state it is not in: every label is driven by a real
  * event, and a capability the runtime lacks is reported as missing.
@@ -1055,7 +1055,9 @@
         if (els.engine) {
             var parts = [];
             parts.push(SR ? 'browser recognition' : (HAS_MEDIA ? 'record + server recognition' : 'no microphone support'));
-            parts.push(chosenNeuralVoice() ? 'natural voice (server)' : (TTS ? 'device voice' : 'no voice output'));
+            parts.push(chosenNeuralVoice().indexOf('gemini:') === 0
+                ? 'expressive Gemini voice (server)'
+                : (chosenNeuralVoice() ? 'natural Edge voice (server)' : (TTS ? 'device voice' : 'no voice output')));
             els.engine.textContent = parts.join(' · ');
         }
     }
