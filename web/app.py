@@ -1271,10 +1271,10 @@ def api_voice_voices():
 @app.route('/api/voice/tts', methods=['POST'])
 @login_required
 def api_voice_tts():
-    """One spoken sentence as MP3, from the free neural voices.
+    """One spoken sentence as Gemini WAV or Edge MP3.
 
-    The page falls back to the device voice when this fails, so a 503 here
-    costs a nicer voice, never the answer.
+    The page falls back to the device voice when server synthesis fails, so a
+    503 costs a nicer voice, never the answer.
     """
     from genesis_protocol.integrations import neural_voice
 
