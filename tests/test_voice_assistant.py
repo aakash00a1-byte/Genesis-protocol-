@@ -79,8 +79,20 @@ def test_status_is_honest_without_a_key(no_key):
     assert status["server_stt"] is False
     assert status["server_stt_model"] is None
     assert "GEMINI_API_KEY" in (status["reason"] or "")
-    assert status["tts"] == "browser"
+    # The voice that speaks is read from the TTS module, so with no key it is the
+    # free Edge voice or the device - never a server voice that is not there.
+    assert status["tts"] in {"browser", "edge"}
+    assert "English-only" not in status["tts_reason"]
     assert [p["configured"] for p in status["providers"]] == [False, False]
+
+
+def test_the_status_names_the_voice_that_actually_speaks(gemini_key):
+    """It said "browser, because server TTS would be English-only" after Gemini
+    was already speaking Hindi on the server - a false limit."""
+    status = voicemod.status()
+    assert status["tts"] == "gemini"
+    assert "gemini" in status["tts_reason"].lower()
+    assert "English-only" not in status["tts_reason"]
 
 
 def test_status_reports_the_model_when_configured(with_key):
@@ -290,7 +302,7 @@ def test_status_route_answers_json_when_logged_in(client, no_key):
     assert response.status_code == 200
     body = response.get_json()
     assert body["server_stt"] is False
-    assert body["tts"] == "browser"
+    assert body["tts"] in {"browser", "edge"}
 
 
 def test_transcribe_route_needs_a_file(client, no_key):
