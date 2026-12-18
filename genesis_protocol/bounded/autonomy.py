@@ -184,10 +184,17 @@ class BoundedAutonomy:
         # All gates passed: record the rate hit and the cost. If the hit cannot
         # be recorded the action is uncounted, so refuse it.
         try:
-            self.limiter.allow(scope, consume=True)
+            hit = self.limiter.allow(scope, consume=True)
         except Exception:
             return AutonomyDecision(False, "rate limiter unavailable", scope, action,
                                     mode=state.mode)
+        # The limiter re-checks before it records, so another caller may have
+        # taken the last slot since step 3. An unrecorded hit means uncounted
+        # work, so a limiter that answers not-allowed (or nothing readable)
+        # must refuse rather than let the action through.
+        if getattr(hit, "allowed", False) is not True:
+            reason = getattr(hit, "reason", "") or "rate limit reached"
+            return AutonomyDecision(False, reason, scope, action, mode=state.mode)
         if cost_usd > 0:
             try:
                 self.cost_tracker.track("bounded", tokens, cost_usd, model=action)
