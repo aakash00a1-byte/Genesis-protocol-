@@ -190,8 +190,12 @@ class BackgroundRunner:
             return self._save({"ok": True, "idle": True, "reason": "no work"})
 
         # 2. the bounded gate decides whether this action may run at all.
+        #    The probes are the system's own maintenance checks, so they are
+        #    "standard" work: allowed in normal/reduced, refused in minimal and
+        #    halted. "optional" would mean a container sitting at 82% disk never
+        #    checks itself, which is the opposite of what a self-monitor is for.
         decision = self.gate.authorize(
-            scope="background", action=item.id, work="optional"
+            scope="background", action=item.id, work="standard"
         )
         allowed = getattr(decision, "allowed", False)
         reason = getattr(decision, "reason", "")

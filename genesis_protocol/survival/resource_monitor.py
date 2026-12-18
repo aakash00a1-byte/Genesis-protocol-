@@ -1,5 +1,6 @@
 """Resource Monitor - GLUTEN v3.0 Survival Layer"""
 
+import os
 import platform
 from datetime import datetime
 from typing import Dict, Optional, Tuple
@@ -14,6 +15,8 @@ CGROUP_V2_MAX = "/sys/fs/cgroup/memory.max"
 CGROUP_V2_CURRENT = "/sys/fs/cgroup/memory.current"
 CGROUP_V1_MAX = "/sys/fs/cgroup/memory/memory.limit_in_bytes"
 CGROUP_V1_CURRENT = "/sys/fs/cgroup/memory/memory.usage_in_bytes"
+PROC_SELF_CGROUP = "/proc/self/cgroup"
+CGROUP_ROOT = "/sys/fs/cgroup"
 
 
 def _read_int(path: str) -> Optional[int]:
@@ -30,13 +33,49 @@ def _read_int(path: str) -> Optional[int]:
         return None
 
 
+MAX_PLAUSIBLE_LIMIT = 1 << 40  # 1 TiB: above this the cgroup is the host, not a container
+
+
+def own_cgroup_dir() -> Optional[str]:
+    """The cgroup directory that contains this process, from /proc/self/cgroup.
+
+    Reading the cgroup root instead of our own group can pair one machine's
+    limit with another's usage, which produces a number that is wrong in the
+    unsafe direction (too low). The process's own path avoids that.
+    """
+    try:
+        with open(PROC_SELF_CGROUP) as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        parts = line.split(":", 2)
+        if len(parts) != 3:
+            continue
+        _, controllers, path = parts
+        path = path.strip()
+        if controllers == "":  # cgroup v2
+            return CGROUP_ROOT + ("/" + path.strip("/") if path.strip("/") else "")
+        if "memory" in controllers.split(","):
+            return os.path.join(CGROUP_ROOT, "memory", path.strip("/"))
+    return None
+
+
 def container_memory() -> Optional[Tuple[int, int]]:
-    """(used_bytes, limit_bytes) from the cgroup, or None when unbounded."""
-    for max_path, current_path in ((CGROUP_V2_MAX, CGROUP_V2_CURRENT),
-                                   (CGROUP_V1_MAX, CGROUP_V1_CURRENT)):
+    """(used_bytes, limit_bytes) from our own cgroup, or None when unbounded."""
+    candidates = []
+    own = own_cgroup_dir()
+    if own:
+        candidates += [
+            (os.path.join(own, "memory.max"), os.path.join(own, "memory.current")),
+            (os.path.join(own, "memory.limit_in_bytes"), os.path.join(own, "memory.usage_in_bytes")),
+        ]
+    candidates += [(CGROUP_V2_MAX, CGROUP_V2_CURRENT), (CGROUP_V1_MAX, CGROUP_V1_CURRENT)]
+
+    for max_path, current_path in candidates:
         limit = _read_int(max_path)
         used = _read_int(current_path)
-        if limit and used is not None and 0 < limit < (1 << 60) and used <= limit:
+        if limit and used is not None and 0 < limit <= MAX_PLAUSIBLE_LIMIT and used <= limit:
             return used, limit
     return None
 
@@ -57,6 +96,14 @@ class ResourceMonitor:
         """Get memory usage stats, scoped to the container when it has a limit."""
         mem = psutil.virtual_memory()
         scoped = container_memory()
+        if scoped is not None:
+            used, limit = scoped
+            percent = (used / limit) * 100.0
+            # A container reading far below the host's while the host is busy
+            # means we paired the wrong limit with the wrong usage. Report the
+            # higher (host) figure rather than hide pressure we cannot rule out.
+            if percent < 1.0 and mem.percent >= 50.0:
+                scoped = None
         if scoped is not None:
             used, limit = scoped
             return {

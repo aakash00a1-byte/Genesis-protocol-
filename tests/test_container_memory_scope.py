@@ -28,6 +28,8 @@ def cgroup(tmp_path, monkeypatch):
     monkeypatch.setattr(rm, "CGROUP_V2_CURRENT", str(current_file))
     monkeypatch.setattr(rm, "CGROUP_V1_MAX", str(tmp_path / "absent_v1_max"))
     monkeypatch.setattr(rm, "CGROUP_V1_CURRENT", str(tmp_path / "absent_v1_current"))
+    # No /proc/self/cgroup entry, so the root constants above are what get read.
+    monkeypatch.setattr(rm, "PROC_SELF_CGROUP", str(tmp_path / "absent_cgroup"))
 
     def write(limit, used):
         max_file.write_text(str(limit))
@@ -80,3 +82,59 @@ def test_headroom_in_the_container_permits_optional_work(cgroup):
     state = governor.evaluate()
     assert state.mode == "normal"
     assert governor.permits(state.mode, "optional")
+
+
+def test_the_process_own_cgroup_is_preferred_over_the_root(tmp_path, monkeypatch):
+    own = tmp_path / "own"
+    own.mkdir()
+    (own / "memory.max").write_text(str(4 * 1024**3))
+    (own / "memory.current").write_text(str(2 * 1024**3))
+    proc = tmp_path / "cgroup"
+    proc.write_text("0::/own\n")
+    monkeypatch.setattr(rm, "PROC_SELF_CGROUP", str(proc))
+    monkeypatch.setattr(rm, "CGROUP_ROOT", str(tmp_path))
+    monkeypatch.setattr(rm, "CGROUP_V2_MAX", str(tmp_path / "absent_max"))
+    monkeypatch.setattr(rm, "CGROUP_V2_CURRENT", str(tmp_path / "absent_current"))
+    monkeypatch.setattr(rm, "CGROUP_V1_MAX", str(tmp_path / "absent_v1_max"))
+    monkeypatch.setattr(rm, "CGROUP_V1_CURRENT", str(tmp_path / "absent_v1_current"))
+
+    assert rm.own_cgroup_dir() == str(own)
+    used, limit = rm.container_memory()
+    assert (used, limit) == (2 * 1024**3, 4 * 1024**3)
+
+
+def test_a_reading_below_one_percent_is_not_trusted_when_the_host_is_busy(cgroup, monkeypatch):
+    # A limit/usage pair from different machines reads ~0.8% while the host is
+    # at 92%: that must not hide the pressure.
+    cgroup(16 * 1024**3, int(0.125 * 1024**3))
+
+    class Host:
+        total = 16 * 1024**3
+        used = int(15 * 1024**3)
+        available = 1024**3
+        percent = 92.5
+
+    monkeypatch.setattr(rm.psutil, "virtual_memory", lambda: Host())
+    reading = rm.ResourceMonitor().get_memory_usage()
+    assert reading["scope"] == "host"
+    assert reading["percent"] == 92.5
+
+
+def test_a_plausible_container_reading_wins_over_the_host(cgroup, monkeypatch):
+    cgroup(16 * 1024**3, 4 * 1024**3)
+
+    class Host:
+        total = 16 * 1024**3
+        used = int(15 * 1024**3)
+        available = 1024**3
+        percent = 92.5
+
+    monkeypatch.setattr(rm.psutil, "virtual_memory", lambda: Host())
+    reading = rm.ResourceMonitor().get_memory_usage()
+    assert reading["scope"] == "container"
+    assert reading["percent"] == pytest.approx(25.0, abs=0.1)
+
+
+def test_a_host_sized_limit_is_treated_as_unbounded(cgroup):
+    cgroup(2 << 40, 1 << 39)  # 2 TiB limit: this is the host, not a container
+    assert rm.container_memory() is None
