@@ -496,6 +496,82 @@ class _CliTool(_DeclaredTool):
             return {"success": False, "error": str(exc)}
 
 
+def _run_async(coro: Any) -> Any:
+    """Run a provider coroutine from sync code, whether or not a loop is running.
+
+    The web app is sync, but the runner can also be reached from an async
+    context (the Telegram webhook builds a loop per request). ``asyncio.run``
+    refuses to nest, so a running loop gets a private thread with its own loop.
+    """
+    import asyncio
+    import concurrent.futures
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
+
+
+def _live_result(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalise a live_facts payload, which reports failure as ``error``."""
+    if not isinstance(payload, dict):
+        return {"success": False, "error": "provider returned no data"}
+    if payload.get("error"):
+        return {"success": False, "error": payload["error"]}
+    return {"success": True, **payload}
+
+
+class WeatherTool(_DeclaredTool):
+    _name = "weather"
+    _description = "Exact current weather for a place (wttr.in)"
+    _category = "live_data"
+    _permission = ToolPermission.SAFE
+
+    def execute(self, location: str = "", **kwargs: Any) -> Dict[str, Any]:
+        from genesis_protocol.integrations.live_facts import get_weather
+
+        if not (location or "").strip():
+            return {"success": False, "error": "location required"}
+        try:
+            return _live_result(_run_async(get_weather(location)))
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+
+class FxTool(_DeclaredTool):
+    _name = "fx"
+    _description = "Exact reference exchange rate between two currencies (ECB)"
+    _category = "live_data"
+    _permission = ToolPermission.SAFE
+
+    def execute(self, base: str = "", quote: str = "", **kwargs: Any) -> Dict[str, Any]:
+        from genesis_protocol.integrations.live_facts import get_exchange_rate
+
+        if not (base or "").strip() or not (quote or "").strip():
+            return {"success": False, "error": "base and quote required"}
+        try:
+            return _live_result(_run_async(get_exchange_rate(base, quote)))
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+
+class CryptoPriceTool(_DeclaredTool):
+    _name = "crypto"
+    _description = "Exact crypto price in INR and USD (CoinGecko, Coinbase fallback)"
+    _category = "live_data"
+    _permission = ToolPermission.SAFE
+
+    def execute(self, coin: str = "bitcoin", **kwargs: Any) -> Dict[str, Any]:
+        from genesis_protocol.integrations.live_facts import get_crypto_price
+
+        try:
+            return _live_result(_run_async(get_crypto_price(coin)))
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+
 def _cli(name: str, binary: str, category: str = "devops") -> type:
     return type(
         f"{name.title()}Tool",
@@ -538,6 +614,9 @@ DECLARED_TOOL_CLASSES: Dict[str, type] = {
     "git": GitTool,
     "http": HttpTool,
     "json": JsonTool,
+    "weather": WeatherTool,
+    "fx": FxTool,
+    "crypto": CryptoPriceTool,
     "api": ApiTool,
     "graphql": GraphQLTool,
     "tavily": TavilyTool,

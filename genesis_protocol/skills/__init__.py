@@ -124,6 +124,7 @@ def _load_default_skills(registry: SkillRegistry) -> None:
     from genesis_protocol.skills.devops import SKILLS as devops_skills
     from genesis_protocol.skills.specialized import SKILLS as specialized_skills
     from genesis_protocol.skills.document import SKILLS as document_skills
+    from genesis_protocol.skills.live_data import SKILLS as live_data_skills
     
     all_skills = (
         coding_skills + 
@@ -132,7 +133,8 @@ def _load_default_skills(registry: SkillRegistry) -> None:
         automation_skills + 
         devops_skills + 
         specialized_skills + 
-        document_skills
+        document_skills +
+        live_data_skills
     )
     
     for skill in all_skills:
