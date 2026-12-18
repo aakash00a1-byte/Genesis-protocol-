@@ -53,6 +53,10 @@ class ResourceReading:
     memory_percent: float
     disk_percent: float
     read_ok: bool = True
+    # What the memory figure measured: "container" (its own cgroup limit) or
+    # "host" (the machine's /proc/meminfo). Without this a refusal cannot be
+    # acted on, because the reader cannot tell whose memory is tight.
+    memory_scope: str = ""
 
     def to_dict(self) -> Dict[str, object]:
         return asdict(self)
@@ -88,10 +92,12 @@ class ResourceGovernor:
             from genesis_protocol.survival.resource_monitor import get_resource_monitor
 
             stats = get_resource_monitor().get_all_stats()
+            memory = stats.get("memory", {})
             return ResourceReading(
                 cpu_percent=float(stats.get("cpu_percent", 0.0)),
-                memory_percent=float(stats.get("memory", {}).get("percent", 0.0)),
+                memory_percent=float(memory.get("percent", 0.0)),
                 disk_percent=float(stats.get("disk", {}).get("percent", 0.0)),
+                memory_scope=str(memory.get("scope", "")),
             )
         except Exception:
             return ResourceReading(0.0, 0.0, 0.0, read_ok=False)

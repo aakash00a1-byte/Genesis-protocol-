@@ -138,3 +138,18 @@ def test_a_plausible_container_reading_wins_over_the_host(cgroup, monkeypatch):
 def test_a_host_sized_limit_is_treated_as_unbounded(cgroup):
     cgroup(2 << 40, 1 << 39)  # 2 TiB limit: this is the host, not a container
     assert rm.container_memory() is None
+
+
+def test_the_governor_reports_what_the_memory_figure_measured(cgroup):
+    from genesis_protocol.survival.resource_monitor import get_resource_monitor
+
+    cgroup(16 * 1024**3, 8 * 1024**3)
+    state = ResourceGovernor().evaluate()
+    assert state.reading["memory_scope"] == "container"
+    assert state.reading["memory_percent"] == pytest.approx(50.0, abs=0.5)
+
+
+def test_an_unbounded_host_reading_says_host(cgroup):
+    cgroup("max", 8 * 1024**3)
+    state = ResourceGovernor().evaluate()
+    assert state.reading["memory_scope"] == "host"
