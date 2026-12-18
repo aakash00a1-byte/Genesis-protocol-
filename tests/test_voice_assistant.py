@@ -409,7 +409,7 @@ def test_page_does_not_hardcode_a_model_name():
 def test_page_uses_palette_tokens_not_raw_colours():
     """A raw accent hex in a template drifts from the palette on the next change."""
     html = TEMPLATE.read_text().lower()
-    for raw in ("#c6ff3d", "#ff3b30", "#00ff00", "#0f0"):
+    for raw in ("#c6ff3d", "#ff3b30", "#a855f7", "#00ff00", "#0f0"):
         assert raw not in html, f"raw colour {raw} in voice.html; use a token"
 
 

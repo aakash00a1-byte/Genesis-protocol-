@@ -154,8 +154,8 @@
         ctx.clearRect(0, 0, w, h);
 
         var css = getComputedStyle(document.documentElement);
-        var accent = css.getPropertyValue('--accent').trim() || '#ff3b30';
-        var ember = css.getPropertyValue('--holo-cyan').trim() || '#ff7a3d';
+        var accent = css.getPropertyValue('--accent').trim() || '#a855f7';
+        var ember = css.getPropertyValue('--holo-cyan').trim() || '#22d3ee';
         var t = performance.now() / 1000;
 
         level += ((state === 'listening' ? readLevel() : 0) - level) * 0.18;
@@ -219,7 +219,7 @@
         var h = (hex || '').replace('#', '');
         if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
         var n = parseInt(h, 16);
-        if (isNaN(n)) return 'rgba(255, 59, 48, ' + alpha + ')';
+        if (isNaN(n)) return 'rgba(168, 85, 247, ' + alpha + ')';
         return 'rgba(' + ((n >> 16) & 255) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255) + ', ' + alpha + ')';
     }
 

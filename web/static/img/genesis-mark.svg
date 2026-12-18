@@ -6,13 +6,13 @@
       <stop offset="1" stop-color="#3A0E16"/>
     </linearGradient>
     <radialGradient id="gxGlow" cx="54" cy="54" r="44" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FF3B30" stop-opacity="0.36"/>
-      <stop offset="0.6" stop-color="#FF7A3D" stop-opacity="0.12"/>
-      <stop offset="1" stop-color="#FF7A3D" stop-opacity="0"/>
+      <stop offset="0" stop-color="#A855F7" stop-opacity="0.36"/>
+      <stop offset="0.6" stop-color="#22D3EE" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#22D3EE" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="gxRing" x1="23" y1="23" x2="85" y2="85" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FF3B30"/>
-      <stop offset="1" stop-color="#FF7A3D"/>
+      <stop offset="0" stop-color="#A855F7"/>
+      <stop offset="1" stop-color="#22D3EE"/>
     </linearGradient>
   </defs>
   <rect width="108" height="108" rx="24" fill="url(#gxBg)"/>
@@ -21,6 +21,6 @@
   <path d="M68.1,39.9 A20,20 0 1,0 74,54" fill="none" stroke="#FFF0EE" stroke-width="5.4" stroke-linecap="round"/>
   <path d="M60,54 H74" stroke="#FFF0EE" stroke-width="5.4" stroke-linecap="round"/>
   <circle cx="54" cy="23" r="3.2" fill="#FFC44D"/>
-  <circle cx="80.8" cy="38.5" r="2.4" fill="#FF7A3D"/>
-  <circle cx="27.2" cy="69.5" r="2.4" fill="#FF3B30"/>
+  <circle cx="80.8" cy="38.5" r="2.4" fill="#22D3EE"/>
+  <circle cx="27.2" cy="69.5" r="2.4" fill="#A855F7"/>
 </svg>
