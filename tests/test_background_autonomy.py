@@ -88,6 +88,23 @@ def make_runner(**kwargs):
     return runner, audit
 
 
+def test_the_gate_is_asked_for_standard_maintenance_work():
+    gate = FakeGate()
+    runner, _ = make_runner(gate=gate)
+    runner.tick()
+    assert gate.calls and gate.calls[0]["work"] == "standard"
+    assert gate.calls[0]["scope"] == "background"
+
+
+def test_a_minimal_resource_mode_still_refuses_the_probe():
+    runner, _ = make_runner(
+        gate=FakeGate(allow=False, reason="resource mode 'minimal' blocks 'standard' work")
+    )
+    out = runner.tick()
+    assert out["refused"] is True
+    assert runner.status()["allowed"] == 0
+
+
 def test_a_tick_runs_read_only_work_and_reports_it():
     runner, audit = make_runner()
     out = runner.tick()

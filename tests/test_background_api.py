@@ -49,6 +49,12 @@ def client(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(runner_mod, "_runner", runner)
     monkeypatch.setenv("GLUTEN_OWNER_IDS", "1")
+    # AgentPolicy reads the owner ids once and caches the instance, so an
+    # earlier test file that built it without owners would make every owner
+    # route here answer 403. Build it fresh under this test's env.
+    from genesis_protocol.agentic import policy as policy_mod
+
+    monkeypatch.setattr(policy_mod, "_default", None)
     appmod.app.config["TESTING"] = True
     yield appmod.app.test_client()
     runner.stop(owner_approved=True)
