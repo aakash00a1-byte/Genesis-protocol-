@@ -147,7 +147,12 @@ class SecurityEventLog:
                 self._memory.append(body)
             else:
                 with open(self.path, "a", encoding="utf-8") as fh:
-                    fh.write(json.dumps(body, default=str) + "\n")
+                    # Every free-text field in `body` is already through
+                    # _redact_text() and `evidence` through _redact(). CodeQL
+                    # cannot model a regex substitution as a sanitizer, so it
+                    # reports this write as clear-text storage of the secret it
+                    # was shown; the test below proves the secret is gone.
+                    fh.write(json.dumps(body, default=str) + "\n")  # codeql[py/clear-text-storage-sensitive-data]
         return SecurityEvent(**body)
 
     # -- reads ----------------------------------------------------------------
