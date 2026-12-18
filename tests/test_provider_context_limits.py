@@ -7,6 +7,8 @@ numbers instead of walking the fallback chain and reporting a provider error.
 
 import logging
 
+import pytest
+
 from genesis_protocol.ai.agent import GenesisAgent
 from genesis_protocol.ai.failure_communicator import FailureType
 from genesis_protocol.ai.provider_chain import (
@@ -227,6 +229,36 @@ async def test_all_providers_failed_return_names_every_provider():
     assert "first: first down" in result.error
     assert "second: second down" in result.error
     assert not result.error.rstrip().endswith(":"), "the message must never end on a bare colon"
+
+
+async def test_exhausted_chain_returns_a_result_that_cannot_pass_for_success():
+    # The exhaustion branch is the only place a total failure is built, and every
+    # caller reads `.success` before touching `.response`. Pin the whole shape so
+    # a regression cannot hand back a success-shaped result on total failure.
+    chain = make_chain(FakeProvider("a", window=200000, error=RuntimeError("a down")))
+
+    result = await chain.call(
+        messages=[{"role": "user", "content": "hi"}], bypass_scoring=True
+    )
+
+    assert result.success is False
+    assert result.response is None
+    assert result.provider_used is None and result.model_used is None
+    assert result.failure_kind == FAILURE_UNAVAILABLE
+    assert result.error.startswith("All providers failed: a: a down")
+
+
+def test_ai_call_result_refuses_a_contradictory_shape():
+    # The shape is enforced, not merely observed: neither half of the pair may
+    # be set without the other.
+    with pytest.raises(ValueError):
+        AICallResult(success=True)
+
+    response = AIResponse(
+        content="hi", provider="p", model="m", tokens_used=1, latency_ms=1
+    )
+    with pytest.raises(ValueError):
+        AICallResult(success=False, response=response, error="boom")
 
 
 async def test_provider_returning_none_is_treated_as_a_failure():

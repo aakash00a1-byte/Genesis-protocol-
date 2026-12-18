@@ -117,6 +117,39 @@ def type_allowed(content_type: str) -> bool:
     return (content_type or "").split(";")[0].strip().lower() in ALLOWED_TYPES
 
 
+def _tts_report() -> Dict[str, Any]:
+    """Which voice actually speaks a reply, read from the TTS module itself.
+
+    This used to say "browser, because server TTS would be English-only" - true
+    before Gemini TTS existed, and a false limit afterwards. Ask the module that
+    synthesises instead of describing it from memory.
+    """
+    try:
+        from genesis_protocol.integrations import neural_voice
+
+        report = neural_voice.status()
+    except Exception:  # noqa: BLE001 - a missing TTS module is a browser-only deployment
+        return {
+            "tts": "browser",
+            "tts_reason": "no server voice is available, so the device speaks the reply.",
+        }
+    if report.get("available"):
+        return {
+            "tts": report.get("provider") or "server",
+            "tts_reason": (
+                f"replies are spoken by {report.get('model')} on the server; "
+                "the device voice is the fallback when it fails."
+            ),
+        }
+    return {
+        "tts": "browser",
+        "tts_reason": (
+            "no server voice is configured, so the device's own speechSynthesis "
+            "speaks the reply."
+        ),
+    }
+
+
 def status() -> Dict[str, Any]:
     """What this deployment can actually do, in booleans and words.
 
@@ -140,11 +173,7 @@ def status() -> Dict[str, Any]:
             "GEMINI_API_KEY is not set, so a spoken reply falls back to the "
             "provider chain and arrives in one piece instead of streaming."
         ),
-        "tts": "browser",
-        "tts_reason": (
-            "speechSynthesis runs on the device: it has real hi-IN voices, "
-            "costs nothing and works offline. Server TTS would be English-only."
-        ),
+        **_tts_report(),
         "reason": None if configured else (
             "Neither GEMINI_API_KEY nor GROQ_API_KEY is set, so server-side "
             "transcription is off. Chrome, Edge and Android use the browser's "

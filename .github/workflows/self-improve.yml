@@ -82,8 +82,10 @@ jobs:
         # The gate re-runs the test suite on the patch inside a scratch
         # worktree, so pytest and the runtime deps must be present in the job.
         run: |
-          python3 -m pip install --quiet -r requirements.txt
-          python3 -m pip install --quiet pytest
+          # The full optional dependency graph can exceed pip's resolver depth.
+          # uv resolves the same declared requirements without weakening pins.
+          python3 -m pip install --quiet uv
+          uv pip install --system -r requirements.txt
 
       - name: Run the continuous self-improvement loop
         env:

@@ -5,9 +5,9 @@
  * interim words and needs no upload. Browsers with no recognition (Safari,
  * Firefox) record with MediaRecorder and post the clip to /api/voice/transcribe.
  *
- * TTS is the browser's own speechSynthesis: it has real hi-IN voices and costs
- * nothing. Groq's TTS models are English-only, so a server voice would read
- * Hindi words with an English mouth.
+ * Replies prefer the configured Gemini expressive TTS voice. Edge Neural TTS
+ * is the no-key server fallback; device speechSynthesis is the offline fallback.
+ * Recognition remains browser-first, with server transcription where needed.
  *
  * Nothing here claims a state it is not in: every label is driven by a real
  * event, and a capability the runtime lacks is reported as missing.
@@ -154,8 +154,8 @@
         ctx.clearRect(0, 0, w, h);
 
         var css = getComputedStyle(document.documentElement);
-        var accent = css.getPropertyValue('--accent').trim() || '#ff3b30';
-        var ember = css.getPropertyValue('--holo-cyan').trim() || '#ff7a3d';
+        var accent = css.getPropertyValue('--accent').trim() || '#a855f7';
+        var ember = css.getPropertyValue('--holo-cyan').trim() || '#22d3ee';
         var t = performance.now() / 1000;
 
         level += ((state === 'listening' ? readLevel() : 0) - level) * 0.18;
@@ -219,7 +219,7 @@
         var h = (hex || '').replace('#', '');
         if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
         var n = parseInt(h, 16);
-        if (isNaN(n)) return 'rgba(255, 59, 48, ' + alpha + ')';
+        if (isNaN(n)) return 'rgba(168, 85, 247, ' + alpha + ')';
         return 'rgba(' + ((n >> 16) & 255) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255) + ', ' + alpha + ')';
     }
 
@@ -1055,7 +1055,9 @@
         if (els.engine) {
             var parts = [];
             parts.push(SR ? 'browser recognition' : (HAS_MEDIA ? 'record + server recognition' : 'no microphone support'));
-            parts.push(chosenNeuralVoice() ? 'natural voice (server)' : (TTS ? 'device voice' : 'no voice output'));
+            parts.push(chosenNeuralVoice().indexOf('gemini:') === 0
+                ? 'expressive server voice'
+                : (chosenNeuralVoice() ? 'natural server voice' : (TTS ? 'device voice' : 'no voice output')));
             els.engine.textContent = parts.join(' · ');
         }
     }

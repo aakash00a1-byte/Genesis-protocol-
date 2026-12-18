@@ -33,7 +33,8 @@ jobs:
       # as a missing module and the check cannot tell "not installed" from
       # "broken". Best-effort: a pip hiccup should not hide the other checks.
       - name: Install dependencies
-        run: pip install -r requirements.txt || echo "::warning::pip install failed; import check will report missing deps"
+        run: |
+          python3 -m pip install --quiet uv && uv pip install --system -r requirements.txt || echo "::warning::dependency install failed; import check will report missing deps"
 
       - name: Run health check
         env:
