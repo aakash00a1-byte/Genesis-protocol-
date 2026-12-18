@@ -32,6 +32,9 @@ def _utcnow() -> str:
 
 
 DEFAULT_INTERVAL_S = 300.0
+# Per rolling window, not per lifetime: a process-lifetime scope that never
+# refills its budget would be permanently exhausted 15 minutes after boot.
+BACKGROUND_WINDOW_S = 900.0
 MIN_INTERVAL_S = 15.0
 DEFAULT_MAX_CONSECUTIVE_FAILURES = 3
 
@@ -88,6 +91,22 @@ class BackgroundRunner:
         # Reentrant: the early-return paths in start()/stop() report status()
         # while still holding this lock, and status() reads it too.
         self._status_lock = threading.RLock()
+        self._configure_budget()
+
+    def _configure_budget(self) -> None:
+        """Give the background scope a refilling budget of its own."""
+        from genesis_protocol.bounded.budget import BudgetLimits
+
+        budgets = getattr(self.gate, "budgets", None)
+        if budgets is None:
+            return
+        try:
+            budgets.configure("background", BudgetLimits(
+                cost_usd=0.05, tokens=5_000, requests=20, tool_calls=10,
+                wall_seconds=BACKGROUND_WINDOW_S, window_seconds=BACKGROUND_WINDOW_S,
+            ))
+        except Exception:
+            pass
 
     # -- lazily resolved collaborators -------------------------------------
     @property

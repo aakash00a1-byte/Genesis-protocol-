@@ -295,3 +295,34 @@ def test_a_refusal_says_which_resource_blocked_it():
     assert out["governor"]["mode"] == "minimal"
     assert "memory at 93.0%" in out["governor"]["reasons"][0]
     assert runner.status()["last_result"]["governor"]["reading"]["memory_percent"] == 93.0
+
+
+def test_the_runner_gives_its_scope_a_refilling_budget():
+    from genesis_protocol.bounded.budget import BudgetLedger
+    from genesis_protocol.bounded.autonomy import BoundedAutonomy
+
+    gate = BoundedAutonomy(budgets=BudgetLedger())
+    runner = BackgroundRunner(interval_s=15, gate=gate,
+                              kill_switch=FakeKillSwitch(), audit=RecordingAudit())
+    limits = gate.budgets.for_scope("background").limits
+    assert limits.window_seconds == 900.0
+    assert limits.requests == 20
+
+
+def test_a_windowed_budget_refills_and_a_plain_one_does_not():
+    from genesis_protocol.bounded.budget import Budget, BudgetLimits
+
+    now = [0.0]
+    windowed = Budget(BudgetLimits(requests=2, window_seconds=60), clock=lambda: now[0])
+    assert windowed.check().allowed
+    windowed.consume()
+    windowed.consume()
+    assert windowed.check().allowed is False, "the window is spent"
+    now[0] = 61.0
+    assert windowed.check().allowed is True, "a new window must refill the allowance"
+
+    plain = Budget(BudgetLimits(requests=2), clock=lambda: now[0])
+    plain.consume()
+    plain.consume()
+    now[0] = 10_000.0
+    assert plain.check().allowed is False, "without a window the cap is for the lifetime"

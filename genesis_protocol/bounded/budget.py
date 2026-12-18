@@ -27,6 +27,11 @@ class BudgetLimits:
     requests: int = 200
     tool_calls: int = 50
     wall_seconds: float = 900.0
+    # Rolling window for the counters above. None keeps the old meaning: the
+    # limits apply to the scope's whole lifetime, which is right for one task
+    # and wrong for a process-lifetime scope like background maintenance -
+    # there the budget must refill, or the scope is permanently exhausted.
+    window_seconds: Optional[float] = None
 
     def to_dict(self) -> Dict[str, float]:
         return asdict(self)
@@ -61,6 +66,7 @@ class Budget:
         self.limits = limits or DEFAULT_LIMITS
         self._clock = clock or time.monotonic
         self._started = self._clock()
+        self._window_started = self._started
         # Reentrant: consume() calls check() while holding the lock.
         self._lock = threading.RLock()
         self.cost_usd = 0.0
@@ -70,10 +76,24 @@ class Budget:
 
     # -- state ----------------------------------------------------------------
 
+    def _roll(self) -> None:
+        """Start a new window when the current one has elapsed."""
+        window = self.limits.window_seconds
+        if not window or window <= 0:
+            return
+        now = self._clock()
+        if now - self._window_started >= window:
+            self._window_started = now
+            self.cost_usd = 0.0
+            self.tokens = 0
+            self.requests = 0
+            self.tool_calls = 0
+
     def elapsed(self) -> float:
-        return max(0.0, self._clock() - self._started)
+        return max(0.0, self._clock() - self._window_started)
 
     def remaining(self) -> Dict[str, float]:
+        self._roll()
         return {
             "cost_usd": max(0.0, self.limits.cost_usd - self.cost_usd),
             "tokens": max(0, self.limits.tokens - self.tokens),
@@ -83,6 +103,7 @@ class Budget:
         }
 
     def usage(self) -> Dict[str, float]:
+        self._roll()
         return {"cost_usd": self.cost_usd, "tokens": self.tokens, "requests": self.requests,
                 "tool_calls": self.tool_calls, "wall_seconds": round(self.elapsed(), 3)}
 
@@ -92,6 +113,7 @@ class Budget:
               tool_calls: int = 0) -> BudgetCheck:
         """Whether one more action fits. Does not consume."""
         with self._lock:
+            self._roll()
             exceeded = []
             if self.cost_usd + cost_usd > self.limits.cost_usd:
                 exceeded.append("cost_usd")
