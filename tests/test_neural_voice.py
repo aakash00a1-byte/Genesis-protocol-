@@ -118,7 +118,8 @@ def test_the_page_plays_the_natural_voice_and_falls_back_to_the_device():
     assert "neuralBroken = true;" in JS
     assert "return speakWithDevice(chunk);" in JS
     # The engine line must say what will actually speak.
-    assert "natural voice (server)" in JS
+    assert "expressive Gemini voice (server)" in JS
+    assert "natural Edge voice (server)" in JS
 
 
 def test_the_voice_choice_survives_a_reload():
