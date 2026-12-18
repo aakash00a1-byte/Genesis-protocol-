@@ -263,6 +263,50 @@ def test_retry_backoff_never_sleeps_past_the_wall_clock_ceiling(tmp_path) -> Non
     assert all(seconds <= 10.0 for seconds in slept)
 
 
+def test_wall_clock_ceiling_trips_when_a_step_raises_past_it(tmp_path) -> None:
+    """A step that raises *and* uses up the ceiling must not be retried.
+
+    The exception path retries with a backoff sleep. When the step itself has
+    already consumed the whole allowance there is nothing left to sleep on, so
+    the run has to stop as timed out instead of retrying past its bound.
+    """
+    now = {"t": 0.0}
+    slept: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now["t"] += seconds
+
+    def blow_up():
+        now["t"] += 11.0
+        raise RuntimeError("transport blew up")
+
+    kernel = _ScriptedKernel([blow_up])
+    loop = AutonomousLoop(
+        kernel,
+        _enabled(
+            tmp_path,
+            max_iterations=10,
+            max_retries_per_step=3,
+            max_wall_clock_seconds=10.0,
+            step_timeout_seconds=60.0,
+        ),
+        now=lambda: now["t"],
+        sleep=sleep,
+    )
+
+    result = loop.run("a task whose step raises after the ceiling")
+
+    assert result.status is RunStatus.TIMED_OUT
+    assert result.ok is False
+    assert kernel.calls == 1, "no retry may run after the allowance is spent"
+    assert slept == [], "no retry sleep may start past the deadline"
+    assert any("wall-clock" in error for error in result.errors)
+    state = loop.store.load(result.run_id)
+    assert state is not None
+    assert state.status is TaskStatus.INTERRUPTED
+
+
 def test_wall_clock_ceiling_trips_when_a_step_times_out_past_it(tmp_path) -> None:
     """A step that hangs *and* outlives the ceiling ends the run as timed out.
 
