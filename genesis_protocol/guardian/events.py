@@ -152,7 +152,7 @@ class SecurityEventLog:
                     # cannot model a regex substitution as a sanitizer, so it
                     # reports this write as clear-text storage of the secret it
                     # was shown; the test below proves the secret is gone.
-                    fh.write(json.dumps(body, default=str) + "\n")  # codeql[py/clear-text-storage-sensitive-data]
+                    fh.write(json.dumps(body, default=str) + "\n")  # lgtm[py/clear-text-storage-sensitive-data]
         return SecurityEvent(**body)
 
     # -- reads ----------------------------------------------------------------
