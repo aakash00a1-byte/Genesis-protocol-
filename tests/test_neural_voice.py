@@ -17,6 +17,7 @@ availability report, the guards, and the fact that a failure here never costs
 the answer.
 """
 
+import io
 import re
 from pathlib import Path
 
@@ -87,6 +88,8 @@ def test_the_speed_control_reaches_the_voice():
 
 
 def test_an_unknown_voice_falls_back_to_the_default(monkeypatch):
+    monkeypatch.setattr(nv, "_gemini_available", lambda: False)
+    monkeypatch.setattr(nv, "_edge_available", lambda: True)
     calls = {}
 
     class FakeCommunicate:
