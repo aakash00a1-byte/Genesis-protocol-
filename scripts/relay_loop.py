@@ -870,20 +870,31 @@ def _fmt_number(value: float) -> str:
     return f"{value:,.4f}"
 
 
+def _fetch_json(url: str, label: str, timeout: int = 15) -> dict | None:
+    """GET a small JSON document; None (logged) on any failure.
+
+    ``label`` is the preformatted failure prefix, so the log names the source
+    that broke and why in one line.
+    """
+    try:
+        req = urllib.request.Request(  # noqa: S310
+            url, headers={"User-Agent": "Mozilla/5.0 GenesisNews/1.0"}
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+            return json.loads(resp.read(MAX_FEED_BYTES))
+    except Exception as exc:  # noqa: BLE001 - one bad source must not stop the relay
+        _log(f"{label}: {_reason(exc)}")
+        return None
+
+
 def _fetch_quote(symbol: str) -> tuple[float, float] | None:
     """Return (price, previous_close) for a Yahoo symbol, or None on failure."""
     url = (
         "https://query1.finance.yahoo.com/v8/finance/chart/"
         f"{urllib.parse.quote(symbol)}?interval=1d&range=1d"
     )
-    try:
-        req = urllib.request.Request(  # noqa: S310
-            url, headers={"User-Agent": "Mozilla/5.0 GenesisNews/1.0"}
-        )
-        with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310
-            data = json.loads(resp.read(MAX_FEED_BYTES))
-    except Exception as exc:  # noqa: BLE001 - one bad symbol must not stop the rest
-        _log(f"quote failed ({symbol}): {_reason(exc)}")
+    data = _fetch_json(url, f"quote failed ({symbol})")
+    if data is None:
         return None
     try:
         meta = data["chart"]["result"][0]["meta"]
@@ -951,14 +962,8 @@ def _fetch_weather(lat: float, lon: float) -> dict | None:
         "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"
         "&timezone=auto&forecast_days=1"
     )
-    try:
-        req = urllib.request.Request(  # noqa: S310
-            url, headers={"User-Agent": "Mozilla/5.0 GenesisNews/1.0"}
-        )
-        with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310
-            data = json.loads(resp.read(MAX_FEED_BYTES))
-    except Exception as exc:  # noqa: BLE001 - weather must never stop the relay
-        _log(f"weather failed ({lat},{lon}): {_reason(exc)}")
+    data = _fetch_json(url, f"weather failed ({lat},{lon})")
+    if data is None:
         return None
     try:
         current = data["current"]
