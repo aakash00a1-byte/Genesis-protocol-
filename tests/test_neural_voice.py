@@ -118,8 +118,14 @@ def test_the_page_plays_the_natural_voice_and_falls_back_to_the_device():
     assert "neuralBroken = true;" in JS
     assert "return speakWithDevice(chunk);" in JS
     # The engine line must say what will actually speak.
-    assert "expressive Gemini voice (server)" in JS
-    assert "natural Edge voice (server)" in JS
+    # The label describes the engine, not the vendor: the provider is read from
+    # /api/voice/status, so a page that names one is asserting a fact it does not own.
+    assert "expressive server voice" in JS
+    assert "natural server voice" in JS
+    # A label is read from /api/voice/status; only the voice id prefix may name
+    # a provider, because that is the id the server hands back.
+    assert "expressive Gemini voice" not in JS
+    assert "natural Edge voice" not in JS
 
 
 def test_the_voice_choice_survives_a_reload():

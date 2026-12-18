@@ -1056,8 +1056,8 @@
             var parts = [];
             parts.push(SR ? 'browser recognition' : (HAS_MEDIA ? 'record + server recognition' : 'no microphone support'));
             parts.push(chosenNeuralVoice().indexOf('gemini:') === 0
-                ? 'expressive Gemini voice (server)'
-                : (chosenNeuralVoice() ? 'natural Edge voice (server)' : (TTS ? 'device voice' : 'no voice output')));
+                ? 'expressive server voice'
+                : (chosenNeuralVoice() ? 'natural server voice' : (TTS ? 'device voice' : 'no voice output')));
             els.engine.textContent = parts.join(' · ');
         }
     }
