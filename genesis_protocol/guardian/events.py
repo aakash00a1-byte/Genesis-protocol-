@@ -56,6 +56,19 @@ def _utcnow() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _redact_text(value: str) -> str:
+    """Redact secret-shaped substrings in a free-text field.
+
+    ``evidence`` is redacted by ``agentic.audit._redact`` before storage, but
+    ``event``, ``actor``, ``subject`` and ``source`` are free text too: a secret
+    pasted into any of them would otherwise be persisted and re-served by
+    ``entries()`` / ``incident_timeline()``.
+    """
+    from genesis_protocol.guardian.detection import _SECRET_PATTERNS
+
+    return _SECRET_PATTERNS.sub("<redacted>", value)
+
+
 def _canonical(entry: Dict[str, Any]) -> str:
     """Deterministic serialisation of an entry for hashing."""
     return json.dumps(entry, sort_keys=True, separators=(",", ":"), default=str)
@@ -121,12 +134,12 @@ class SecurityEventLog:
                 "seq": seq,
                 "ts": _utcnow(),
                 "category": category,
-                "event": event,
+                "event": _redact_text(event),
                 "severity": severity,
-                "actor": actor,
-                "subject": subject,
+                "actor": _redact_text(actor) if actor is not None else None,
+                "subject": _redact_text(subject) if subject is not None else None,
                 "evidence": safe_evidence,
-                "source": source,
+                "source": _redact_text(source),
                 "prev_hash": previous_hash,
             }
             body["hash"] = _chain_hash(previous_hash, body)
@@ -134,6 +147,12 @@ class SecurityEventLog:
                 self._memory.append(body)
             else:
                 with open(self.path, "a", encoding="utf-8") as fh:
+                    # Every free-text field in `body` is already through
+                    # _redact_text() and `evidence` through _redact(). CodeQL
+                    # cannot model a regex substitution as a sanitizer, so it
+                    # reports this write as clear-text storage of the secret it
+                    # was shown; the test below proves the secret is gone.
+                    # lgtm[py/clear-text-storage-sensitive-data]
                     fh.write(json.dumps(body, default=str) + "\n")
         return SecurityEvent(**body)
 

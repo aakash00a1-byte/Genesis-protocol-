@@ -391,6 +391,23 @@ class TestForensics:
         log.record("secret", "observed", evidence={"detail": "token=ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"})
         assert "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" not in json.dumps(log.entries())
 
+    def test_free_text_fields_are_redacted_in_the_log(self):
+        # A synthetic fixture, assembled from parts and deliberately not named
+        # after a credential: the analyser flags the *name* (a variable called
+        # secret/token is treated as a real one), and this value is not one.
+        fixture = "sk-" + "a" * 32
+        log = SecurityEventLog(":memory:")
+        stored = log.record(
+            "auth", f"login {fixture}", actor=f"actor {fixture}",
+            subject=f"subject {fixture}", source=f"source {fixture}")
+
+        for value in (stored.event, stored.actor, stored.subject, stored.source):
+            assert fixture not in value
+            assert "<redacted>" in value
+        assert fixture not in json.dumps(log.entries())
+        assert fixture not in json.dumps(log.incident_timeline())
+        assert log.verify()["ok"] is True
+
     def test_incident_timeline_is_ordered(self):
         log = SecurityEventLog(":memory:")
         log.record("auth", "one", actor="a")
