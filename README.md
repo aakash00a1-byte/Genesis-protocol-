@@ -20,7 +20,6 @@ GENESIS  ->  GLUTTONY  ->  GLUTEN
 `GLUTEN` is the current form. `genesis_protocol/gluten/identity.py` is the single
 source of truth; the historical import paths still work as back-compat shims.
 
-
 ## Features
 
 - **Multi-Provider AI**: Groq → OpenAI → Gemini → HuggingFace with automatic fallback
@@ -30,36 +29,6 @@ source of truth; the historical import paths still work as back-compat shims.
 - **Real-time Search**: Tavily web search integration
 - **Telegram Bot**: Native messaging, voice notes, and image support
 - **Streamlit Dashboard**: Monitor usage and manage conversations
-
-## Architecture
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                        Gluten OS                          │
-├─────────────────────────────────────────────────────────────────┤
-│  ┌──────────────┐     ┌──────────────────────────────────────┐  │
-│  │   Telegram   │────▶│           Message Processor          │  │
-│  │     Bot      │     │  ┌─────────┐ ┌─────────┐ ┌─────────┐ │  │
-│  │              │     │  │  Voice  │ │  Image  │ │   Text  │ │  │
-│  │  - Commands  │     │  │ Handler │ │ Handler │ │ Handler │ │  │
-│  │  - Messages  │     │  └────┬────┘  └────┬────┘  └────┬────┘ │  │
-│  │  - Voice     │     │       │            │            │      │  │
-│  │  - Photos    │     │       ▼            ▼            ▼      │  │
-│  └──────────────┘     └───────────────────────────────────────┤ │
-│                              │                                  │
-│                              ▼                                  │
-│                    ┌────────────────────────────────┐           │
-│                    │         Memory System          │           │
-│                    │  Redis │ ChromaDB │ Conversation │           │
-│                    └────────────────────────────────┘           │
-│                              │                                  │
-│                              ▼                                  │
-│                    ┌────────────────────────────────┐           │
-│                    │       AI Provider Chain        │           │
-│                    │  Groq → OpenAI → Gemini → HF   │           │
-│                    └────────────────────────────────┘           │
-└─────────────────────────────────────────────────────────────────┘
-```
 
 ## Quick Start
 
@@ -72,50 +41,17 @@ source of truth; the historical import paths still work as back-compat shims.
 ### Installation
 
 ```bash
-# Clone the repository
 git clone https://github.com/aakash00a1-byte/Genesis-protocol-.git
 cd Genesis-protocol-
-
-# Install dependencies
 pip install -r requirements.txt
-
-# Configure environment
 cp .env.example .env
 # Edit .env with your API keys
-
-# Run the bot
 python src/main.py
-```
-
-### Docker
-
-```bash
-# Build and run with Docker Compose
-docker-compose up -d
 ```
 
 ## Configuration
 
-Copy `.env.example` to `.env` and configure:
-
-```bash
-# Telegram
-TELEGRAM_BOT_TOKEN=your_bot_token
-
-# AI Providers (at least one required)
-GROQ_API_KEY=your_groq_key
-OPENAI_API_KEY=your_openai_key
-GEMINI_API_KEY=your_gemini_key
-HUGGINGFACE_API_KEY=your_hf_key
-
-# Memory
-REDIS_HOST=localhost
-REDIS_PORT=6379
-CHROMA_DB_PATH=./data/chroma_db
-
-# Integrations
-TAVILY_API_KEY=your_tavily_key
-```
+Copy `.env.example` to `.env` and configure the required provider credentials.
 
 ## Commands
 
@@ -130,53 +66,18 @@ TAVILY_API_KEY=your_tavily_key
 
 ## Project Structure
 
-```
-genesis_protocol/
-├── src/
-│   ├── ai/              # AI providers and chain
-│   ├── bot/             # Telegram bot
-│   ├── memory/          # Memory system
-│   ├── processors/      # Voice/image processing
-│   ├── integrations/    # External integrations
-│   ├── utils/           # Utilities
-│   └── models/          # Data models
-├── tests/               # Test suite
-├── streamlit/          # Dashboard
-├── docs/                # Documentation
-└── scripts/             # Helper scripts
-```
+- `genesis_protocol/` — core agent and integrations
+- `web/` — web application and API
+- `android/` — native Android client
+- `tests/` — automated tests
+- `docs/` — documentation
+- `scripts/` — maintenance and deployment scripts
 
 ## Deployment
 
-### Docker (Recommended)
+The production deployment is managed through the Hugging Face Space mirror workflow in `.github/workflows/deploy-space.yml`. GitHub Actions runs CI and mirrors the approved `main` branch to the Space.
 
-```bash
-# Build and run
-docker-compose up -d
-
-# View logs
-docker-compose logs -f
-
-# Stop
-docker-compose down
-```
-
-### Railway/Render/VPS
-
-1. Push to GitHub
-2. Connect repo to Railway/Render
-3. Set environment variables from `.env.example`
-4. Deploy!
-
-### Local Development
-
-```bash
-# Web server (the single production entrypoint)
-python web/app.py
-
-# Telegram bot (separate terminal)
-python start_telegram.py
-```
+For local development, run the web server with `python web/app.py` and the Telegram bot with `python start_telegram.py` in separate terminals.
 
 ## API Endpoints
 
