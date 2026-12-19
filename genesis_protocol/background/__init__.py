@@ -6,11 +6,17 @@ the emergency kill switch stops it, and a repeated failure halts it until an
 owner restarts it.
 """
 
+from genesis_protocol.background.dispatch import (
+    DEFAULT_INSTRUCTIONS,
+    DispatchPolicy,
+    WorkOrderDispatcher,
+)
 from genesis_protocol.background.runner import (
     BackgroundRunner,
     RunnerStatus,
     autostart,
     background_enabled,
+    dispatch_enabled,
     get_background_runner,
 )
 from genesis_protocol.background.work import (
@@ -21,10 +27,14 @@ from genesis_protocol.background.work import (
 )
 
 __all__ = [
+    "DEFAULT_INSTRUCTIONS",
+    "DispatchPolicy",
+    "WorkOrderDispatcher",
     "BackgroundRunner",
     "RunnerStatus",
     "autostart",
     "background_enabled",
+    "dispatch_enabled",
     "get_background_runner",
     "READ_ONLY_JOBS",
     "PrivilegedJobRefused",
