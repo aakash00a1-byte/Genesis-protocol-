@@ -97,6 +97,18 @@ class ScoringEngine:
             "speed_tier": 2,
             "max_tokens": 8192,
         },
+        # Verified live 2026-12-19: answers with content (1M input, 64k output).
+        # Google bills it as the cheap high-volume / coding model.
+        "gemini-4-helium": {
+            "provider": "gemini",
+            "capabilities": ["fast", "coding", "reasoning", "long_context"],
+            "strengths": ["fast_responses", "cost_effective", "code_generation", "long_context"],
+            "weaknesses": ["creative_writing"],
+            "context_window": 1048576,
+            "cost_tier": 1,
+            "speed_tier": 1,
+            "max_tokens": 65536,
+        },
         "gemini-2.5-flash": {
             "provider": "gemini",
             "capabilities": ["fast", "vision", "reasoning"],
@@ -169,6 +181,27 @@ class ScoringEngine:
             "context_window": 128000,
             "cost_tier": 2,
             "speed_tier": 2,
+            "max_tokens": 32000,
+        },
+        # Verified live 2026-12-19 against api.mistral.ai/v1/models + a real call.
+        "ministral-14b-latest": {
+            "provider": "mistral",
+            "capabilities": ["coding", "reasoning", "vision", "fast"],
+            "strengths": ["code_generation", "reasoning", "cost_effective"],
+            "weaknesses": ["creative_writing"],
+            "context_window": 262144,
+            "cost_tier": 1,
+            "speed_tier": 1,
+            "max_tokens": 32000,
+        },
+        "codestral-latest": {
+            "provider": "mistral",
+            "capabilities": ["coding", "reasoning"],
+            "strengths": ["code_generation", "debugging", "cost_effective"],
+            "weaknesses": ["creative_writing", "vision"],
+            "context_window": 256000,
+            "cost_tier": 1,
+            "speed_tier": 1,
             "max_tokens": 32000,
         },
         "mistral-large-4": {
@@ -270,6 +303,7 @@ class ScoringEngine:
             "gpt-4o": 0.95, "gpt-4-turbo": 0.90, "gpt-4o-mini": 0.75,
             "claude-3-5-sonnet-20241022": 0.85, "claude-sonnet-4-20250514": 0.90,
             "gemini-2.5-flash": 0.70, "gemini-flash-latest": 0.75,
+            "gemini-4-helium": 0.88, "codestral-latest": 0.86, "ministral-14b-latest": 0.80,
             "openai/gpt-oss-120b": 0.80, "mixtral-8x7b-32768": 0.70,
         },
         "creative": {
@@ -279,6 +313,7 @@ class ScoringEngine:
             "openai/gpt-oss-120b": 0.60, "mixtral-8x7b-32768": 0.50,
         },
         "reasoning": {
+            "gemini-4-helium": 0.88, "ministral-14b-latest": 0.84,
             "gemini-2.5-pro": 0.95, "gpt-4o": 0.90,
             "claude-3-5-sonnet-20241022": 0.88, "claude-sonnet-4-20250514": 0.92,
             "gemini-flash-latest": 0.85, "openai/gpt-oss-120b": 0.75,
@@ -287,13 +322,8 @@ class ScoringEngine:
             "gemini-flash-latest": 0.98, "gemini-2.5-flash": 0.95,
             "openai/gpt-oss-120b": 0.95, "mixtral-8x7b-32768": 0.90,
             "gpt-4o-mini": 0.85, "claude-3-haiku-20240307": 0.85,
-            "deepseek-chat": 0.80, "mistral-small": 0.78,
-            "deepseek-chat": 0.80, "mistral-small": 0.78,
-            "deepseek-chat": 0.80, "mistral-small": 0.78,
-            "deepseek-chat": 0.80, "mistral-small": 0.78,
-            "deepseek-chat": 0.80, "mistral-small": 0.78,
-            "deepseek-chat": 0.80, "mistral-small": 0.78,
-            "deepseek-chat": 0.80, "mistral-small": 0.78,
+            "gemini-4-helium": 0.97, "ministral-14b-latest": 0.88,
+            "codestral-latest": 0.82, "deepseek-chat": 0.80, "mistral-small": 0.78,
         },
         "long_context": {
             "gemini-2.5-pro": 0.98, "gemini-flash-latest": 0.90,
