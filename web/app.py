@@ -1830,6 +1830,10 @@ def api_capabilities():
             'It initiates read-only work (diagnostics, guardian monitor, gate '
             'status, recovery status) on an interval, and every tick passes the '
             'bounded gate; merging, deploying and secret changes stay owner-only.',
+            'An allowed tick may also dispatch ONE bounded work order to the agent '
+            '(GLUTEN_BACKGROUND_DISPATCH), which opens a PR for owner approval; it '
+            'never merges, and it is skipped while an order is pending or the '
+            'cooldown/daily cap applies.',
             'Code generation and code execution are separate steps.',
             'Skills run through the tools they declare; each tool call is '
             'policy-checked, and restricted tools require the owner.',

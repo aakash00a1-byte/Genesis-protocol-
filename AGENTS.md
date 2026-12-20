@@ -3411,3 +3411,40 @@ Verify a UI change by screenshotting at 1920x1080 (`/voice` and `/dashboard`
 between them cover hero, cards, three-column grid and the voice console), not by
 reading the CSS. `.gx-hero` styles the logged-out landing page only; the
 in-app hero is `.vx-hero` in `views.css` - editing the wrong one is silent.
+
+## Dispatch: one allowed tick hands the agent one bounded order (2026-12-19)
+
+The background runner is deliberately limited to read-only probes, so the work
+that actually needs an agent (verify a model name, repair a live feed, fix a
+failing test) has to happen *outside* the Space. `genesis_protocol/background/dispatch.py`
+makes one allowed tick pay for that work by parking a single work order on the
+queue `/do` already uses — the same queue `self_improve.yml` drains into an
+OpenHands conversation and a pull request.
+
+Why this shape: the Space is the constrained box (memory/disk), not the runner.
+The tick only writes one JSON entry; the expensive work runs on OpenHands and
+GitHub runners. Authority is unchanged — an order only opens a PR, and nothing
+merges without `/approve`.
+
+- **Guardrails, all of which can only refuse:** dispatch off unless
+  `GLUTEN_BACKGROUND_DISPATCH=1`; skip while any order is `queued`/`running`;
+  skip inside `GLUTEN_DISPATCH_MIN_INTERVAL_S` (default 3600); skip at
+  `GLUTEN_DISPATCH_DAILY_CAP` (default 8/day); skip an instruction used within
+  24h (rotation A→B→C→D); an unreadable queue or ledger fails closed.
+- **Only an allowed tick dispatches.** A refusal stays free, so a gate that is
+  refusing (memory at 93%) never queues work, and a halted runner cannot either.
+- **Rotation** (`DEFAULT_INSTRUCTIONS`): (1) verify the model catalog against
+  the vendors' APIs, (2) probe the key-free live-data tools, (3) health check +
+  suite and fix the top failure, (4) today's launches → verify → wire at most
+  one. Every instruction forbids touching `.github/`, `scripts/self_improve.py`,
+  `scripts/patch_verification.py`, `scripts/hf_deploy.sh` and
+  `genesis_protocol/updates/`, and every one allows "nothing to fix" — a
+  dispatched order must not be able to weaken its own review gate.
+- **Surfaces:** `GET /api/background/status` gains `dispatch` (enabled, cooldown,
+  daily cap, total, last) and `last_dispatch` (the most recent decision and its
+  reason). Both owner-only.
+- **Ledger:** `data/gluten_dispatch.json` (`GLUTEN_DISPATCH_LEDGER`), atomic
+  replace; queue path follows `TELEGRAM_QUEUE_DIR` so it matches the web app.
+- Tests: `tests/test_background_dispatch.py` (25 cases: happy path, every
+  guardrail, rotation, date substitution, protected-path contract, and the
+  runner spending the permission rather than the refusal).

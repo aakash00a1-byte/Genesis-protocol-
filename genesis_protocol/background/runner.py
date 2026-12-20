@@ -56,6 +56,7 @@ class RunnerStatus:
     last_action: Optional[str] = None
     last_reason: str = ""
     last_result: Dict[str, Any] = field(default_factory=dict)
+    last_dispatch: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -74,6 +75,7 @@ class BackgroundRunner:
         store_path: Optional[str] = None,
         max_consecutive_failures: int = DEFAULT_MAX_CONSECUTIVE_FAILURES,
         executor: Optional[Callable[[WorkItem], Dict[str, Any]]] = None,
+        dispatcher: Optional[Any] = None,
     ):
         self.interval_s = max(MIN_INTERVAL_S, float(interval_s))
         self._gate = gate
@@ -83,6 +85,7 @@ class BackgroundRunner:
         self.store_path = store_path
         self.max_consecutive_failures = max(1, int(max_consecutive_failures))
         self._executor = executor
+        self.dispatcher = dispatcher
 
         self.status_data = RunnerStatus(interval_s=self.interval_s)
         self._stop_event = threading.Event()
@@ -243,9 +246,31 @@ class BackgroundRunner:
         if ok:
             with self._status_lock:
                 self.status_data.consecutive_failures = 0
+            self._dispatch()
         else:
             self._record_failure(result.get("error", "job failed"))
         return self._save({"ok": ok, "action": item.id, "result": result})
+
+    def _dispatch(self) -> None:
+        """Spend one allowed tick on handing the agent one bounded order.
+
+        Only a tick that actually ran may dispatch, so a refusal stays free and
+        a halted runner cannot keep queueing work. The dispatcher owns every
+        guardrail and can only refuse, so a failure here is reported in the
+        status rather than counted against the runner.
+        """
+        if self.dispatcher is None:
+            return
+        try:
+            outcome = self.dispatcher.maybe_dispatch()
+        except Exception as exc:
+            outcome = {"dispatched": False, "reason": f"{type(exc).__name__}"}
+        with self._status_lock:
+            self.status_data.last_dispatch = outcome
+        if outcome.get("dispatched"):
+            self._journal("background_dispatched", allowed=True,
+                          reason=str(outcome.get("id", "")),
+                          detail={"instruction": outcome.get("instruction", "")})
 
     def _execute(self, item: WorkItem) -> Dict[str, Any]:
         if self._executor is not None:
@@ -301,6 +326,11 @@ class BackgroundRunner:
             data["thread_alive"] = bool(self._thread is not None and self._thread.is_alive())
             data["work_kinds"] = sorted({item.kind for item in getattr(self.source, "jobs", [])})
             data["store_path"] = self.store_path
+            if self.dispatcher is not None:
+                try:
+                    data["dispatch"] = self.dispatcher.status()
+                except Exception:
+                    data["dispatch"] = {"enabled": None}
         return data
 
     def _save(self, outcome: Dict[str, Any]) -> Dict[str, Any]:
@@ -336,8 +366,36 @@ def get_background_runner() -> BackgroundRunner:
                 interval_s=interval,
                 store_path=store,
                 max_consecutive_failures=failures,
+                dispatcher=_build_dispatcher(),
             )
         return _runner
+
+
+def _build_dispatcher() -> Optional[Any]:
+    """The work-order dispatcher, configured from the environment."""
+    from genesis_protocol.background.dispatch import (
+        DEFAULT_QUEUE_FILE, DispatchPolicy, WorkOrderDispatcher,
+    )
+
+    queue = os.getenv("GLUTEN_DISPATCH_QUEUE_FILE") or os.path.join(
+        os.getenv("TELEGRAM_QUEUE_DIR", "/tmp").strip() or "/tmp",
+        os.path.basename(DEFAULT_QUEUE_FILE),
+    )
+    policy = DispatchPolicy(
+        enabled=dispatch_enabled(),
+        min_interval_s=float(os.getenv("GLUTEN_DISPATCH_MIN_INTERVAL_S", "3600")),
+        daily_cap=int(os.getenv("GLUTEN_DISPATCH_DAILY_CAP", "8")),
+    )
+    return WorkOrderDispatcher(
+        queue_path=queue,
+        policy=policy,
+        store_path=os.getenv("GLUTEN_DISPATCH_LEDGER", os.path.join("data", "gluten_dispatch.json")),
+        audit=get_audit_log(),
+    )
+
+
+def dispatch_enabled() -> bool:
+    return os.getenv("GLUTEN_BACKGROUND_DISPATCH", "0").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def background_enabled() -> bool:
