@@ -52,6 +52,7 @@ psutil>=5.9.0
 
 # Development
 pytest>=7.4.0
+hypothesis>=6.100.0  # property tests: executable specs for the budget/policy/dispatch invariants
 pytest-asyncio>=0.21.0
 ruff>=0.1.0
 flask-limiter>=3.5.0
