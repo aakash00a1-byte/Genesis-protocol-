@@ -49,10 +49,18 @@ def test_container_limit_is_used_when_present(cgroup):
     assert reading["percent"] == pytest.approx(12.5, abs=0.1)
 
 
-def test_an_unbounded_cgroup_falls_back_to_the_host_reading(cgroup):
+def test_an_unbounded_cgroup_falls_back_to_our_own_rss(cgroup):
+    """No cgroup limit means the host's figure is the neighbours'. Use our own.
+
+    The Space has no usable cgroup limit: psutil then reported the *host's*
+    124 GB at 90%, which is what refused work nobody was short of. Our own RSS is
+    the figure we can act on, and the host figure stays visible beside it.
+    """
     cgroup("max", 2 * 1024**3)
     assert rm.container_memory() is None
-    assert rm.ResourceMonitor().get_memory_usage()["scope"] == "host"
+    usage = rm.ResourceMonitor().get_memory_usage()
+    assert usage["scope"] == "process"
+    assert "host_percent" in usage
 
 
 def test_missing_cgroup_files_fall_back(tmp_path, monkeypatch):
@@ -116,8 +124,10 @@ def test_a_reading_below_one_percent_is_not_trusted_when_the_host_is_busy(cgroup
 
     monkeypatch.setattr(rm.psutil, "virtual_memory", lambda: Host())
     reading = rm.ResourceMonitor().get_memory_usage()
-    assert reading["scope"] == "host"
-    assert reading["percent"] == 92.5
+    # The container pair is not trusted, so the reading must not claim it - and
+    # it must not claim the host's pressure is ours either.
+    assert reading["scope"] != "container"
+    assert reading["scope"] == "process"
 
 
 def test_a_plausible_container_reading_wins_over_the_host(cgroup, monkeypatch):
@@ -149,7 +159,7 @@ def test_the_governor_reports_what_the_memory_figure_measured(cgroup):
     assert state.reading["memory_percent"] == pytest.approx(50.0, abs=0.5)
 
 
-def test_an_unbounded_host_reading_says_host(cgroup):
+def test_an_unbounded_host_reading_names_its_scope(cgroup):
     cgroup("max", 8 * 1024**3)
     state = ResourceGovernor().evaluate()
-    assert state.reading["memory_scope"] == "host"
+    assert state.reading["memory_scope"] == "process"
