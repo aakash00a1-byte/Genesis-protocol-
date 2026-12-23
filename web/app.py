@@ -4019,7 +4019,6 @@ def api_diagnostics():
         'environment': {
             **{f'{p}_configured': bool(os.environ.get(env_var, ''))
                for p, env_var in PROVIDER_ENV_VARS.items()},
-            'railway': os.environ.get('RAILWAY', '') != '',
             'port': os.environ.get('PORT', '5000')
         },
         'timestamp': datetime.now().isoformat()
@@ -5161,41 +5160,6 @@ def api_crypto_all():
         })
     except Exception as e:
         return jsonify({'error': str(e)}), 500
-
-
-# Railway Status Endpoint
-@app.route('/api/railway/status')
-@limiter.limit("30/minute")
-def railway_status():
-    """Get Railway deployment status."""
-    try:
-        from genesis_protocol.integrations.railway_service import get_railway_service
-
-        railway = get_railway_service()
-        
-        if not railway.is_configured():
-            return jsonify({
-                'configured': False,
-                'status': 'not_configured',
-                'message': 'Add RAILWAY_TOKEN to enable'
-            })
-        
-        status = railway.get_service_status()
-        
-        return jsonify({
-            'configured': True,
-            'project_id': status.get('project_id'),
-            'project_name': status.get('project_name'),
-            'status': status.get('status'),
-            'message': status.get('message'),
-            'deployment_id': status.get('deployment_id'),
-            'last_deploy': status.get('last_deploy'),
-            'dashboard_url': status.get('dashboard_url')
-        })
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
-
-
 
 
 # ---------------------------------------------------------------------------

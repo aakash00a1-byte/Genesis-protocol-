@@ -1,6 +1,6 @@
 # Hugging Face Spaces - Docker SDK deployment for Genesis Protocol
 # Runs web server + Telegram bot + auto-updater together via supervisord
-# Full power (same as Railway), lifetime free on HF Spaces
+# Full power, lifetime free on HF Spaces
 
 FROM python:3.11-slim
 
