@@ -126,7 +126,7 @@ def main():
     DISCORD_TOKEN = os.environ.get("DISCORD_TOKEN") or os.environ.get("DISCORD_BOT_TOKEN")
     if not DISCORD_TOKEN:
         print("❌ ERROR: Discord token not set!")
-        print("   Set DISCORD_BOT_TOKEN in Railway environment variables.")
+        print("   Set DISCORD_BOT_TOKEN in the Hugging Face Space variables.")
         sys.exit(1)
     
     print(f"✅ DISCORD_TOKEN found: {DISCORD_TOKEN[:10]}...{DISCORD_TOKEN[-4:]}")

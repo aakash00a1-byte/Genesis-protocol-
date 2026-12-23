@@ -140,6 +140,74 @@ def own_disk_bytes(paths=None) -> Optional[int]:
                     continue
     return total if found else None
 
+def _cgroup_stat(current_path: str) -> Dict[str, int]:
+    """Parse memory.stat sitting next to the *same* usage counter.
+
+    Reading the counter from one cgroup and the stat from another pairs two
+    different processes' numbers, which is how a reading ends up wrong in the
+    unsafe direction. Same directory, same cgroup, always.
+    """
+    path = os.path.join(os.path.dirname(current_path), "memory.stat")
+    try:
+        with open(path) as fh:
+            raw = fh.read()
+    except OSError:
+        return {}
+    out: Dict[str, int] = {}
+    for line in raw.splitlines():
+        parts = line.split()
+        if len(parts) == 2:
+            try:
+                out[parts[0]] = int(parts[1])
+            except ValueError:
+                pass
+    return out
+
+
+def _cgroup_candidates():
+    """(limit_path, usage_path) pairs to try, our own cgroup first."""
+    pairs = []
+    own = own_cgroup_dir()
+    if own:
+        pairs += [
+            (os.path.join(own, "memory.max"), os.path.join(own, "memory.current")),
+            (os.path.join(own, "memory.limit_in_bytes"), os.path.join(own, "memory.usage_in_bytes")),
+        ]
+    pairs += [(CGROUP_V2_MAX, CGROUP_V2_CURRENT), (CGROUP_V1_MAX, CGROUP_V1_CURRENT)]
+    return pairs
+
+
+def container_memory_detail() -> Optional[Dict[str, int]]:
+    """Memory broken down as the container holds it, or None without a limit.
+
+    ``memory.current`` counts page cache, so a container that read a lot of
+    files reports as full while it holds almost nothing. The working set is
+    ``current - inactive_file`` (what Kubernetes calls working_set); the reclaim
+    figure is memory the kernel will drop under pressure without losing data.
+    """
+    for max_path, current_path in _cgroup_candidates():
+        limit = _read_int(max_path)
+        used = _read_int(current_path)
+        if not (limit and used is not None and 0 < limit <= MAX_PLAUSIBLE_LIMIT and used <= limit):
+            continue
+        stat = _cgroup_stat(current_path)
+        stat_file = stat.get("file")
+        inactive = stat.get("inactive_file")
+        anon = stat.get("anon")
+        reclaimable = inactive if inactive is not None else (stat_file or 0)
+        if reclaimable > used:  # a stat that cannot belong to this counter
+            reclaimable = 0
+        return {
+            "limit_bytes": limit,
+            "current_bytes": used,
+            "anon_bytes": anon if anon is not None else max(0, used - reclaimable),
+            "file_bytes": stat_file if stat_file is not None else reclaimable,
+            "reclaimable_bytes": reclaimable,
+            "working_set_bytes": max(0, used - reclaimable),
+            "stat_available": bool(stat),
+        }
+    return None
+
 
 class ResourceMonitor:
     """Monitor system resources in real-time."""
@@ -154,25 +222,36 @@ class ResourceMonitor:
         return psutil.cpu_percent(interval=0.1)
     
     def get_memory_usage(self) -> Dict:
-        """Get memory usage stats, scoped to the container when it has a limit."""
+        """Memory this process can exhaust, excluding reclaimable page cache.
+
+        ``percent`` is the working set, which is the figure a gate should act on.
+        ``current_percent`` is the raw cgroup counter (cache included), kept so a
+        reader can see both and no one has to guess which one moved.
+        """
         mem = psutil.virtual_memory()
-        scoped = container_memory()
-        if scoped is not None:
-            used, limit = scoped
-            percent = (used / limit) * 100.0
+        detail = container_memory_detail()
+        if detail is not None:
+            limit = detail["limit_bytes"]
+            percent = (detail["working_set_bytes"] / limit) * 100.0
             # A container reading far below the host's while the host is busy
-            # means we paired the wrong limit with the wrong usage. Report the
-            # higher (host) figure rather than hide pressure we cannot rule out.
+            # means we paired the wrong limit with the wrong usage. Do not trust
+            # it; fall through to our own RSS rather than to the host's number.
             if percent < 1.0 and mem.percent >= 50.0:
-                scoped = None
-        if scoped is not None:
-            used, limit = scoped
+                detail = None
+        if detail is not None:
+            limit = detail["limit_bytes"]
+            working = detail["working_set_bytes"]
+            mb = 1024 * 1024
             return {
-                "total_mb": limit / (1024 * 1024),
-                "used_mb": used / (1024 * 1024),
-                "available_mb": (limit - used) / (1024 * 1024),
-                "percent": (used / limit) * 100.0,
+                "total_mb": limit / mb,
+                "used_mb": working / mb,
+                "available_mb": max(0, limit - working) / mb,
+                "percent": (working / limit) * 100.0,
                 "scope": "container",
+                "current_mb": detail["current_bytes"] / mb,
+                "current_percent": (detail["current_bytes"] / limit) * 100.0,
+                "anon_mb": detail["anon_bytes"] / mb,
+                "reclaimable_mb": detail["reclaimable_bytes"] / mb,
             }
         budget_mb = _budget(MEMORY_BUDGET_ENV, DEFAULT_MEMORY_BUDGET_MB)
         rss = process_tree_rss()

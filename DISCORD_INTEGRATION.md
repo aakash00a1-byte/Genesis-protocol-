@@ -55,14 +55,6 @@ Gluten OS Discord Bot - Python 3.11+ with discord.py
 2. Uncheck "Require OAuth2 Code Grant"
 3. Save changes
 
-## Railway Deployment
-
-### Set Environment Variables
-```bash
-railway variables set DISCORD_BOT_TOKEN=your_token
-railway variables set GROQ_API_KEY=your_key
-```
-
 ### Add Bot to Server
 ```
 https://discord.com/api/oauth2/authorize?client_id=BOT_CLIENT_ID&permissions=8&scope=bot
@@ -99,7 +91,8 @@ Replace `BOT_CLIENT_ID` with your bot's Application ID.
 ### 👑 Admin Setup
 Set admin Discord IDs via environment variable:
 ```bash
-railway variables set ADMIN_USER_IDS=123456789,987654321
+# Hugging Face Space -> Settings -> Variables
+ADMIN_USER_IDS=123456789,987654321
 ```
 Or the bot will default to the creator's Discord ID.
 
@@ -108,7 +101,5 @@ Or the bot will default to the creator's Discord ID.
 - `supervisord.conf` - Process manager config
 
 ## Logs
-View logs in Railway dashboard or via CLI:
-```bash
-railway logs --service bot
-```
+View logs in the Hugging Face Space "Logs" tab (the `discord` program runs
+under supervisord).

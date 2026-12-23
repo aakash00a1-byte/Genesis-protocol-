@@ -78,7 +78,7 @@ plainly instead of a decorative hologram.
 
 `status`, `identity`, `capabilities`, `health`, `version`, `stats`, `state`,
 `entity`, `constitution`, `memory`, `knowledge`, `skills`, `chat`, `history`,
-`agent/tasks`, `infinity`, `crypto`, `live-info`, `github`, `railway`, `garden`,
+`agent/tasks`, `infinity`, `crypto`, `live-info`, `github`, `garden`,
 `survival`, `trust`, `lessons`, `dream`, `continuity`, `preservation`,
 `proposals`, `relationship`, `sangh/status`, `research/status`,
 `research/benchmark`, `user`, `auth`

@@ -5,7 +5,7 @@ depends on:
 
   * ``scripts/health_check.py`` treats ``status == "healthy"`` as the Space
     being up, and pages the owner when it is not.
-  * ``web/render.yaml`` points ``healthCheckPath`` at ``/api/health``.
+  * ``scripts/health_check.py`` and the deploy workflow probe ``/api/health``.
   * ``scripts/release_test.py`` asserts the keys each response must carry.
   * ``scripts/relay_loop.py`` reads ``/api/status``.
 
@@ -42,7 +42,7 @@ def test_health_reports_healthy(client):
 
 
 def test_health_needs_no_auth(client):
-    """render.yaml probes this path unauthenticated; it must stay open."""
+    """The deploy healthcheck probes this path unauthenticated; it must stay open."""
     assert client.get("/api/health").status_code == 200
 
 
