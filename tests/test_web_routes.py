@@ -54,7 +54,7 @@ def test_no_route_is_defined_after_the_main_block():
     "/api/trust", "/api/wisdom", "/api/relationship", "/api/dream",
     "/api/continuity", "/api/archive", "/api/survival/status",
     "/api/garden/status", "/api/infinity/status", "/api/live-info",
-    "/api/crypto/all", "/api/railway/status",
+    "/api/crypto/all",
 ])
 def test_late_defined_api_routes_are_registered(path):
     """Every endpoint that used to sit after the guard must be registered."""
@@ -280,3 +280,16 @@ def test_template_uses_defined_css_classes(name):
             assert f".{cls}" in css, f"{name} uses .{cls}, which no loaded stylesheet defines"
 
 
+
+
+def test_dead_deployment_routes_are_gone():
+    """Render and Railway are not deployment targets any more.
+
+    Both accounts were deleted by the owner on 2026-12-23, and the Railway URL
+    already answered 404. A route that imports a deleted module still *looks*
+    registered - it just fails at request time - so the absence is asserted here
+    instead of left to a 500 in production.
+    """
+    source = APP_PATH.read_text()
+    assert "railway_service" not in source
+    assert not any(str(rule).startswith("/api/railway") for rule in app.url_map.iter_rules())

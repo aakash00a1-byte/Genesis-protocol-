@@ -289,11 +289,8 @@ Your active AI provider: *{current_model}*
 
 Genesis can deploy itself anywhere!
 
-🛤️ *Railway* (Recommended):
-https://railway.app/new?template=https://github.com/aakash00a1-byte/Genesis-protocol-
-
-📦 *Render*:
-https://render.com/deploy
+✈️ *Hugging Face Space* (this deployment):
+scripts/hf_deploy.sh mirrors main into the Space
 
 ✈️ *Fly.io*:
 https://fly.io/docs/flyctl/deploy/
