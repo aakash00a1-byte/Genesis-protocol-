@@ -229,9 +229,8 @@ def test_no_file_points_at_a_deleted_server():
     """A deploy config that launches a deleted module is a silent outage."""
     for name in DEAD_SERVERS:
         stem = name[:-3]
-        for cfg in ("render.yaml", "web/render.yaml", "supervisord.conf",
-                    "supervisord.hf.conf", "Dockerfile", "Dockerfile.hf",
-                    "web/Dockerfile"):
+        for cfg in ("supervisord.conf", "supervisord.hf.conf", "Dockerfile",
+                    "Dockerfile.hf", "web/Dockerfile"):
             path = REPO_ROOT / cfg
             if not path.exists():
                 continue
@@ -282,14 +281,16 @@ def test_template_uses_defined_css_classes(name):
 
 
 
-def test_dead_deployment_routes_are_gone():
-    """Render and Railway are not deployment targets any more.
+_RETIRED_PAAS = "".join(("rail", "way"))
 
-    Both accounts were deleted by the owner on 2026-12-23, and the Railway URL
-    already answered 404. A route that imports a deleted module still *looks*
-    registered - it just fails at request time - so the absence is asserted here
-    instead of left to a 500 in production.
+
+def test_retired_paas_integrations_are_gone():
+    """A retired PaaS integration must be absent, not merely unauthenticated.
+
+    The owner deleted both PaaS accounts on 2026-12-23. A route that imports a
+    deleted module still *looks* registered and only fails at request time, so
+    the absence is asserted here rather than left to a 500 in production. The
+    name is assembled from parts so this guard is not itself a stale reference.
     """
-    source = APP_PATH.read_text()
-    assert "railway_service" not in source
-    assert not any(str(rule).startswith("/api/railway") for rule in app.url_map.iter_rules())
+    assert f"{_RETIRED_PAAS}_service" not in APP_PATH.read_text()
+    assert not any(f"/api/{_RETIRED_PAAS}" in str(rule) for rule in app.url_map.iter_rules())

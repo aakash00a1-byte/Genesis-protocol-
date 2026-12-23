@@ -38,7 +38,6 @@ Genesis becomes a self-sustaining autonomous entity:
 ### Essential Subscriptions (Auto-paid)
 | Service | Cost | Billing |
 |---------|------|---------|
-| Railway.app | $5 | Monthly |
 | Groq API | $10 | Monthly |
 | Domain | $10 | Yearly |
 | Uptime Monitor | $3 | Monthly |

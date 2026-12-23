@@ -123,9 +123,7 @@ def _inject_asset_version():
 # aborts startup instead of silently signing with a guessable key.
 _DEFAULT_SECRET_KEY = 'genesis-secret-key-change-in-production'
 _PRODUCTION_ENV_MARKERS = (
-    'SPACE_ID',              # Hugging Face Spaces (live host)
-    'RENDER',                # Render blueprint (standby)
-    'RAILWAY_ENVIRONMENT',   # Railway
+    'SPACE_ID',              # Hugging Face Spaces (the only live host)
 )
 _INSECURE_SECRET_KEYS = {
     _DEFAULT_SECRET_KEY,
@@ -186,7 +184,7 @@ def _resolve_secret_key() -> str:
 app.secret_key = _resolve_secret_key()
 app.permanent_session_lifetime = timedelta(days=7)
 
-# Behind the reverse proxy (HF Spaces, Railway) the socket peer is the proxy,
+# Behind the reverse proxy (HF Spaces) the socket peer is the proxy,
 # so request.remote_addr rotates per request and every IP-keyed control — the
 # rate limiter above all — keys on a value that never repeats. Trust one hop of
 # X-Forwarded-For so the limiter sees the real client. The proxy appends the

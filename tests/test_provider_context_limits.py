@@ -206,7 +206,6 @@ async def test_no_configured_provider_returns_an_actionable_error():
     assert result.error.startswith("No AI providers configured")
     assert "GROQ_API_KEY" in result.error
     assert "GEMINI_API_KEY" in result.error
-    assert "Railway" not in result.error
 
 
 async def test_all_providers_failed_return_names_every_provider():

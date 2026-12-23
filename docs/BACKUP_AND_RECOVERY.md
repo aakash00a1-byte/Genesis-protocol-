@@ -28,12 +28,14 @@ python scripts/backup.py --output ./backups
 python scripts/backup.py --db /path/to/genesis.db --output ./backups
 ```
 
-### Automated Backup (Railway)
+### Automated Backup (Hugging Face Space)
 
-Add a cron job or use Railway's scheduled deployments:
+The Space has no persistent disk on the free tier, so a backup is a download of
+`data/` taken on demand. `genesis_protocol/recovery` writes Fernet-encrypted,
+self-describing containers; keep the key in `GENESIS_BACKUP_KEY`. A cron entry
+inside the container works too:
 
 ```bash
-# In Railway shell or cron
 0 2 * * * cd /app && python scripts/backup.py --db genesis.db --output /app/backups
 ```
 

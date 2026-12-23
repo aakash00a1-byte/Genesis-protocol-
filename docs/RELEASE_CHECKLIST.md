@@ -11,7 +11,6 @@
 - [ ] `GROQ_API_KEY` - Set and verified
 - [ ] `TELEGRAM_BOT_TOKEN` - Set (if using Telegram)
 - [ ] `SECRET_KEY` - Changed from default
-- [ ] `CHROMA_DB_PATH` - Set to `/app/data/chroma_db` (Railway)
 
 ### API Keys Verification
 ```bash
@@ -48,12 +47,7 @@ docker run -p 5000:5000 \
   genesis-protocol:v1.0.0
 ```
 
-### 3. Railway Deployment
 ```bash
-# Option A: Railway CLI
-railway login
-railway init
-railway up
 
 # Option B: GitHub Actions
 # Push to main branch (if configured)
@@ -106,8 +100,6 @@ curl -s https://genesisno-genesis-automaton.hf.space/api/status | python3 -m jso
 
 ## Rollback Steps
 
-### Railway (Instant)
-1. Go to Railway Dashboard
 2. Select service
 3. Go to Deployments
 4. Find last working deployment
@@ -165,10 +157,7 @@ curl -s https://genesisno-genesis-automaton.hf.space/api/diagnostics | jq '.prov
 
 ### Check Logs
 ```bash
-# Railway CLI
-railway logs --service genesis-protocol
 
-# Or view in Railway Dashboard
 ```
 
 ### Metrics to Watch
@@ -192,7 +181,6 @@ railway logs --service genesis-protocol
 | Version | `curl https://genesisno-genesis-automaton.hf.space/api/version` |
 | Status | `curl https://genesisno-genesis-automaton.hf.space/api/status` |
 | Diagnostics | `curl https://genesisno-genesis-automaton.hf.space/api/diagnostics` |
-| Logs | `railway logs` |
 
 ---
 
