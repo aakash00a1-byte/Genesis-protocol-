@@ -31,8 +31,6 @@ def _clean_env(monkeypatch):
         "SECRET_KEY",
         "GENESIS_ENV",
         "SPACE_ID",
-        "RENDER",
-        "RAILWAY_ENVIRONMENT",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -63,12 +61,6 @@ def test_production_short_key_refuses_to_start(monkeypatch):
 
 def test_genesis_env_production_marker_refuses_to_start(monkeypatch):
     monkeypatch.setenv("GENESIS_ENV", "production")
-    with pytest.raises(RuntimeError):
-        appmod._resolve_secret_key()
-
-
-def test_render_marker_refuses_to_start(monkeypatch):
-    monkeypatch.setenv("RENDER", "true")
     with pytest.raises(RuntimeError):
         appmod._resolve_secret_key()
 

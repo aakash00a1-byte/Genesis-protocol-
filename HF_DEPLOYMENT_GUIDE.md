@@ -5,7 +5,7 @@ No credit card required. Only a Hugging Face account (sign up with GitHub).
 
 ## Why HF Spaces?
 
-On Render (native Python runtime) only the web server ran — the Telegram bot was not started, so the agent lost its "power". HF Spaces uses the Docker SDK, so `supervisord` runs the **web server + Telegram bot + auto-updater** together, exactly like Railway did.
+HF Spaces uses the Docker SDK, so `supervisord` runs the **web server + Telegram bot + auto-updater** together. A PaaS running native Python would start only the web server, and the agent would lose its bot.
 
 ## Step 1 — Create a HF Space
 

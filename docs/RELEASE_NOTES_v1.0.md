@@ -52,7 +52,6 @@ Gluten OS v1.0 is a multi-channel AI assistant platform with:
 
 ### Fixed in v1.0
 - **"None" Response Bug** - Fixed Groq API key environment variable case sensitivity
-- **Railway Deployment** - Improved Dockerfile and supervisor configuration
 - **Memory Persistence** - Added CHROMA_DB_PATH support
 
 ---
@@ -60,10 +59,8 @@ Gluten OS v1.0 is a multi-channel AI assistant platform with:
 ## Known Limitations
 
 ### v1.0 Limitations
-1. **Railway Auto-Deploy** - GitHub Actions deploys to Render, not Railway
 2. **Memory Persistence** - ChromaDB requires manual CHROMA_DB_PATH configuration
 3. **Single Replica** - No horizontal scaling support
-4. **No TLS** - HTTPS handled by Railway/Cloudflare
 
 ---
 
@@ -154,7 +151,6 @@ curl https://genesisno-genesis-automaton.hf.space/api/health
 curl https://genesisno-genesis-automaton.hf.space/api/diagnostics
 
 # View logs
-railway logs --service genesis-protocol
 ```
 
 ---

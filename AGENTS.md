@@ -33,8 +33,9 @@ it; `GLUTEN` is the current form. The lineage is canonical, not cosmetic:
 ## Repository
 - **GitHub**: https://github.com/aakash00a1-byte/Genesis-protocol-
 - **Hosting (production)**: https://genesisno-genesis-automaton.hf.space (HF Space)
-- **Railway**: retired - the service answers `404 Application not found`; do not
-  point clients, scripts or docs at it. HF is the only live host.
+- **One host only.** The owner closed the other two PaaS accounts on 2026-12-23
+  and every config, module, script, doc and test reference went with them. Do
+  not add a second deployment target back: the Space is the only one.
 
 ## Capabilities
 Genesis has access to these skills/tools:
@@ -53,7 +54,6 @@ Genesis has access to these skills/tools:
 - `slack` - Slack integrations
 
 ### Cloud & DevOps
-- `railway` - Deploy to Railway
 - `vercel` - Deploy to Vercel
 - `kubernetes` - K8s clusters
 - `ssh` - Remote server access
@@ -83,7 +83,7 @@ HUGGINGFACE_API_TOKEN - HuggingFace
 - **Commands**: /ping, /status, /help
 
 ## Deployment
-- Railway production deployment
+- Hugging Face Space (Docker SDK) - the only target
 - 3 services: discord, telegram, web
 - Supervisord for process management
 
@@ -168,7 +168,7 @@ clip measured a 0.6s held note with 24 distinct pitches.
 ## Telegram delivery (HF Space)
 
 The HF Space `GenesisNo/Genesis-Automaton` runs Genesis, but HF free-tier
-egress cannot reach `api.telegram.org` (verified: groq/onrender/vercel OK,
+egress cannot reach `api.telegram.org` (verified: groq/vercel OK,
 telegram.org times out). So the Space only *receives* updates via webhook and
 parks replies in `/tmp/telegram_reply_queue.json`; a GitHub Actions relay
 delivers them.
@@ -505,8 +505,8 @@ stays on old code, which is how the "hello" fix appeared not to work.
   `tests/test_failure_communicator.py::test_diagnostics_reports_every_provider_and_no_fake_backends`.
 - **One web server, one entrypoint.** `web/app.py` is the only web server.
   `web/server_simple.py` and `web/realtime_server.py` were dead code: nothing
-  imported them, `supervisord.conf`, `supervisord.hf.conf` and both
-  `render.yaml` files all launched `app.py`, and the templates they rendered
+  imported them, `supervisord.conf` and `supervisord.hf.conf` both launched
+  `app.py`, and the templates they rendered
   (`index.html`, `realtime_chat.html`, `reset_password.html`, `base.html`) were
   reachable from no route. All were removed. Do not add a second server; add
   routes to `web/app.py` above the `if __name__ == '__main__':` block.
@@ -537,7 +537,7 @@ stays on old code, which is how the "hello" fix appeared not to work.
 - **`app.run()` must stay at the end of `web/app.py`.** It once sat ~1050 lines
   above the end of the file, so 56 routes defined *after* it (entity, state,
   timeline, journal, trust, wisdom, relationship, dream, continuity, archive,
-  survival, garden, infinity, live-info, crypto, railway) never registered and
+  survival, garden, infinity, live-info, crypto) never registered and
   answered 404 under `python web/app.py`. Importing the module registered them,
   which is why unit tests did not catch it. If you add routes, add them above
   the `if __name__ == '__main__':` block.
@@ -1186,8 +1186,8 @@ does not have to live on GitHub Actions.
 - **Reachable from the Space:** `github.com`, `api.github.com`,
   `raw.githubusercontent.com`, `google.com`, `groq.com`, `huggingface.co`,
   `api.openai.com`, `cloudflare.com`/`www.cloudflare.com`, `vercel.com`,
-  `*.vercel.app`, `netlify.com`, `*.netlify.app`, `railway.app`, `pages.dev`,
-  `*.ngrok-free.app`, `script.google.com`, `api.render.com`.
+  `*.vercel.app`, `netlify.com`, `*.netlify.app`, `pages.dev`,
+  `*.ngrok-free.app`, `script.google.com`.
 - **Blocked (read timeout, not DNS failure):** `api.telegram.org`,
   `core.telegram.org`, `api.cloudflare.com`, `*.workers.dev`, `*.deno.dev`,
   `*.fly.dev`, `api.allorigins.win`, `api.codetabs.com`.
@@ -2622,7 +2622,7 @@ than 404.
 - **The Space must be given a strong `SECRET_KEY`.** `web/app.py` resolves it at
   import: a missing, known-default or short (<16) value raises
   `RuntimeError("... refusing to start in production")` when a hosting marker
-  (`SPACE_ID`, `RENDER`, `RAILWAY_ENVIRONMENT`) or `GENESIS_ENV=production` is
+  (`SPACE_ID`) or `GENESIS_ENV=production` is
   set. Local runs without a key get a random per-process key and a warning, so
   sessions never sign with a public value. The value is never logged. Session
   integrity is covered by `tests/test_session_integrity.py` (a cookie signed
@@ -3058,7 +3058,7 @@ Flask route table - into one list, and computes status rather than declaring it.
   server log.
 - `requests` and `PyYAML` are declared in `requirements.txt`. Both were imported
   at runtime and had only been arriving as transitive dependencies, so a slimmer
-  image would have 500'd crypto, live-info, railway and the devops skills.
+  image would have 500'd crypto, live-info and the devops skills.
 - Tests: `tests/test_capability_registry.py`, `tests/test_capabilities_honest.py`.
   They pin the invariants above, including that a tool cannot be listed as
   working unless `is_available()` agrees.

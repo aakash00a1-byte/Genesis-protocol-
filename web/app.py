@@ -123,9 +123,7 @@ def _inject_asset_version():
 # aborts startup instead of silently signing with a guessable key.
 _DEFAULT_SECRET_KEY = 'genesis-secret-key-change-in-production'
 _PRODUCTION_ENV_MARKERS = (
-    'SPACE_ID',              # Hugging Face Spaces (live host)
-    'RENDER',                # Render blueprint (standby)
-    'RAILWAY_ENVIRONMENT',   # Railway
+    'SPACE_ID',              # Hugging Face Spaces (the only live host)
 )
 _INSECURE_SECRET_KEYS = {
     _DEFAULT_SECRET_KEY,
@@ -186,7 +184,7 @@ def _resolve_secret_key() -> str:
 app.secret_key = _resolve_secret_key()
 app.permanent_session_lifetime = timedelta(days=7)
 
-# Behind the reverse proxy (HF Spaces, Railway) the socket peer is the proxy,
+# Behind the reverse proxy (HF Spaces) the socket peer is the proxy,
 # so request.remote_addr rotates per request and every IP-keyed control — the
 # rate limiter above all — keys on a value that never repeats. Trust one hop of
 # X-Forwarded-For so the limiter sees the real client. The proxy appends the
@@ -5963,6 +5961,151 @@ def _background_autonomy_state():
         # text is how internals leak to an external caller.
         logger.warning('background status unavailable: %s: %s', type(e).__name__, e)
         return {'running': False, 'available': False}
+
+
+# ---------------------------------------------------------------------------
+# Resource truth. "memory 93%" is only useful if it says *whose* memory and
+# *what kind*: cgroup v2's memory.current includes reclaimable page cache, so a
+# container that read a lot of files looks full while it holds almost nothing.
+# This endpoint reports both numbers, the per-process cgroup, and the largest
+# directories, so a capacity decision is made on evidence. Read-only, and gated
+# by the same shared secret as the other debug routes.
+# ---------------------------------------------------------------------------
+def _cgroup_memory() -> dict:
+    """Memory as this container sees it: limit, current, and what is reclaimable."""
+    out = {'source': None, 'limit_bytes': None, 'current_bytes': None,
+           'anon_bytes': None, 'file_bytes': None, 'reclaimable_bytes': None,
+           'used_after_reclaim_bytes': None}
+    max_raw = _read_first('/sys/fs/cgroup/memory.max',
+                          '/sys/fs/cgroup/memory/memory.limit_in_bytes')
+    now_raw = _read_first('/sys/fs/cgroup/memory.current',
+                          '/sys/fs/cgroup/memory/memory.usage_in_bytes')
+    if max_raw and now_raw:
+        try:
+            limit, current = int(max_raw), int(now_raw)
+        except ValueError:
+            return out
+        if limit > 0 and limit < (1 << 44):
+            out['source'] = 'cgroup'
+            out['limit_bytes'] = limit
+            out['current_bytes'] = current
+    stats = _read_memory_stat()
+    if stats:
+        anon = stats.get('anon')
+        file_ = stats.get('file')
+        inactive = stats.get('inactive_file')
+        if anon is not None:
+            out['anon_bytes'] = anon
+            out['source'] = out['source'] or 'cgroup-stat'
+        if file_ is not None:
+            out['file_bytes'] = file_
+        if inactive is not None:
+            out['reclaimable_bytes'] = inactive
+        base = current if out['current_bytes'] is not None else anon
+        if base is not None and inactive is not None:
+            out['used_after_reclaim_bytes'] = max(0, base - inactive)
+    return out
+
+
+def _read_first(*paths):
+    for path in paths:
+        try:
+            with open(path) as fh:
+                return fh.read().strip()
+        except OSError:
+            continue
+    return None
+
+
+def _read_memory_stat() -> dict:
+    raw = _read_first('/sys/fs/cgroup/memory.stat',
+                      '/sys/fs/cgroup/memory/memory.stat')
+    if not raw:
+        return {}
+    out = {}
+    for line in raw.splitlines():
+        parts = line.split()
+        if len(parts) == 2:
+            try:
+                out[parts[0]] = int(parts[1])
+            except ValueError:
+                pass
+    return out
+
+
+def _largest_dirs(root: str, limit: int = 8) -> list:
+    """The biggest immediate subdirectories of ``root``, by apparent size."""
+    import os as _os
+    rows = []
+    try:
+        entries = list(_os.scandir(root))
+    except OSError:
+        return rows
+    for entry in entries:
+        if not entry.is_dir(follow_symlinks=False):
+            continue
+        total = 0
+        for dirpath, _dirnames, filenames in _os.walk(entry.path, onerror=lambda e: None):
+            for name in filenames:
+                try:
+                    total += _os.lstat(_os.path.join(dirpath, name)).st_size
+                except OSError:
+                    continue
+        rows.append({'dir': entry.path, 'bytes': total})
+    rows.sort(key=lambda r: r['bytes'], reverse=True)
+    return rows[:limit]
+
+
+@app.route('/api/debug/resources', methods=['GET'])
+def api_debug_resources():
+    """Read-only capacity report: cgroup memory, disk, biggest directories."""
+    if not _telegram_secret_ok():
+        return jsonify({'ok': False, 'error': 'unauthorized'}), 401
+    import psutil
+    mem = _cgroup_memory()
+    try:
+        vm = psutil.virtual_memory()
+        mem['psutil'] = {'total_bytes': vm.total, 'available_bytes': vm.available,
+                         'percent': vm.percent}
+    except Exception:
+        mem['psutil'] = None
+    disks = {}
+    for path in ('/', '/app', '/tmp'):
+        try:
+            du = psutil.disk_usage(path)
+            disks[path] = {'total_bytes': du.total, 'used_bytes': du.used,
+                           'free_bytes': du.free, 'percent': du.percent}
+        except Exception:
+            disks[path] = None
+    procs = []
+    try:
+        for proc in psutil.process_iter(['pid', 'name', 'memory_info']):
+            try:
+                rss = proc.info['memory_info'].rss
+            except Exception:
+                continue
+            if rss:
+                procs.append({'pid': proc.info['pid'], 'name': proc.info['name'], 'rss_bytes': rss})
+        procs.sort(key=lambda p: p['rss_bytes'], reverse=True)
+        procs = procs[:6]
+    except Exception:
+        procs = []
+    # A filesystem probe must never turn a capacity report into a 500, and the
+    # exception text must never reach the caller.
+    biggest = {}
+    for path in ('/app', '/tmp'):
+        try:
+            biggest[path] = _largest_dirs(path)
+        except Exception as e:
+            logger.warning('resource report: %s scan failed: %s', path, type(e).__name__)
+            biggest[path] = []
+    return jsonify({
+        'ok': True,
+        'memory': mem,
+        'disk': disks,
+        'largest_dirs': biggest,
+        'top_processes': procs,
+    })
 
 
 @app.route('/api/background/status', methods=['GET'])

@@ -49,9 +49,8 @@ class GenesisAutonomousMode:
             "cpu_usage": 0
         }
         
-        # Check if running in container/railway
-        self.is_docker = os.path.exists('/.dockerenv') or os.getenv('RAILWAY') or os.getenv('DOCKER')
-        self.is_railway = bool(os.getenv('RAILWAY'))
+        # Check if running in a container
+        self.is_docker = os.path.exists('/.dockerenv') or os.getenv('DOCKER') or os.getenv('SPACE_ID')
         
     def log(self, message: str, level: str = "INFO"):
         """Log with timestamp"""
@@ -69,7 +68,7 @@ class GenesisAutonomousMode:
             "cpu_usage": f"{process.cpu_percent():.1f}%",
             "environment": {
                 "docker": self.is_docker,
-                "railway": self.is_railway
+                "space": bool(os.getenv("SPACE_ID"))
             }
         })
         return self.status
@@ -204,24 +203,6 @@ class GenesisAutonomousMode:
         except Exception as e:
             self.log(f"Update failed: {e}", "ERROR")
     
-    def check_railway_deployment(self):
-        """Check if deployed on Railway and configure"""
-        if not self.is_railway:
-            return
-            
-        self.log("🚂 Running on Railway...")
-        
-        # Railway provides these env vars
-        railway_env = {
-            "RAILWAY": os.getenv("RAILWAY"),
-            "RAILWAY_PUBLIC_DOMAIN": os.getenv("RAILWAY_PUBLIC_DOMAIN"),
-            "RAILWAY_GIT_COMMIT_SHA": os.getenv("RAILWAY_GIT_COMMIT_SHA"),
-            "PORT": os.getenv("PORT", "5000")
-        }
-        
-        self.log(f"   Domain: {railway_env.get('RAILWAY_PUBLIC_DOMAIN', 'N/A')}")
-        self.log(f"   Commit: {railway_env.get('RAILWAY_GIT_COMMIT_SHA', 'N/A')[:8]}")
-        
     def run_health_monitor(self):
         """Run continuous health monitoring"""
         self.log("🏥 Starting health monitor...")
@@ -280,7 +261,6 @@ class GenesisAutonomousMode:
         
         # Setup
         self.setup_signal_handlers()
-        self.check_railway_deployment()
         
         # Start Genesis
         self.start_genesis()
