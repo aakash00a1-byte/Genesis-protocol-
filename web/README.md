@@ -7,7 +7,7 @@ A full-featured web application for Genesis AI with authentication and chat inte
 - 🤖 **AI Chat Interface** - ChatGPT-like experience
 - 🔐 **User Authentication** - Login/Register system
 - 👨‍💼 **Admin Dashboard** - User management, logs, statistics
-- 🌐 **Cloud Deployable** - Railway, Render, VPS, Docker
+- 🌐 **Cloud Deployable** - Hugging Face Space, Docker
 - 📱 **Mobile Responsive** - Works on all devices
 
 ## Quick Start
@@ -58,49 +58,12 @@ CLAUDE_API_KEY=...  # Optional
 TAVILY_API_KEY=...
 ```
 
-## Deployment Options
+## Deployment
 
-### 1. Railway (Recommended)
-
-1. Create a new Railway project
-2. Connect your GitHub repository
-3. Add environment variables from `.env.example`
-4. Deploy!
-
-**Railway Button:**
-[![Deploy on Railway](https://railway.app/button.svg)](https://railway.app/new)
-
-### 2. Render
-
-1. Create a new Web Service
-2. Connect your GitHub repository
-3. Set build command: `pip install -r requirements.txt`
-4. Set start command: `gunicorn app:app`
-5. Add environment variables
-6. Deploy!
-
-### 3. VPS (Docker)
-
-```bash
-# Build image
-docker build -t genesis-web .
-
-# Run container
-docker run -d -p 5000:5000 \
-  --env-file .env \
-  -v $(pwd)/genesis.db:/app/genesis.db \
-  genesis-web
-```
-
-### 4. VPS (Direct)
-
-```bash
-# Install requirements
-pip install -r requirements.txt
-
-# Run with gunicorn
-gunicorn --bind 0.0.0.0:5000 --workers 4 app:app
-```
+The only deployment target is the Hugging Face Space
+(`GenesisNo/Genesis-Automaton`, Docker SDK). A push to `main` mirrors the repo
+into it via `.github/workflows/deploy-space.yml`; by hand use
+`HF_TOKEN=hf_... bash scripts/hf_deploy.sh`. See `HF_DEPLOYMENT_GUIDE.md`.
 
 ## API Endpoints
 

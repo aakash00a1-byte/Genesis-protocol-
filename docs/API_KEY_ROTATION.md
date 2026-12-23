@@ -11,7 +11,7 @@
 ## Rotation Steps
 
 1. Generate new key from provider dashboard
-2. Update Railway Dashboard → Variables → Update key value
+2. Update the HF Space secret (Settings → Variables and secrets)
 3. Click Redeploy
 4. Verify with `curl https://genesisno-genesis-automaton.hf.space/api/debug`
 

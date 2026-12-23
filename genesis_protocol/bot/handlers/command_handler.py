@@ -289,22 +289,19 @@ Your active AI provider: *{current_model}*
 
 Genesis can deploy itself anywhere!
 
-✈️ *Hugging Face Space* (this deployment):
-scripts/hf_deploy.sh mirrors main into the Space
+✈️ *Hugging Face Space* - the only deployment target:
 
-✈️ *Fly.io*:
-https://fly.io/docs/flyctl/deploy/
+```
+HF_TOKEN=hf_... bash scripts/hf_deploy.sh   # mirrors main into the Space
+```
 
-*One-Command Deploy:*
-```
-curl -s https://git.io/genesis | bash
-```
+A push to `main` also deploys, via `.github/workflows/deploy-space.yml`.
 
 *Local Setup:*
 ```
 git clone https://github.com/aakash00a1-byte/Genesis-protocol-.git
-cd Genesis-protocol-/scripts
-python3 autonomous_deploy.py
+cd Genesis-protocol-
+python3 web/app.py
 ```
 
 *AI Models Available:*
