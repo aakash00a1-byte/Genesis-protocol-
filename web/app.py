@@ -1805,6 +1805,30 @@ def api_capability_registry():
     return jsonify(payload)
 
 
+def _resource_snapshot():
+    """Memory and disk as the governor reads them. No paths, no process ids.
+
+    ``memory.percent`` is the working set (reclaimable page cache excluded);
+    ``current_percent`` is the raw cgroup counter. Both are published because
+    "memory is at 93%" is only actionable when the reader can see whether that
+    is us or the kernel's cache.
+    """
+    try:
+        from genesis_protocol.survival.resource_monitor import get_resource_monitor
+
+        monitor = get_resource_monitor()
+        memory = monitor.get_memory_usage()
+        disk = monitor.get_disk_usage()
+    except Exception as e:
+        logger.warning('resource snapshot unavailable: %s', type(e).__name__)
+        return {'available': False}
+    return {
+        'available': True,
+        'memory': {k: (round(v, 1) if isinstance(v, float) else v) for k, v in memory.items()},
+        'disk': {k: (round(v, 2) if isinstance(v, float) else v) for k, v in disk.items()},
+    }
+
+
 @app.route('/api/capabilities', methods=['GET'])
 def api_capabilities():
     """List the agent's real capabilities and its limits."""
@@ -1841,6 +1865,7 @@ def api_capabilities():
         'providers_available': runtime['providers_available'],
         'providers_unavailable': runtime['providers_unavailable'],
         'limits': runtime['limits'],
+        'resources': _resource_snapshot(),
     })
 
 
