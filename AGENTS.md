@@ -3510,3 +3510,34 @@ Fixed in `genesis_protocol/integrations/neural_voice.py`:
 Rule: never report a capability as available because a key is present. Exercise
 the call, or fall back at request time — and label the response with what
 actually answered.
+
+## Image generation is Pollinations, and the status probes it (2026-12-24)
+
+`genesis_protocol/ai/creative/` advertised DALL-E 3/2, Stable Diffusion and
+Leonardo, was **imported by nothing**, and needed `OPENAI_API_KEY` (unset), so
+"image support" was a claim with no code path behind it. Verified live before
+building anything: Gemini image models exist on our key but answer **429
+quota 0**, NVIDIA `flux.1-dev` is **410 Gone** (EOL 2026-12-06), and HF
+`FLUX.1-dev`/`SDXL` are **410 deprecated** on `hf-inference`.
+
+What works is Pollinations' **keyed** API (`genesis_protocol/integrations/pollinations_image.py`):
+
+- `GET https://gen.pollinations.ai/image/{prompt}?width&height&model&seed&safe`
+  with `Authorization: Bearer sk_...`. Default model `tongyi-mai/z-image-turbo`.
+- The keyless classic endpoint (`image.pollinations.ai/prompt/...`) still works
+  but allows one image per IP per 45s and stamps a logo.
+- Status codes carry meaning: 401 rejected key, 402 out of credits, 429 rate
+  limited (with `Retry-After`).
+
+The secret on the Space is named **`GIGANTIC_PIKE_API_KEY`**; the module reads
+that name *and* `POLLINATIONS_API_KEY` (alias wins), so a rename cannot silently
+disable the feature. `status()` returns `key_names` and never the value.
+
+Surfaces (login required): `GET /api/image/status` (includes a cached probe) and
+`POST /api/image/generate` (10 per 5 min per user, prompt <= 1000 chars,
+dimensions clamped to 64..1536, `safe=true` by default).
+
+Rule: the probe hits `/image/models`, which costs no credits, and it is what the
+status reports — "a key exists" is not "an image can be produced". The voice
+feature shipped that lie once; do not repeat it. Tests:
+`tests/test_pollinations_image.py`.
