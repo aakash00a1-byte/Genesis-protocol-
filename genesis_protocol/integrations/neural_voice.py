@@ -17,6 +17,7 @@ import json
 import os
 import re
 import threading
+import time
 import urllib.error
 import urllib.request
 import wave
@@ -34,6 +35,59 @@ GEMINI_URL = (
     "https://generativelanguage.googleapis.com/v1beta/models/"
     f"{GEMINI_MODEL}:generateContent"
 )
+# The preview TTS model answered a five-word sentence in 47.7s from the Space.
+# A browser waits far less than that, and the free Edge voice answers in about a
+# second, so Gemini gets a short leash and Edge takes over when it expires.
+DEFAULT_GEMINI_TIMEOUT = 12.0
+DEFAULT_PROVIDER_COOLDOWN = 300.0
+_FAILED_UNTIL: Dict[str, float] = {}
+_FAILURE_LOCK = threading.Lock()
+
+
+def _gemini_timeout() -> float:
+    try:
+        value = float(os.environ.get("GLUTEN_GEMINI_TTS_TIMEOUT", "") or DEFAULT_GEMINI_TIMEOUT)
+    except ValueError:
+        return DEFAULT_GEMINI_TIMEOUT
+    return value if value > 0 else DEFAULT_GEMINI_TIMEOUT
+
+
+def _provider_cooldown() -> float:
+    try:
+        value = float(os.environ.get("GLUTEN_TTS_COOLDOWN", "") or DEFAULT_PROVIDER_COOLDOWN)
+    except ValueError:
+        return DEFAULT_PROVIDER_COOLDOWN
+    return value if value >= 0 else DEFAULT_PROVIDER_COOLDOWN
+
+
+def provider_failing(provider: str) -> bool:
+    """True while a provider that just failed is being skipped.
+
+    Without this, every request would spend the whole timeout on a provider that
+    is known to be too slow before falling back, which is a bad trade for a UI.
+    """
+    with _FAILURE_LOCK:
+        until = _FAILED_UNTIL.get(provider, 0.0)
+        return until > time.monotonic()
+
+
+def _mark_failing(provider: str) -> None:
+    with _FAILURE_LOCK:
+        _FAILED_UNTIL[provider] = time.monotonic() + _provider_cooldown()
+
+
+def _mark_ok(provider: str) -> None:
+    with _FAILURE_LOCK:
+        _FAILED_UNTIL.pop(provider, None)
+
+
+def reset_failure_memory() -> None:
+    with _FAILURE_LOCK:
+        _FAILED_UNTIL.clear()
+
+
+def failing_providers() -> list:
+    return [name for name in ("gemini", "edge") if provider_failing(name)]
 
 VOICES: Dict[str, Dict[str, str]] = {
     "en-IN-NeerjaNeural": {
@@ -85,10 +139,16 @@ def available() -> bool:
 
 
 def preferred_voice() -> str:
-    """Prefer the expressive Gemini voice, otherwise the free Edge voice."""
-    if _gemini_available():
+    """Prefer the expressive Gemini voice, otherwise the free Edge voice.
+
+    A provider that just failed is not preferred: it is skipped until its
+    cooldown expires, so a slow model cannot delay every reply.
+    """
+    if _gemini_available() and not provider_failing("gemini"):
         return GEMINI_VOICE_ID
-    return DEFAULT_VOICE if _edge_available() else ""
+    if _edge_available() and not provider_failing("edge"):
+        return DEFAULT_VOICE
+    return GEMINI_VOICE_ID if _gemini_available() else (DEFAULT_VOICE if _edge_available() else "")
 
 
 def supports_voice(voice: str) -> bool:
@@ -122,6 +182,7 @@ def status() -> dict:
         "available": bool(voices),
         "default": default,
         "provider": "gemini" if gemini_ok else ("edge" if edge_ok else None),
+        "failing": failing_providers(),
         "model": GEMINI_MODEL if gemini_ok else (None if not edge_ok else "Edge Neural TTS"),
         "voices": voices,
     }
@@ -188,7 +249,7 @@ def _gemini_synthesize(text: str, rate: float = 1.0) -> bytes:
         headers={"x-goog-api-key": key, "Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=35) as response:
+        with urllib.request.urlopen(request, timeout=_gemini_timeout()) as response:
             body = json.loads(response.read() or b"{}")
         parts = body["candidates"][0]["content"]["parts"]
         audio_part = next(
@@ -210,48 +271,78 @@ def _gemini_synthesize(text: str, rate: float = 1.0) -> bytes:
         raise NeuralVoiceUnavailable("Gemini speech synthesis failed") from exc
 
 
-def synthesize(text: str, voice: Optional[str] = None, rate: float = 1.0) -> bytes:
-    """Return WAV for Gemini or MP3 for Edge, or raise for device fallback."""
+def _edge_synthesize(text: str, voice: str, rate: float = 1.0) -> bytes:
+    edge_tts = _edge()
+
+    async def _run() -> bytes:
+        data = bytearray()
+        communicate = edge_tts.Communicate(text, voice, rate=_rate_percent(rate))
+        async for chunk in communicate.stream():
+            if chunk.get("type") == "audio" and chunk.get("data"):
+                data += chunk["data"]
+        return bytes(data)
+
+    audio = asyncio.run(_run())
+    if not audio:
+        raise NeuralVoiceUnavailable("Edge neural voice returned no audio")
+    return audio
+
+
+def synthesize_audio(text: str, voice: Optional[str] = None,
+                     rate: float = 1.0) -> "tuple[bytes, str, str]":
+    """(audio, mime_type, voice_used), falling back across providers.
+
+    A provider that is configured is not the same as a provider that answers:
+    the preview Gemini voice took 47.7s for one sentence and timed out, so every
+    spoken reply silently became the device voice. Trying the other provider
+    before giving up is what keeps the reply audible.
+    """
     spoken = _clean(text)
     if not spoken:
         raise NeuralVoiceUnavailable("nothing to say")
-    if voice == GEMINI_VOICE_ID or voice in VOICES:
-        chosen = voice
-        if not supports_voice(chosen):
-            raise NeuralVoiceUnavailable("selected speech provider is unavailable")
-    else:
-        chosen = preferred_voice()
+
+    chosen = voice if (voice and supports_voice(voice)) else preferred_voice()
     if not chosen:
         raise NeuralVoiceUnavailable("no server speech provider is configured")
 
     cached = _cache_get(chosen, rate, spoken)
     if cached is not None:
-        return cached
+        return cached, mime_type(chosen), chosen
 
+    attempts = []
     if chosen == GEMINI_VOICE_ID:
-        audio = _gemini_synthesize(spoken, rate=rate)
+        attempts.append(("gemini", GEMINI_VOICE_ID))
+        if _edge_available():
+            attempts.append(("edge", DEFAULT_VOICE))
     else:
-        edge_tts = _edge()
+        attempts.append(("edge", chosen))
+        if _gemini_available():
+            attempts.append(("gemini", GEMINI_VOICE_ID))
 
-        async def _run() -> bytes:
-            data = bytearray()
-            communicate = edge_tts.Communicate(
-                spoken, chosen, rate=_rate_percent(rate)
-            )
-            async for chunk in communicate.stream():
-                if chunk.get("type") == "audio" and chunk.get("data"):
-                    data += chunk["data"]
-            return bytes(data)
-
+    failures = []
+    for provider, voice_id in attempts:
+        if provider_failing(provider):
+            failures.append(f"{provider}: skipped after a recent failure")
+            continue
         try:
-            audio = asyncio.run(_run())
-        except Exception as exc:  # noqa: BLE001 - caller falls back to device
-            raise NeuralVoiceUnavailable("Edge neural voice failed") from exc
-        if not audio:
-            raise NeuralVoiceUnavailable("Edge neural voice returned no audio")
+            if provider == "gemini":
+                audio = _gemini_synthesize(spoken, rate=rate)
+            else:
+                audio = _edge_synthesize(spoken, voice_id, rate=rate)
+        except Exception as exc:  # noqa: BLE001 - the next provider may work
+            _mark_failing(provider)
+            failures.append(f"{provider}: {type(exc).__name__}")
+            continue
+        _mark_ok(provider)
+        _cache_put(voice_id, rate, spoken, audio)
+        return audio, mime_type(voice_id), voice_id
 
-    _cache_put(chosen, rate, spoken, audio)
-    return audio
+    raise NeuralVoiceUnavailable("; ".join(failures) or "no speech provider available")
+
+
+def synthesize(text: str, voice: Optional[str] = None, rate: float = 1.0) -> bytes:
+    """Return the audio only, for callers that do not need to know the provider."""
+    return synthesize_audio(text, voice=voice, rate=rate)[0]
 
 
 _CACHE: "OrderedDict[tuple, bytes]" = OrderedDict()
