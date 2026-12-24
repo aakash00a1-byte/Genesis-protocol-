@@ -16,6 +16,7 @@ mistake the voice feature made.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 import urllib.error
@@ -40,6 +41,9 @@ KEY_ENV_NAMES = ("POLLINATIONS_API_KEY", "GIGANTIC_PIKE_API_KEY")
 
 _PROBE_LOCK = __import__("threading").Lock()
 _PROBE_CACHE: Dict[str, Any] = {"at": 0.0, "ok": None, "reason": None}
+
+
+LOG = logging.getLogger("gluten.images")
 
 
 class ImageUnavailable(RuntimeError):
@@ -109,7 +113,8 @@ def probe(force: bool = False, timeout: float = PROBE_TIMEOUT) -> Dict[str, Any]
         except urllib.error.HTTPError as exc:
             result = {"ok": False, "reason": _reason_from_error(exc.code, exc.headers.get("Retry-After"))}
         except Exception as exc:  # noqa: BLE001 - an unreachable host is a real answer
-            result = {"ok": False, "reason": f"the image API is unreachable ({type(exc).__name__})"}
+            LOG.warning("image probe failed: %s: %s", type(exc).__name__, exc)
+            result = {"ok": False, "reason": "the image API is unreachable"}
     with _PROBE_LOCK:
         _PROBE_CACHE.update({"at": now, "ok": result["ok"], "reason": result["reason"]})
     result["cached"] = False
@@ -164,7 +169,10 @@ def generate(prompt: str, width: Any = DEFAULT_WIDTH, height: Any = DEFAULT_HEIG
     except urllib.error.HTTPError as exc:
         raise ImageUnavailable(_reason_from_error(exc.code, exc.headers.get("Retry-After"))) from None
     except Exception as exc:  # noqa: BLE001
-        raise ImageUnavailable(f"the image API is unreachable ({type(exc).__name__})") from None
+        # The exception type stays in the log: an exception string must never
+        # become part of an API response.
+        LOG.warning("image generation failed: %s: %s", type(exc).__name__, exc)
+        raise ImageUnavailable("the image API is unreachable") from None
 
     if not audio:
         raise ImageUnavailable("the image API returned an empty image")

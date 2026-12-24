@@ -130,6 +130,7 @@ def test_an_unreachable_host_is_not_reported_as_success(monkeypatch):
     result = images.probe(force=True)
     assert result["ok"] is False
     assert "unreachable" in result["reason"]
+    assert "TimeoutError" not in result["reason"], "an exception name must not reach a response"
 
 
 def test_a_probe_uses_the_model_list_not_a_paid_generation(monkeypatch):
@@ -159,6 +160,19 @@ def test_the_probe_is_cached(monkeypatch):
     images.probe(force=True)
     images.probe()
     assert calls["n"] == 1
+
+
+def test_an_exception_never_becomes_the_response_text(monkeypatch):
+    monkeypatch.setenv("POLLINATIONS_API_KEY", "sk_x")
+
+    def boom(*a, **k):
+        raise ConnectionResetError("peer reset the connection")
+
+    monkeypatch.setattr(images.urllib.request, "urlopen", boom)
+    with pytest.raises(images.ImageUnavailable) as err:
+        images.generate("cat")
+    assert "ConnectionResetError" not in str(err.value)
+    assert "peer reset" not in str(err.value)
 
 
 def test_prompt_limits_are_enforced_without_a_call(monkeypatch):
