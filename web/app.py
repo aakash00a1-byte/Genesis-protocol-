@@ -6161,6 +6161,75 @@ def api_background_tick():
     return jsonify(get_background_runner().tick())
 
 
+# ---------------------------------------------------------------------------
+# Image generation. The provider is Pollinations' keyed API (a Bearer key lifts
+# the per-IP limit and removes the logo). The status route probes the provider
+# instead of trusting the presence of a key: a configured key that is rejected
+# must read as rejected.
+# ---------------------------------------------------------------------------
+_IMAGE_HITS = {}
+_IMAGE_LOCK = threading.Lock()
+_IMAGE_WINDOW_SECONDS = 300
+_IMAGE_MAX_PER_WINDOW = 10
+
+
+def _image_allowed(user_id):
+    import time as _time
+    now = _time.time()
+    with _IMAGE_LOCK:
+        hits = [t for t in _IMAGE_HITS.get(user_id, []) if now - t < _IMAGE_WINDOW_SECONDS]
+        if len(hits) >= _IMAGE_MAX_PER_WINDOW:
+            _IMAGE_HITS[user_id] = hits
+            return False
+        hits.append(now)
+        _IMAGE_HITS[user_id] = hits
+    return True
+
+
+@app.route('/api/image/status', methods=['GET'])
+@login_required
+def api_image_status():
+    """Whether an image can actually be produced here, probe included."""
+    from genesis_protocol.integrations import pollinations_image as images
+
+    report = images.status()
+    report['probe'] = images.probe(force=request.args.get('probe') == '1')
+    return jsonify(report)
+
+
+@app.route('/api/image/generate', methods=['POST'])
+@login_required
+def api_image_generate():
+    from genesis_protocol.integrations import pollinations_image as images
+
+    payload = request.get_json(silent=True) or {}
+    prompt = (payload.get('prompt') or '').strip()
+    if not prompt:
+        return jsonify({'error': 'prompt required'}), 400
+    if not images.is_configured():
+        return jsonify({'error': 'image generation is not configured on this deployment'}), 503
+    if not _image_allowed(session['user_id']):
+        return jsonify({'error': 'too many image requests, try again shortly'}), 429
+    result = images.generate(
+        prompt,
+        width=payload.get('width'),
+        height=payload.get('height'),
+        model=payload.get('model'),
+        seed=payload.get('seed'),
+    )
+    if not result.ok:
+        # result.reason is a fixed string written by the module.
+        return jsonify({'error': result.reason}), 503
+
+    return Response(
+        result.image,
+        mimetype=result.mime,
+        headers={'Cache-Control': 'private, max-age=600',
+                 'X-Image-Model': result.meta['model'],
+                 'X-Image-Seconds': str(result.meta['seconds'])},
+    )
+
+
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     debug = os.environ.get('FLASK_DEBUG', 'false').lower() == 'true'
