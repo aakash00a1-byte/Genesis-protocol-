@@ -22,6 +22,20 @@ sys.path.insert(0, str(ROOT))
 from genesis_protocol.integrations import provider_probe
 
 
+def _fake_urlopen(body: bytes):
+    """Answers the real key, refuses the certainly-invalid control key."""
+    def opener(request, timeout=None):
+        auth = ""
+        try:
+            auth = request.get_header("Authorization") or ""
+        except Exception:
+            auth = ""
+        if "invalid-key-" in auth:
+            raise _err(401)
+        return FakeResponse(body)
+    return opener
+
+
 class FakeResponse:
     def __init__(self, body: bytes):
         self._body = body
@@ -68,9 +82,8 @@ def test_no_key_is_reported_without_a_call(monkeypatch):
 
 def test_a_working_key_reports_the_models(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-o")
-    monkeypatch.setattr(provider_probe.urllib.request, "urlopen",
-                        lambda *a, **k: FakeResponse(json.dumps(
-                            {"data": [{"id": "gpt-4.1-mini"}, {"id": "gpt-6.3-astra"}]}).encode()))
+    monkeypatch.setattr(provider_probe.urllib.request, "urlopen", _fake_urlopen(json.dumps(
+        {"data": [{"id": "gpt-4.1-mini"}, {"id": "gpt-6.3-astra"}]}).encode()))
     report = provider_probe.probe("openai")
     assert report["ok"] is True
     assert report["model_available"] is True
@@ -81,7 +94,7 @@ def test_a_retired_model_is_named_as_such(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-o")
     monkeypatch.setenv("OPENAI_MODEL", "gpt-4o-mini")
     monkeypatch.setattr(provider_probe.urllib.request, "urlopen",
-                        lambda *a, **k: FakeResponse(b'{"data": [{"id": "gpt-6.3-astra"}]}'))
+                        _fake_urlopen(b'{"data": [{"id": "gpt-6.3-astra"}]}'))
     report = provider_probe.probe("openai")
     assert report["ok"] is True
     assert report["model_available"] is False
@@ -105,6 +118,25 @@ def test_an_unreachable_host_is_not_success(monkeypatch):
     assert report["ok"] is False
     assert "unreachable" in report["reason"]
     assert "TimeoutError" not in report["reason"]
+
+
+def test_an_endpoint_that_answers_the_control_key_cannot_verify_anything(monkeypatch):
+    """OrcaRouter, NVIDIA, Free.ai and Pollinations serve their list without a key."""
+    monkeypatch.setenv("ORCAROUTER_API_KEY", "sk-or-real")
+    monkeypatch.setattr(provider_probe.urllib.request, "urlopen",
+                        lambda *a, **k: FakeResponse(b'{"data": [{"id": "qwen/qwen3.8-27b"}]}'))
+    report = provider_probe.probe("orcarouter")
+    assert report["public"] is True
+    assert report["ok"] is False
+
+
+def test_the_second_orcarouter_key_is_picked_up(monkeypatch):
+    """GEVEN_API_KEY was identified as an OrcaRouter key from a notepad."""
+    monkeypatch.setenv("GEVEN_API_KEY", "sk-or-secondary")
+    assert provider_probe.api_key("orcarouter") == "sk-or-secondary"
+    monkeypatch.setenv("ORCAROUTER_API_KEY", "sk-or-primary")
+    assert provider_probe.api_key("orcarouter") == "sk-or-primary"
+    assert provider_probe.api_key("orcarouter", env_name="GEVEN_API_KEY") == "sk-or-secondary"
 
 
 def test_the_defaults_match_what_the_keys_actually_serve():
@@ -147,6 +179,6 @@ def test_the_route_reports_each_provider(monkeypatch):
         with client.session_transaction() as sess:
             sess["user_id"] = 1
         body = client.get("/api/llm/status?probe=1").get_json()
-    assert set(body["providers"]) == {"openai", "deepseek"}
+    assert {"openai", "deepseek", "orcarouter"} <= set(body["providers"])
     assert body["providers"]["openai"]["configured"] is True
     assert body["providers"]["deepseek"]["configured"] is True

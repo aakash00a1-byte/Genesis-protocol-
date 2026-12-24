@@ -7,7 +7,7 @@ env var, default model and display name.
 
 import os
 import time
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from genesis_protocol.ai.providers.base_provider import (
     BaseProvider, AIRequest, AIResponse, ProviderCapability, loop_safe_client,
@@ -20,6 +20,9 @@ class OpenAICompatibleProvider(BaseProvider):
 
     #: Subclasses override these.
     ENV_VAR: str = ""
+    # Further secret names that hold a key for the same service, in priority
+    # order after ENV_VAR. A key identified from a notepad lands here.
+    ENV_VARS: Tuple[str, ...] = ()
     BASE_URL: str = ""
     DEFAULT_MODEL: str = ""
     EXTRA_HEADERS: Dict[str, str] = {}
@@ -30,7 +33,11 @@ class OpenAICompatibleProvider(BaseProvider):
         super().__init__(name)
         import os
         self.logger = get_logger(f"ai.providers.{name}")
-        self.api_key = api_key if api_key is not None else os.environ.get(env_var or self.ENV_VAR, "")
+        names = tuple(name for name in ((env_var,) + ((self.ENV_VAR,) if self.ENV_VAR else ())
+                                        + tuple(self.ENV_VARS)) if name)
+        self.api_key = api_key if api_key is not None else next(
+            ((os.environ.get(name) or "").strip() for name in names
+             if (os.environ.get(name) or "").strip()), "")
         self.base_url = (base_url or self.BASE_URL).rstrip("/")
         self.default_model = default_model or self.DEFAULT_MODEL
         self.timeout = 120
@@ -140,6 +147,9 @@ class OpenRouterProvider(OpenAICompatibleProvider):
 class OrcaRouterProvider(OpenAICompatibleProvider):
     """OrcaRouter gateway."""
     ENV_VAR = "ORCAROUTER_API_KEY"
+    # GEVEN_API_KEY was added from a notepad and identified as an OrcaRouter key
+    # (one service accepted it, and that service refuses an invalid key).
+    ENV_VARS = ("GEVEN_API_KEY",)
     BASE_URL = "https://api.orcarouter.ai/v1"
     DEFAULT_MODEL = "qwen/qwen3.8-27b"
 
