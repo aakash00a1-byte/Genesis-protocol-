@@ -1,0 +1,113 @@
+"""Prove that a cloud LLM key works, instead of trusting that it exists.
+
+The voice feature taught this the hard way: ``api_key and "configured"`` looked
+healthy while every call failed. This module asks each provider for its own model
+list, which is cheap, spends no tokens, and distinguishes the three failures that
+all look alike from the outside:
+
+* a rejected key (401),
+* a billing/credit wall (402/429),
+* a key that works but cannot reach the host.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import urllib.error
+import urllib.request
+from typing import Any, Dict, Optional
+
+LOG = logging.getLogger("gluten.providers")
+
+PROVIDERS = {
+    "openai": {
+        "env": ("OPENAI_API_KEY",),
+        "models_url": "https://api.openai.com/v1/models",
+        "model_env": ("OPENAI_MODEL",),
+        "default_model": "gpt-6.3-astra",
+    },
+    "deepseek": {
+        "env": ("DEEPSEEK_API_KEY", "DEEPSEEKAI_API_KEY"),
+        "models_url": "https://api.deepseek.com/v1/models",
+        "model_env": ("DEEPSEEK_MODEL",),
+        "default_model": "deepseek-chat",
+    },
+}
+
+
+def api_key(provider: str) -> str:
+    for name in PROVIDERS.get(provider, {}).get("env", ()):
+        value = (os.environ.get(name) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def configured_model(provider: str) -> str:
+    spec = PROVIDERS.get(provider, {})
+    for name in spec.get("model_env", ()):
+        value = (os.environ.get(name) or "").strip()
+        if value:
+            return value
+    return spec.get("default_model", "")
+
+
+def _reason(status: int) -> str:
+    if status == 401:
+        return "the provider rejected the key"
+    if status == 402:
+        return "the account is out of credits"
+    if status == 404:
+        return "the endpoint does not exist for this key"
+    if status == 429:
+        return "the provider is rate limiting"
+    return f"the provider answered HTTP {status}"
+
+
+def probe(provider: str, timeout: float = 15.0) -> Dict[str, Any]:
+    """Return {provider, configured, ok, reason, models, model}. Never raises."""
+    spec = PROVIDERS.get(provider)
+    if not spec:
+        return {"provider": provider, "configured": False, "ok": False,
+                "reason": "unknown provider", "models": [], "model": ""}
+    key = api_key(provider)
+    report: Dict[str, Any] = {"provider": provider, "configured": bool(key), "ok": False,
+                              "reason": "", "models": [], "model": configured_model(provider)}
+    if not key:
+        report["reason"] = "no key is configured"
+        return report
+    request = urllib.request.Request(spec["models_url"],
+                                     headers={"Authorization": f"Bearer {key}",
+                                              "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = json.loads(response.read() or b"{}")
+    except urllib.error.HTTPError as exc:
+        report["reason"] = _reason(exc.code)
+        return report
+    except Exception as exc:  # noqa: BLE001 - unreachable host is a real answer
+        LOG.warning("%s probe failed: %s: %s", provider, type(exc).__name__, exc)
+        report["reason"] = "the provider is unreachable"
+        return report
+
+    entries = body.get("data") if isinstance(body, dict) else body
+    models = sorted({str(entry.get("id")) for entry in (entries or []) if isinstance(entry, dict) and entry.get("id")})
+    report["models"] = models
+    report["ok"] = bool(models)
+    if not models:
+        report["reason"] = "the provider returned no models"
+        return report
+    chosen = report["model"]
+    if chosen and chosen not in models:
+        report["reason"] = f"the configured model {chosen} is not offered by this key"
+        report["model_available"] = False
+    else:
+        report["reason"] = f"{len(models)} models available"
+        report["model_available"] = True
+    return report
+
+
+def probe_all(timeout: float = 15.0) -> Dict[str, Any]:
+    return {name: probe(name, timeout=timeout) for name in PROVIDERS}

@@ -92,8 +92,10 @@ class GroqConfig(AIProviderConfig):
 class OpenAIConfig(AIProviderConfig):
     """OpenAI AI provider configuration."""
     endpoint: str = "https://api.openai.com/v1/chat/completions"
-    default_model: str = "gpt-4o-mini"
-    quality_model: str = "gpt-4o"
+    # Retired ids read like a bad key, so the default tracks OpenAI's current
+    # documented model. Override with OPENAI_MODEL.
+    default_model: str = "gpt-6.3-astra"
+    quality_model: str = "gpt-6.3-astra"
     rate_limit_rpm: int = 500
 
 
@@ -392,7 +394,7 @@ class Config:
         
         # OpenAI
         config.openai.api_key = os.getenv("OPENAI_API_KEY", "")
-        config.openai.default_model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+        config.openai.default_model = os.getenv("OPENAI_MODEL", "gpt-6.3-astra")
         
         # Gemini
         config.gemini.api_key = os.getenv("GEMINI_API_KEY", "")

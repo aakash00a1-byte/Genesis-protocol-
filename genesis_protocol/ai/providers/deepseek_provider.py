@@ -22,7 +22,10 @@ class DeepSeekProvider(BaseProvider):
     def __init__(self):
         """Initialize DeepSeek provider."""
         super().__init__("deepseek")
-        self.api_key = os.environ.get("DEEPSEEK_API_KEY")
+        # The deployment secret is named DEEPSEEKAI_API_KEY; accept both so a
+        # rename cannot silently leave the provider unconfigured.
+        self.api_key = (os.environ.get("DEEPSEEK_API_KEY")
+                        or os.environ.get("DEEPSEEKAI_API_KEY"))
         self.base_url = "https://api.deepseek.com/v1"
 
     async def generate(self, request: AIRequest) -> AIResponse:
