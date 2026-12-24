@@ -378,7 +378,9 @@ class ProviderChain:
         model_lower = model.lower()
         
         if provider == "openai" and ("gpt" in model_lower or "o" in model_lower):
-            return model if model in ["gpt-4o", "gpt-4-turbo", "gpt-4o-mini", "gpt-3.5-turbo"] else provider_obj.get_default_model()
+            # A hard allow-list of 2024 ids silently replaced every newer model
+            # with the default, which hid a retired-model 404 as "wrong model".
+            return model if model_lower.startswith(("gpt-", "o1", "o3", "o4")) else provider_obj.get_default_model()
         
         if provider == "gemini" and "gemini" in model_lower:
             return model

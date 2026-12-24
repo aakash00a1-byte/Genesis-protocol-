@@ -6228,6 +6228,28 @@ def api_image_generate():
                  'X-Image-Model': result.meta['model'],
                  'X-Image-Seconds': str(result.meta['seconds'])},
     )
+@app.route('/api/llm/status', methods=['GET'])
+@login_required
+def api_llm_status():
+    """Whether the cloud LLM keys work, asked of the providers themselves.
+
+    "configured" only means a key string exists. This reports the providers'
+    own model lists, so a rejected key or a retired model reads as a failure
+    instead of looking healthy.
+    """
+    import time as _time
+    from genesis_protocol.integrations import provider_probe
+
+    now = _time.time()
+    cached = _LLM_PROBE.get('report')
+    if cached and now - _LLM_PROBE.get('at', 0) < 60 and request.args.get('probe') != '1':
+        return jsonify({'providers': cached, 'cached': True})
+    report = provider_probe.probe_all()
+    _LLM_PROBE.update({'at': now, 'report': report})
+    return jsonify({'providers': report, 'cached': False})
+
+
+_LLM_PROBE = {}
 
 
 if __name__ == '__main__':
