@@ -79,6 +79,7 @@ def status() -> Dict[str, Any]:
         graph = {"nodes": 0, "edges": 0, "error": type(exc).__name__}
     payload: Dict[str, Any] = {
         "enabled": enabled(),
+        # reported from the runner that actually sleeps, never a guess
         "interval_s": interval_s(),
         "jobs": list(jobs.JOBS),
         "feed": jobs.read_feed(20),
@@ -89,7 +90,9 @@ def status() -> Dict[str, Any]:
     }
     if enabled():
         try:
-            payload["runner"] = get_runner().status()
+            runner = get_runner()
+            payload["runner"] = runner.status()
+            payload["interval_s"] = getattr(runner, "interval_s", interval_s())
         except Exception as exc:  # noqa: BLE001
             payload["runner"] = {"running": False, "error": type(exc).__name__}
     else:
