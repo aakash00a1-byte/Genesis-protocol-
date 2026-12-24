@@ -1291,14 +1291,18 @@ def api_voice_tts():
         return jsonify({'error': 'too many voice requests, try again shortly'}), 429
 
     try:
-        audio = neural_voice.synthesize(text, voice=voice, rate=payload.get('rate', 1.0))
+        # The provider that answered may not be the one requested: a slow voice
+        # falls back to the other engine, so the mime type and the voice come
+        # from the result, never from the request.
+        audio, mime, spoken_by = neural_voice.synthesize_audio(
+            text, voice=voice, rate=payload.get('rate', 1.0))
     except neural_voice.NeuralVoiceUnavailable:
         return jsonify({'error': 'neural voice unavailable', 'fallback': 'device'}), 503
 
     return Response(
         audio,
-        mimetype=neural_voice.mime_type(voice),
-        headers={'Cache-Control': 'private, max-age=600'},
+        mimetype=mime,
+        headers={'Cache-Control': 'private, max-age=600', 'X-Voice-Used': spoken_by},
     )
 
 

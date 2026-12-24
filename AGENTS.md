@@ -3448,3 +3448,32 @@ merges without `/approve`.
 - Tests: `tests/test_background_dispatch.py` (25 cases: happy path, every
   guardrail, rotation, date substitution, protected-path contract, and the
   runner spending the permission rather than the refusal).
+
+## Voice: a configured provider is not a provider that answers (2026-12-23)
+
+`/api/voice/status` reported `server_stt: true`, `tts: gemini` and a voice list,
+so the page looked healthy — but `POST /api/voice/tts` returned **503 after
+35.2s** on every request, and the page silently fell back to the device voice,
+which is why spoken Hinglish never sounded right.
+
+Measured cause: the preview TTS model (`gemini-2.5-flash-preview-tts`) took
+**47.7 seconds** to speak five words, while `_gemini_synthesize` used
+`timeout=35`. It could never succeed, and there was **no cross-provider
+fallback**: `preferred_voice()` chose Gemini because the key existed, and a
+failure raised straight to the caller. Edge TTS (`speech.platform.bing.com`,
+113 ms away) was never tried.
+
+Fixed in `genesis_protocol/integrations/neural_voice.py`:
+
+- `synthesize_audio()` returns `(audio, mime, voice_used)` and tries the other
+  provider before giving up. The route now sets the mime type from the result,
+  not from the request — a WAV label on MP3 bytes fails silently in a browser.
+- Gemini gets `GLUTEN_GEMINI_TTS_TIMEOUT` (default **12s**), not 35s.
+- A provider that just failed is skipped for `GLUTEN_TTS_COOLDOWN` (default
+  300s), so a slow model cannot delay every reply; `preferred_voice()` moves off
+  it, and `status()` reports `failing`.
+- `synthesize()` still returns bytes for callers that do not care.
+
+Rule: never report a capability as available because a key is present. Exercise
+the call, or fall back at request time — and label the response with what
+actually answered.
