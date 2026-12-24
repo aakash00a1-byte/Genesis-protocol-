@@ -58,9 +58,17 @@ def test_status_only_advertises_configured_providers(monkeypatch):
     assert len(status["voices"]) == len(nv.VOICES)
 
     monkeypatch.setattr(nv, "_gemini_available", lambda: True)
+    monkeypatch.delenv("GLUTEN_PREFER_GEMINI_TTS", raising=False)
+    status = nv.status()
+    # Gemini is listed, but the fast engine is what will be used: the preview
+    # model took 47.7s per sentence, so it is opt-in, not the default.
+    assert status["voices"][0]["id"] == nv.GEMINI_VOICE_ID
+    assert status["default"] == nv.DEFAULT_VOICE
+    assert status["provider"] == "edge"
+
+    monkeypatch.setenv("GLUTEN_PREFER_GEMINI_TTS", "1")
     status = nv.status()
     assert status["default"] == nv.GEMINI_VOICE_ID
-    assert status["voices"][0]["id"] == nv.GEMINI_VOICE_ID
     assert status["provider"] == "gemini"
 
 
@@ -135,7 +143,15 @@ def test_the_voice_choice_survives_a_reload():
 
 
 def test_gemini_is_the_preferred_voice_when_configured(monkeypatch):
+    """A key is not enough: the preview model took 47.7s per sentence.
+
+    The fast engine is the default; Gemini is opt-in with
+    GLUTEN_PREFER_GEMINI_TTS=1, and stays available when named explicitly.
+    """
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.delenv("GLUTEN_PREFER_GEMINI_TTS", raising=False)
+    assert nv.preferred_voice() != nv.GEMINI_VOICE_ID
+    monkeypatch.setenv("GLUTEN_PREFER_GEMINI_TTS", "1")
     assert nv.preferred_voice() == nv.GEMINI_VOICE_ID
     assert nv.mime_type(nv.GEMINI_VOICE_ID) == "audio/wav"
 
