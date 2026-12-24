@@ -26,13 +26,13 @@ PROVIDERS = {
         "env": ("OPENAI_API_KEY",),
         "models_url": "https://api.openai.com/v1/models",
         "model_env": ("OPENAI_MODEL",),
-        "default_model": "gpt-6.3-astra",
+        "default_model": "gpt-4.1-mini",
     },
     "deepseek": {
         "env": ("DEEPSEEK_API_KEY", "DEEPSEEKAI_API_KEY"),
         "models_url": "https://api.deepseek.com/v1/models",
         "model_env": ("DEEPSEEK_MODEL",),
-        "default_model": "deepseek-chat",
+        "default_model": "deepseek-flash",
     },
 }
 

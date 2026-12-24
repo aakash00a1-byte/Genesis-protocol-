@@ -27,6 +27,10 @@ class DeepSeekProvider(BaseProvider):
         self.api_key = (os.environ.get("DEEPSEEK_API_KEY")
                         or os.environ.get("DEEPSEEKAI_API_KEY"))
         self.base_url = "https://api.deepseek.com/v1"
+        # This key offers deepseek-flash and deepseek-v4-pro; deepseek-chat is
+        # not served, and a model the key does not offer answers 404, which
+        # reads like a bad key.
+        self.default_model = os.environ.get("DEEPSEEK_MODEL", "deepseek-flash")
 
     async def generate(self, request: AIRequest) -> AIResponse:
         """Generate response using DeepSeek API."""
@@ -41,7 +45,7 @@ class DeepSeekProvider(BaseProvider):
         }
 
         payload = {
-            "model": request.model or "deepseek-chat",
+            "model": request.model or self.default_model,
             "messages": request.messages,
             "temperature": request.temperature,
             "max_tokens": request.max_tokens,
@@ -98,4 +102,4 @@ class DeepSeekProvider(BaseProvider):
 
     def get_default_model(self) -> str:
         """Get default DeepSeek model."""
-        return "deepseek-chat"
+        return self.default_model
