@@ -319,8 +319,10 @@ class TestAgentWiring:
             error = None
             attempts = 1
 
-        async def fake_call(messages, user_input=None, bypass_scoring=False):
+        async def fake_call(messages, user_input=None, bypass_scoring=False,
+                            preferred_provider=None):
             captured["messages"] = messages
+            captured["preferred_provider"] = preferred_provider
             result = FakeResult()
             result.response = FakeResponse("Casimir effect vacuum se aata hai.")
             return result

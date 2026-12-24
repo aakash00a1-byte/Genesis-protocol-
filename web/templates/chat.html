@@ -74,10 +74,12 @@
                 <div class="composer-inner">
                     <label class="sr-only" for="messageInput">Message</label>
                     <textarea id="messageInput" rows="1" placeholder="Message GLUTEN…"></textarea>
+                    <button id="imageBtn" onclick="startImagePrompt()" aria-label="Generate an image"
+                            title="Generate an image (or type /image a cat in space)">🖼️</button>
                     <button id="sendBtn" onclick="sendMessage()" aria-label="Send message">▶</button>
                 </div>
                 <div class="composer-hint">
-                    <span>Enter to send · Shift+Enter for a new line</span>
+                    <span>Enter to send · Shift+Enter for a new line · 🖼️ or "/image a cat in space" for a picture</span>
                     <span id="modelLabel">model: detecting…</span>
                 </div>
             </div>
@@ -224,6 +226,76 @@ function removeTyping() {
     if (t) t.remove();
 }
 
+const IMAGE_COMMAND = /^(\/image|image banao|image bana do|generate image|draw)\s+/i;
+
+function startImagePrompt() {
+    if (!input.value.trim()) input.value = '/image ';
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+}
+
+async function sendImageRequest(prompt) {
+    try {
+        const res = await fetch('/api/image/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt: prompt })
+        });
+
+        if (res.status === 401) {
+            window.location.href = '/login';
+            return;
+        }
+
+        const type = res.headers.get('content-type') || '';
+        if (res.ok && type.indexOf('image/') === 0) {
+            const blob = await res.blob();
+            addImage(URL.createObjectURL(blob), prompt);
+            return;
+        }
+
+        let reason = 'HTTP ' + res.status;
+        try {
+            const data = await res.json();
+            if (data && data.error) reason = data.error;
+        } catch (e) { /* not JSON: keep the status */ }
+        addMessage('assistant', 'Image nahi ban paayi: ' + reason);
+    } catch (e) {
+        addMessage('assistant', "Image server tak nahi pahuncha. Dobara try karo.");
+    } finally {
+        sendBtn.disabled = false;
+        input.focus();
+    }
+}
+
+function addImage(url, prompt) {
+    const el = document.createElement('div');
+    el.className = 'msg assistant';
+    const avatar = document.createElement('div');
+    avatar.className = 'msg-avatar';
+    avatar.textContent = '⚡';
+    const body = document.createElement('div');
+    body.className = 'msg-body';
+    const img = document.createElement('img');
+    img.src = url;
+    img.alt = prompt;
+    img.loading = 'lazy';
+    img.style.maxWidth = '100%';
+    img.style.borderRadius = '12px';
+    img.style.display = 'block';
+    const caption = document.createElement('div');
+    caption.style.fontSize = '12px';
+    caption.style.opacity = '0.7';
+    caption.style.marginTop = '6px';
+    caption.textContent = prompt;
+    body.appendChild(img);
+    body.appendChild(caption);
+    el.appendChild(avatar);
+    el.appendChild(body);
+    log.appendChild(el);
+    log.scrollTop = log.scrollHeight;
+}
+
 async function sendMessage() {
     const text = input.value.trim();
     if (!text) return;
@@ -232,6 +304,15 @@ async function sendMessage() {
     input.value = '';
     input.style.height = 'auto';
     sendBtn.disabled = true;
+
+    const imageMatch = text.match(IMAGE_COMMAND);
+    if (imageMatch) {
+        addTyping();
+        await sendImageRequest(text.slice(imageMatch[0].length).trim());
+        removeTyping();
+        return;
+    }
+
     addTyping();
 
     try {

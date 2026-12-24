@@ -35,6 +35,20 @@ PROVIDERS = {
         "model_env": ("ORCAROUTER_MODEL",),
         "default_model": "qwen/qwen3.8-27b",
     },
+    "nvidia": {
+        "env": ("NVIDIA_API_KEY",),
+        "models_url": "https://integrate.api.nvidia.com/v1/models",
+        # The model list is public here, so the only honest probe is a real call.
+        "chat_url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "model_env": ("NVIDIA_MODEL",),
+        "default_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+    },
+    "huggingface": {
+        "env": ("HUGGINGFACE_API_KEY", "HUGGINGFACE_API_TOKEN", "HF_TOKEN"),
+        "models_url": "https://huggingface.co/api/whoami-v2",
+        "model_env": ("HF_MODEL",),
+        "default_model": "meta-llama/Llama-3.1-70B-Instruct",
+    },
     "deepseek": {
         "env": ("DEEPSEEK_API_KEY", "DEEPSEEKAI_API_KEY"),
         "models_url": "https://api.deepseek.com/v1/models",
@@ -72,6 +86,27 @@ def _reason(status: int) -> str:
     if status == 429:
         return "the provider is rate limiting"
     return f"the provider answered HTTP {status}"
+
+
+def _completion_ok(spec: Dict[str, Any], key: str, model: str, timeout: float) -> Dict[str, Any]:
+    """Ask for one token. The only way to verify a provider whose list is public."""
+    payload = {"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 1}
+    request = urllib.request.Request(
+        spec["chat_url"], data=json.dumps(payload).encode(), method="POST",
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                 "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return {"ok": True, "reason": "the model answered", "status": response.status}
+    except urllib.error.HTTPError as exc:
+        return {"ok": False, "reason": _reason(exc.code), "status": exc.code}
+    except Exception as exc:  # noqa: BLE001
+        LOG.warning("%s completion probe failed: %s: %s", provider_name(spec), type(exc).__name__, exc)
+        return {"ok": False, "reason": "the provider is unreachable", "status": None}
+
+
+def provider_name(spec: Dict[str, Any]) -> str:
+    return spec.get("name", "provider")
 
 
 def probe(provider: str, timeout: float = 15.0, env_name: Optional[str] = None) -> Dict[str, Any]:
@@ -113,8 +148,14 @@ def probe(provider: str, timeout: float = 15.0, env_name: Optional[str] = None) 
     except Exception:  # noqa: BLE001
         pass
     else:
-        report["reason"] = "this endpoint serves its model list to anyone, so it cannot verify the key"
         report["public"] = True
+        if spec.get("chat_url"):
+            # A public model list proves nothing, so ask for a real token.
+            verdict = _completion_ok({**spec, "name": provider}, key, report["model"], timeout)
+            report.update({"ok": verdict["ok"], "reason": verdict["reason"],
+                           "model_available": verdict["ok"]})
+            return report
+        report["reason"] = "this endpoint serves its model list to anyone, so it cannot verify the key"
         return report
 
     entries = body.get("data") if isinstance(body, dict) else body

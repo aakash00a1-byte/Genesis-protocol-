@@ -401,7 +401,11 @@ class Config:
         config.gemini.default_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
         
         # HuggingFace
-        config.huggingface.api_key = os.getenv("HUGGINGFACE_API_KEY", "")
+        # The Space holds HF_TOKEN; the older names are kept so either works.
+        config.huggingface.api_key = (os.getenv("HUGGINGFACE_API_KEY")
+                                      or os.getenv("HUGGINGFACE_API_TOKEN")
+                                      or os.getenv("HF_TOKEN")
+                                      or "")
         config.huggingface.default_model = os.getenv("HF_MODEL", "meta-llama/Llama-3.1-70B-Instruct")
         
         # Claude (Anthropic)

@@ -80,7 +80,11 @@ class OpenAICompatibleProvider(BaseProvider):
             if resp.status_code != 200:
                 raise Exception(f"{self.name} API error: {resp.status_code} - {resp.text[:200]}")
             data = resp.json()
-            content = data["choices"][0]["message"]["content"]
+            message = data["choices"][0]["message"] or {}
+            # Some NIM models answer with content: null and put the text in
+            # reasoning_content. Reading only content turned a real answer into
+            # an empty reply, which is why this provider was switched off.
+            content = message.get("content") or message.get("reasoning_content") or ""
             tokens = data.get("usage", {}).get("total_tokens", 0)
             self.record_success()
             return AIResponse(
@@ -110,22 +114,22 @@ class CerebrasProvider(OpenAICompatibleProvider):
 
 
 class NvidiaProvider(OpenAICompatibleProvider):
-    """NVIDIA NIM hosted models, off until a live model is named.
+    """NVIDIA NIM hosted models.
 
-    The old default, ``meta/llama-3.2-90b-vision-instruct``, was retired on
-    2026-11-16 and now answers 410 Gone. The chat models in the current
-    public list that this account can reach return content: null with the
-    text in reasoning_content, which the chain reads as an empty answer, so
-    no drop-in replacement is safe. Set NVIDIA_MODEL to a model your account
-    can actually serve to re-enable the provider.
+    The 2026 default, ``meta/llama-3.2-90b-vision-instruct``, was retired and
+    answers 410 Gone. The current default comes from the public model list this
+    account can reach. Those models answer with ``content: null`` and the text in
+    ``reasoning_content``, so the base class reads both — without that, a working
+    model looked like an empty reply. Override with NVIDIA_MODEL.
     """
 
     ENV_VAR = "NVIDIA_API_KEY"
     BASE_URL = "https://integrate.api.nvidia.com/v1"
-    DEFAULT_MODEL = ""
+    DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 
     def __init__(self):
-        super().__init__("nvidia", default_model=os.environ.get("NVIDIA_MODEL", ""))
+        super().__init__("nvidia",
+                         default_model=os.environ.get("NVIDIA_MODEL", self.DEFAULT_MODEL))
 
     def is_configured(self) -> bool:
         """A key alone is not enough: the provider also needs a live model."""

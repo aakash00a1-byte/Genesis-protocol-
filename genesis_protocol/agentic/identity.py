@@ -11,6 +11,8 @@ provider chain instead.
 """
 from __future__ import annotations
 
+import os
+
 from typing import Any, Dict, List, Optional
 
 # Fields that must never be serialised out of a provider status.
@@ -54,7 +56,13 @@ def _provider_snapshot(chain: Optional[Any] = None) -> List[Dict[str, Any]]:
             "model": provider.get_default_model() if configured else None,
         }
         if not configured:
-            entry["reason"] = "no credential configured"
+            # "no credential" and "key present but unusable" are different
+            # problems, and the second one looked identical from outside.
+            names = [getattr(provider, "ENV_VAR", "")] + list(getattr(provider, "ENV_VARS", ()) or ())
+            present = [name for name in names if name and (os.environ.get(name) or "").strip()]
+            entry["reason"] = ("a key is set (%s) but the provider is not usable as "
+                               "configured" % ", ".join(present) if present
+                               else "no credential configured")
         out.append(entry)
     return out
 
