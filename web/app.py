@@ -6252,6 +6252,32 @@ def api_llm_status():
 _LLM_PROBE = {}
 
 
+@app.route('/api/secrets/identify', methods=['GET'])
+@login_required
+def api_secrets_identify():
+    """Owner-only: which service does a configured key belong to?
+
+    Reports status codes only. The key value never leaves this process and is
+    never included in the response.
+    """
+    user_id = session['user_id']
+    if not _is_owner(user_id):
+        return jsonify({'error': 'only the owner may check credentials'}), 403
+    from genesis_protocol.integrations import secret_identify
+
+    name = (request.args.get('name') or '').strip()
+    if not name:
+        names = [key for key in sorted(os.environ)
+                 if secret_identify.is_testable_name(key)
+                 and key not in _LLM_PROBE.get('identified', set())]
+        return jsonify({'candidates': names,
+                        'hint': 'pass ?name=NAME_API_KEY to identify one key'})
+    report = secret_identify.identify(name)
+    _LLM_PROBE.setdefault('identified', set()).add(name)
+    return jsonify(report)
+
+
+
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     debug = os.environ.get('FLASK_DEBUG', 'false').lower() == 'true'
