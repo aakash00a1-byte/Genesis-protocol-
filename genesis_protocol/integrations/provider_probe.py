@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import secrets
 import os
 import urllib.error
 import urllib.request
@@ -28,6 +29,12 @@ PROVIDERS = {
         "model_env": ("OPENAI_MODEL",),
         "default_model": "gpt-4.1-mini",
     },
+    "orcarouter": {
+        "env": ("ORCAROUTER_API_KEY", "GEVEN_API_KEY"),
+        "models_url": "https://api.orcarouter.ai/v1/models",
+        "model_env": ("ORCAROUTER_MODEL",),
+        "default_model": "qwen/qwen3.8-27b",
+    },
     "deepseek": {
         "env": ("DEEPSEEK_API_KEY", "DEEPSEEKAI_API_KEY"),
         "models_url": "https://api.deepseek.com/v1/models",
@@ -37,8 +44,9 @@ PROVIDERS = {
 }
 
 
-def api_key(provider: str) -> str:
-    for name in PROVIDERS.get(provider, {}).get("env", ()):
+def api_key(provider: str, env_name: Optional[str] = None) -> str:
+    names = (env_name,) if env_name else PROVIDERS.get(provider, {}).get("env", ())
+    for name in names:
         value = (os.environ.get(name) or "").strip()
         if value:
             return value
@@ -66,30 +74,47 @@ def _reason(status: int) -> str:
     return f"the provider answered HTTP {status}"
 
 
-def probe(provider: str, timeout: float = 15.0) -> Dict[str, Any]:
+def probe(provider: str, timeout: float = 15.0, env_name: Optional[str] = None) -> Dict[str, Any]:
     """Return {provider, configured, ok, reason, models, model}. Never raises."""
     spec = PROVIDERS.get(provider)
     if not spec:
         return {"provider": provider, "configured": False, "ok": False,
                 "reason": "unknown provider", "models": [], "model": ""}
-    key = api_key(provider)
-    report: Dict[str, Any] = {"provider": provider, "configured": bool(key), "ok": False,
+    key = api_key(provider, env_name)
+    report: Dict[str, Any] = {"provider": provider, "env_name": env_name or "",
+                              "configured": bool(key), "ok": False,
                               "reason": "", "models": [], "model": configured_model(provider)}
     if not key:
         report["reason"] = "no key is configured"
         return report
-    request = urllib.request.Request(spec["models_url"],
-                                     headers={"Authorization": f"Bearer {key}",
-                                              "Accept": "application/json"})
-    try:
+    def _fetch(candidate: str) -> Optional[bytes]:
+        request = urllib.request.Request(spec["models_url"],
+                                         headers={"Authorization": f"Bearer {candidate}",
+                                                  "Accept": "application/json"})
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            body = json.loads(response.read() or b"{}")
+            return response.read()
+
+    try:
+        body = json.loads(_fetch(key) or b"{}")
     except urllib.error.HTTPError as exc:
         report["reason"] = _reason(exc.code)
         return report
     except Exception as exc:  # noqa: BLE001 - unreachable host is a real answer
         LOG.warning("%s probe failed: %s: %s", provider, type(exc).__name__, exc)
         report["reason"] = "the provider is unreachable"
+        return report
+
+    # A model list that also answers for a certainly-invalid key proves nothing
+    # about our key (OrcaRouter, NVIDIA, Free.ai and Pollinations all do this).
+    try:
+        _fetch("invalid-key-" + secrets.token_hex(8))
+    except urllib.error.HTTPError:
+        pass
+    except Exception:  # noqa: BLE001
+        pass
+    else:
+        report["reason"] = "this endpoint serves its model list to anyone, so it cannot verify the key"
+        report["public"] = True
         return report
 
     entries = body.get("data") if isinstance(body, dict) else body
@@ -110,4 +135,12 @@ def probe(provider: str, timeout: float = 15.0) -> Dict[str, Any]:
 
 
 def probe_all(timeout: float = 15.0) -> Dict[str, Any]:
-    return {name: probe(name, timeout=timeout) for name in PROVIDERS}
+    """Effective key per provider, plus a per-name verdict when a provider has several."""
+    reports: Dict[str, Any] = {}
+    for name, spec in PROVIDERS.items():
+        report = probe(name, timeout=timeout)
+        configured = [env for env in spec["env"] if (os.environ.get(env) or "").strip()]
+        if len(configured) > 1:
+            report["keys"] = {env: probe(name, timeout=timeout, env_name=env)["ok"] for env in configured}
+        reports[name] = report
+    return reports
