@@ -70,11 +70,11 @@ def test_a_working_key_reports_the_models(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-o")
     monkeypatch.setattr(provider_probe.urllib.request, "urlopen",
                         lambda *a, **k: FakeResponse(json.dumps(
-                            {"data": [{"id": "gpt-6.3-astra"}, {"id": "gpt-6-luna"}]}).encode()))
+                            {"data": [{"id": "gpt-4.1-mini"}, {"id": "gpt-6.3-astra"}]}).encode()))
     report = provider_probe.probe("openai")
     assert report["ok"] is True
     assert report["model_available"] is True
-    assert set(report["models"]) == {"gpt-6.3-astra", "gpt-6-luna"}
+    assert set(report["models"]) == {"gpt-4.1-mini", "gpt-6.3-astra"}
 
 
 def test_a_retired_model_is_named_as_such(monkeypatch):
@@ -107,11 +107,26 @@ def test_an_unreachable_host_is_not_success(monkeypatch):
     assert "TimeoutError" not in report["reason"]
 
 
-def test_the_default_openai_model_is_not_a_retired_id():
-    """gpt-4o-mini predates the current model list; the default must not be it."""
-    assert provider_probe.PROVIDERS["openai"]["default_model"] != "gpt-4o-mini"
+def test_the_defaults_match_what_the_keys_actually_serve():
+    """Both were wrong in opposite ways, so pin them against the live lists.
+
+    The OpenAI key serves gpt-4o-mini as well as gpt-4.1-mini; the DeepSeek key
+    serves deepseek-flash and deepseek-v4-pro, but not deepseek-chat. A default
+    the key does not offer answers 404, which reads like a bad key.
+    """
     from genesis_protocol.config import OpenAIConfig
-    assert OpenAIConfig().default_model == provider_probe.PROVIDERS["openai"]["default_model"]
+    assert OpenAIConfig().default_model == "gpt-4.1-mini"
+    assert provider_probe.PROVIDERS["openai"]["default_model"] == "gpt-4.1-mini"
+    assert provider_probe.PROVIDERS["deepseek"]["default_model"] == "deepseek-flash"
+
+
+def test_the_deepseek_provider_uses_a_served_model(monkeypatch):
+    monkeypatch.setenv("DEEPSEEKAI_API_KEY", "sk-deep")
+    from genesis_protocol.ai.providers.deepseek_provider import DeepSeekProvider
+    provider = DeepSeekProvider()
+    assert provider.get_default_model() == "deepseek-flash"
+    monkeypatch.setenv("DEEPSEEK_MODEL", "deepseek-v4-pro")
+    assert DeepSeekProvider().get_default_model() == "deepseek-v4-pro"
 
 
 def test_the_route_requires_a_login():
