@@ -80,6 +80,66 @@ def container_memory() -> Optional[Tuple[int, int]]:
     return None
 
 
+MEMORY_BUDGET_ENV = "GLUTEN_MEMORY_BUDGET_MB"
+DISK_BUDGET_ENV = "GLUTEN_DISK_BUDGET_GB"
+DEFAULT_MEMORY_BUDGET_MB = 2048.0
+DEFAULT_DISK_BUDGET_GB = 5.0
+OWN_DISK_PATHS = ("/app/data", "/app/logs", "/tmp/logs", "/tmp")
+
+
+def _budget(env_name: str, default: float) -> float:
+    try:
+        value = float(os.environ.get(env_name, "") or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def process_tree_rss() -> Optional[int]:
+    """Resident memory of this process and its children, in bytes.
+
+    On a shared host with no cgroup limit, ``psutil.virtual_memory()`` reports
+    the *host's* RAM, shared with every other tenant, so it can sit at 90%
+    while this container holds 200 MB. Our own RSS is the only figure we can act
+    on: it is what we can actually free.
+    """
+    try:
+        me = psutil.Process()
+        total = me.memory_info().rss
+    except Exception:
+        return None
+    try:
+        for child in me.children(recursive=True):
+            try:
+                total += child.memory_info().rss
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return total
+
+
+def own_disk_bytes(paths=None) -> Optional[int]:
+    """Bytes this deployment wrote, so a shared host's full disk is not blamed."""
+    paths = OWN_DISK_PATHS if paths is None else paths
+    seen = set()
+    total = 0
+    found = False
+    for root in paths:
+        if not os.path.isdir(root):
+            continue
+        found = True
+        for dirpath, _dirnames, filenames in os.walk(root, onerror=lambda e: None):
+            if os.path.realpath(dirpath) in seen:
+                continue
+            seen.add(os.path.realpath(dirpath))
+            for name in filenames:
+                try:
+                    total += os.lstat(os.path.join(dirpath, name)).st_size
+                except OSError:
+                    continue
+    return total if found else None
+
 def _cgroup_stat(current_path: str) -> Dict[str, int]:
     """Parse memory.stat sitting next to the *same* usage counter.
 
@@ -174,8 +234,8 @@ class ResourceMonitor:
             limit = detail["limit_bytes"]
             percent = (detail["working_set_bytes"] / limit) * 100.0
             # A container reading far below the host's while the host is busy
-            # means we paired the wrong limit with the wrong usage. Report the
-            # higher (host) figure rather than hide pressure we cannot rule out.
+            # means we paired the wrong limit with the wrong usage. Do not trust
+            # it; fall through to our own RSS rather than to the host's number.
             if percent < 1.0 and mem.percent >= 50.0:
                 detail = None
         if detail is not None:
@@ -193,6 +253,19 @@ class ResourceMonitor:
                 "anon_mb": detail["anon_bytes"] / mb,
                 "reclaimable_mb": detail["reclaimable_bytes"] / mb,
             }
+        budget_mb = _budget(MEMORY_BUDGET_ENV, DEFAULT_MEMORY_BUDGET_MB)
+        rss = process_tree_rss()
+        if rss is not None:
+            used_mb = rss / (1024 * 1024)
+            return {
+                "total_mb": budget_mb,
+                "used_mb": used_mb,
+                "available_mb": max(0.0, budget_mb - used_mb),
+                "percent": (used_mb / budget_mb) * 100.0,
+                "scope": "process",
+                "host_percent": mem.percent,
+                "budget_env": MEMORY_BUDGET_ENV,
+            }
         return {
             "total_mb": mem.total / (1024 * 1024),
             "used_mb": mem.used / (1024 * 1024),
@@ -202,13 +275,33 @@ class ResourceMonitor:
         }
     
     def get_disk_usage(self) -> Dict:
-        """Get disk usage stats."""
+        """Disk this deployment occupies, against its own budget.
+
+        The host's filesystem is several terabytes and shared, so its percentage
+        describes other tenants. What matters here is how much *we* wrote and how
+        much room the deployment is allowed to use.
+        """
         disk = psutil.disk_usage('/')
+        budget_gb = _budget(DISK_BUDGET_ENV, DEFAULT_DISK_BUDGET_GB)
+        own = own_disk_bytes()
+        if own is not None:
+            used_gb = own / (1024**3)
+            return {
+                "total_gb": budget_gb,
+                "used_gb": used_gb,
+                "free_gb": max(0.0, budget_gb - used_gb),
+                "percent": (used_gb / budget_gb) * 100.0,
+                "scope": "process",
+                "host_percent": disk.percent,
+                "host_total_gb": disk.total / (1024**3),
+                "budget_env": DISK_BUDGET_ENV,
+            }
         return {
             "total_gb": disk.total / (1024**3),
             "used_gb": disk.used / (1024**3),
             "free_gb": disk.free / (1024**3),
-            "percent": disk.percent
+            "percent": disk.percent,
+            "scope": "host",
         }
     
     def get_network_io(self) -> Dict:

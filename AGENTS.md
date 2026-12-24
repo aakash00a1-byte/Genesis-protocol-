@@ -3449,6 +3449,39 @@ merges without `/approve`.
   guardrail, rotation, date substitution, protected-path contract, and the
   runner spending the permission rather than the refusal).
 
+## The "memory 90% / disk 82%" alarm was the host's, not ours (2026-12-23)
+
+Measured live on the Space with `GET /api/debug/resources` and `/api/capabilities`:
+
+```
+scope: host   total 126760 MB (124 GB)   used 112825 MB   percent 89.0
+disk   total 1699.93 GB (1.7 TB)         used 1426 GB     percent 83.9
+```
+
+The Space has **no usable cgroup memory limit**, so `container_memory()` returns
+`None` and `psutil.virtual_memory()` reports the *shared host* — which is also why
+380 of 894 background ticks were refused with `memory at 94.9% >= minimal 90%`
+while this container held a few hundred MB. Nothing was ever short of memory, and
+no amount of cleaning could have moved that number.
+
+- `get_memory_usage()` now falls back to **our own process-tree RSS** against
+  `GLUTEN_MEMORY_BUDGET_MB` (default 2048) and reports `scope: "process"`. The
+  host figure is still published as `host_percent` for context.
+- `get_disk_usage()` does the same with the bytes we actually wrote under
+  `/app/data`, `/app/logs`, `/tmp/logs`, `/tmp` against `GLUTEN_DISK_BUDGET_GB`
+  (default 5). A 1.7 TB host disk at 84% says nothing about this deployment.
+- When a cgroup limit *does* exist, the working set is used
+  (`current - inactive_file`), read from the **same cgroup directory** as the
+  counter. Pairing one cgroup's limit with another's stats is how a reading goes
+  wrong in the unsafe direction, and it is easy to do by accident.
+- `GET /api/debug/resources` (secret-gated) adds the breakdown, per-path disk,
+  the biggest directories under `/app` and `/tmp`, and the six largest processes
+  by RSS — the evidence a capacity decision needs.
+- `GET /api/capabilities` publishes the same snapshot publicly (no paths, no pids).
+
+Rule: never gate work on a percentage until you can name whose resource it is and
+what kind. `scope` is part of the reading for exactly this reason.
+
 ## Voice: a configured provider is not a provider that answers (2026-12-23)
 
 `/api/voice/status` reported `server_stt: true`, `tts: gemini` and a voice list,

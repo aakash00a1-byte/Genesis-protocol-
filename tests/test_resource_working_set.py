@@ -74,11 +74,19 @@ def test_a_cache_heavy_container_is_not_reported_as_full(cache_heavy):
     assert usage["reclaimable_mb"] == pytest.approx(550.0)
 
 
-def test_without_a_cgroup_the_host_figure_is_used(monkeypatch, tmp_path):
+def test_without_a_cgroup_our_own_rss_is_used(monkeypatch, tmp_path):
+    """No cgroup means no honest limit to divide by - use our own footprint.
+
+    This test used to pin the host fallback, but the host is shared: the Space
+    measured 124 GB with this container holding a few hundred megabytes. Our own
+    RSS against a configured budget is the figure that can be acted on.
+    """
     for name in ("CGROUP_V2_MAX", "CGROUP_V2_CURRENT", "CGROUP_V1_MAX", "CGROUP_V1_CURRENT"):
         monkeypatch.setattr(rm, name, str(tmp_path / f"absent_{name}"))
     usage = rm.ResourceMonitor().get_memory_usage()
-    assert usage["scope"] == "host"
+    assert usage["scope"] == "process"
+    assert usage["total_mb"] == rm.DEFAULT_MEMORY_BUDGET_MB
+    assert "host_percent" in usage
     assert "current_percent" not in usage
 
 
