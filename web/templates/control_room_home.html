@@ -107,6 +107,13 @@
             </div>
         </div>
         <p class="holo-note">server-rendered from chat_history</p>
+        {% if not stats or not stats.total_chats %}
+        <p class="live-empty" style="padding:8px 0 0">
+            <b>No messages yet.</b> This panel counts your own chat rows, so a new account
+            starts at zero. The live panels below are the system's work, which runs whether
+            you are typing or not.
+        </p>
+        {% endif %}
     </article>
 
     <article class="holo-panel" data-gx-reveal>
@@ -285,6 +292,267 @@
             failState('stateGuardian', err);
         }
     })();
+})();
+</script>
+
+<div class="live-wrap" id="liveOps">
+    <div class="live-grid">
+        <article class="live-card live-card--wide">
+            <div class="live-head">
+                <span class="live-title">Work loop · never idle</span>
+                <span class="live-pill is-quiet" id="loopState">reading…</span>
+            </div>
+            <div class="live-counters" id="loopCounters">
+                <div class="live-counter">
+                    <div class="live-counter__value" data-counter="ticks">—</div>
+                    <div class="live-counter__label">ticks run</div>
+                </div>
+                <div class="live-counter">
+                    <div class="live-counter__value" data-counter="allowed">—</div>
+                    <div class="live-counter__label">jobs allowed</div>
+                </div>
+                <div class="live-counter">
+                    <div class="live-counter__value" data-counter="nodes">—</div>
+                    <div class="live-counter__label">graph nodes</div>
+                </div>
+                <div class="live-counter">
+                    <div class="live-counter__value" data-counter="edges">—</div>
+                    <div class="live-counter__label">graph relations</div>
+                </div>
+                <div class="live-counter">
+                    <div class="live-counter__value" data-counter="discoveries">—</div>
+                    <div class="live-counter__label">discoveries</div>
+                </div>
+                <div class="live-counter">
+                    <div class="live-counter__value" data-counter="missions">—</div>
+                    <div class="live-counter__label">missions planned</div>
+                </div>
+            </div>
+            <svg class="live-spark" viewBox="0 0 300 76" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                    <linearGradient id="liveGradient" x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stop-color="#4ff0ff"/>
+                        <stop offset="100%" stop-color="#9d6bff"/>
+                    </linearGradient>
+                </defs>
+                <polyline points="" id="loopSpark"></polyline>
+            </svg>
+            <p class="live-source" id="loopNote">/api/work/status</p>
+            <div class="live-actions">
+                <button class="live-btn" id="tickBtn" type="button">run one job now</button>
+                <button class="live-btn" id="loopBtn" type="button">start loop</button>
+                <span class="live-source" id="loopActionResult"></span>
+            </div>
+        </article>
+
+        <article class="live-card">
+            <div class="live-head">
+                <span class="live-title">Knowledge graph</span>
+                <span class="live-pill is-quiet" id="graphState">reading…</span>
+            </div>
+            <div class="live-bars" id="graphBars">
+                <div class="live-empty">Reading what Genesis has learned…</div>
+            </div>
+            <p class="live-source">entities seen together in one source, with provenance</p>
+        </article>
+
+        <article class="live-card">
+            <div class="live-head">
+                <span class="live-title">Missions · planned, never self-run</span>
+                <span class="live-pill is-quiet" id="missionState">reading…</span>
+            </div>
+            <div class="live-feed" id="missionFeed">
+                <div class="live-empty">No mission planned yet. The loop plans one every 10 minutes.</div>
+            </div>
+        </article>
+
+        <article class="live-card live-card--wide">
+            <div class="live-head">
+                <span class="live-title">Discovery feed</span>
+                <span class="live-source">public news feeds · labelled, never published</span>
+            </div>
+            <div class="live-feed" id="discoveryFeed">
+                <div class="live-empty">Nothing discovered yet — the first scan runs on the next tick.</div>
+            </div>
+        </article>
+
+        <article class="live-card live-card--wide">
+            <div class="live-head">
+                <span class="live-title">Provider health · last real request</span>
+                <span class="live-pill is-quiet" id="healthState">reading…</span>
+            </div>
+            <div class="live-bars" id="healthBars">
+                <div class="live-empty">No probe yet. The loop probes every 30 minutes.</div>
+            </div>
+        </article>
+    </div>
+</div>
+
+
+<script>
+(function () {
+    const $ = (id) => document.getElementById(id);
+    const fmt = (n) => (n === null || n === undefined) ? '—' : Number(n).toLocaleString('en-IN');
+
+    function animateCounter(el, value) {
+        if (!el) return;
+        const target = Number(value) || 0;
+        const start = Number(el.dataset.value || 0);
+        if (start === target) { el.textContent = fmt(target); return; }
+        const steps = 18;
+        let i = 0;
+        const timer = setInterval(() => {
+            i += 1;
+            const eased = start + (target - start) * (i / steps);
+            el.textContent = fmt(Math.round(eased));
+            if (i >= steps) {
+                clearInterval(timer);
+                el.textContent = fmt(target);
+                el.dataset.value = target;
+            }
+        }, 26);
+    }
+
+    function setPill(el, text, kind) {
+        if (!el) return;
+        el.textContent = text;
+        el.className = 'live-pill ' + (kind || 'is-quiet');
+    }
+
+    function renderBars(container, entries, unit) {
+        if (!container) return;
+        if (!entries.length) {
+            container.innerHTML = '<div class="live-empty">Nothing recorded yet.</div>';
+            return;
+        }
+        const max = Math.max(...entries.map(e => Number(e.value) || 0)) || 1;
+        container.innerHTML = entries.map(e => {
+            const pct = Math.max(2, Math.round((Number(e.value) || 0) / max * 100));
+            return '<div class="live-bar"><span>' + e.label + '</span>' +
+                   '<span class="live-bar__meta">' + fmt(e.value) + (unit || '') + '</span>' +
+                   '<span class="live-bar__track"><span class="live-bar__fill" style="width:' + pct + '%"></span></span></div>';
+        }).join('');
+    }
+
+    function sparkline(points) {
+        const line = $('loopSpark');
+        if (!line) return;
+        if (points.length < 2) { line.setAttribute('points', ''); return; }
+        const step = 300 / (points.length - 1);
+        const max = Math.max(...points) || 1;
+        line.setAttribute('points', points.map((v, i) =>
+            (i * step).toFixed(1) + ',' + (76 - (v / max) * 68 - 4).toFixed(1)).join(' '));
+    }
+
+    async function post(url) {
+        const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+        if (res.status === 401) { window.location.href = '/login'; return null; }
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) return { error: body.error || ('HTTP ' + res.status) };
+        return body;
+    }
+
+    async function load() {
+        let d;
+        try {
+            const res = await fetch('/api/work/status', { headers: { 'Accept': 'application/json' } });
+            if (res.status === 401) { setPill($('loopState'), 'login required', 'is-off'); return; }
+            d = await res.json();
+        } catch (e) {
+            setPill($('loopState'), 'unreachable', 'is-off');
+            return;
+        }
+
+        const runner = d.runner || {};
+        const graph = d.graph || {};
+        const running = !!runner.running && d.enabled;
+        setPill($('loopState'),
+            !d.enabled ? 'parked by owner' : (running ? 'live · every ' + Math.round(d.interval_s) + 's' : 'not running'),
+            !d.enabled ? 'is-off' : (running ? 'is-live' : 'is-idle'));
+
+        animateCounter($('loopCounters').querySelector('[data-counter="ticks"]'), runner.ticks || 0);
+        animateCounter($('loopCounters').querySelector('[data-counter="allowed"]'), runner.allowed || 0);
+        animateCounter($('loopCounters').querySelector('[data-counter="nodes"]'), graph.nodes || 0);
+        animateCounter($('loopCounters').querySelector('[data-counter="edges"]'), graph.edges || 0);
+        animateCounter($('loopCounters').querySelector('[data-counter="discoveries"]'), (d.discoveries || []).length);
+        animateCounter($('loopCounters').querySelector('[data-counter="missions"]'), (d.missions || []).length);
+
+        const note = [];
+        if (runner.last_action) note.push('last job: ' + runner.last_action);
+        if (runner.last_tick_at) note.push('at ' + String(runner.last_tick_at).replace('T', ' ').slice(0, 19) + 'Z');
+        if (runner.consecutive_failures) note.push('consecutive failures: ' + runner.consecutive_failures);
+        if (runner.halted) note.push('halted: ' + (runner.halt_reason || 'needs owner'));
+        $('loopNote').textContent = note.join(' · ') || '/api/work/status';
+
+        sparkline((d.feed || []).map(f => (f.graph && f.graph.nodes) || 0).reverse());
+
+        // graph
+        const top = (graph.top || []).slice(0, 7).map(n => ({ label: n.name, value: n.mentions }));
+        renderBars($('graphBars'), top);
+        setPill($('graphState'),
+            graph.nodes ? fmt(graph.nodes) + ' nodes' : 'empty',
+            graph.nodes ? 'is-live' : 'is-quiet');
+
+        // discoveries
+        const disc = d.discoveries || [];
+        $('discoveryFeed').innerHTML = disc.length ? disc.slice(0, 8).map(item => {
+            const label = String(item.label || 'unlabelled');
+            const tag = label.indexOf('verified') === 0 && label.indexOf('unverified') === -1
+                ? 'is-verified' : (label === 'developing' ? 'is-developing' : 'is-unverified');
+            return '<div class="live-item"><div class="live-item__title">' + escapeHtml(item.title) + '</div>' +
+                '<div class="live-item__meta"><span class="live-tag ' + tag + '">' + label + '</span>' +
+                '<span>' + escapeHtml(item.topic || '') + '</span>' +
+                (item.published ? '<span>' + escapeHtml(item.published) + '</span>' : '') + '</div></div>';
+        }).join('') : '<div class="live-empty">Nothing discovered yet — the first scan runs on the next tick.</div>';
+
+        // missions
+        const missions = d.missions || [];
+        setPill($('missionState'), missions.length ? fmt(missions.length) + ' planned' : 'none yet',
+            missions.length ? 'is-live' : 'is-quiet');
+        $('missionFeed').innerHTML = missions.length ? missions.map(m =>
+            '<div class="live-item"><div class="live-item__title">' + escapeHtml(m.goal) + '</div>' +
+            '<div class="live-item__meta"><span class="live-tag is-verified">executed: ' + (m.executed ? 'yes' : 'no') + '</span>' +
+            '<span>' + fmt(m.tasks) + ' tasks</span><span>' + escapeHtml(m.mission_id || '') + '</span></div></div>'
+        ).join('') : '<div class="live-empty">No mission planned yet. The loop plans one every 10 minutes.</div>';
+
+        // provider health
+        const health = d.provider_health;
+        if (health && health.providers) {
+            const rows = Object.keys(health.providers).map(name => ({
+                label: name + (health.providers[name].ok ? '' : ' · ' + health.providers[name].reason),
+                value: health.providers[name].ok ? 1 : 0,
+            }));
+            renderBars($('healthBars'), rows);
+            setPill($('healthState'), fmt(health.working) + ' answering', health.working ? 'is-live' : 'is-idle');
+        } else {
+            setPill($('healthState'), 'no probe yet', 'is-quiet');
+        }
+    }
+
+    function escapeHtml(text) {
+        return String(text || '').replace(/[&<>"']/g, c => (
+            { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    $('tickBtn').addEventListener('click', async () => {
+        $('tickBtn').disabled = true;
+        $('loopActionResult').textContent = 'running one job…';
+        const out = await post('/api/work/tick');
+        $('loopActionResult').textContent = out && out.error
+            ? out.error
+            : 'ran ' + ((out && out.action) || 'a job') + ((out && out.ok === false) ? ' · failed' : '');
+        $('tickBtn').disabled = false;
+        load();
+    });
+
+    $('loopBtn').addEventListener('click', async () => {
+        const out = await post('/api/work/loop?action=start');
+        $('loopActionResult').textContent = out && out.error ? out.error : 'loop started';
+        load();
+    });
+
+    load();
+    setInterval(load, 5000);
 })();
 </script>
 {% endblock %}

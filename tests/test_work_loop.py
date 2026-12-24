@@ -270,3 +270,50 @@ def test_the_graph_search_answers_with_neighbours(monkeypatch, data_dir):
     assert body["matches"][0]["name"] == "Nemotron"
     assert "NVIDIA" in body["neighbours"]["nodes"]
     assert client.get("/api/knowledge/graph/search").status_code in (400, 401)
+
+
+# ------------------------------------------------------------------ the page
+
+TEMPLATE = ROOT / "web" / "templates" / "control_room_home.html"
+
+
+def test_the_control_room_shows_the_live_work_panels():
+    html = TEMPLATE.read_text()
+    for element in ("liveOps", "loopCounters", "graphBars", "missionFeed",
+                    "discoveryFeed", "healthBars"):
+        assert element in html, element
+    assert "/api/work/status" in html
+    assert "setInterval(load, 5000)" in html
+
+
+def test_the_page_drives_only_real_endpoints():
+    html = TEMPLATE.read_text()
+    assert "/api/work/tick" in html
+    assert "/api/work/loop?action=start" in html
+    # a 401 must go to the login page, never be rendered as data
+    assert "res.status === 401" in html
+
+
+def test_the_page_has_one_scripts_block():
+    html = TEMPLATE.read_text()
+    assert html.count("{% block scripts %}") == 1
+
+
+def test_the_cinematic_layer_exists_and_is_linked():
+    css = (ROOT / "web" / "static" / "css" / "live.css").read_text()
+    assert "prefers-reduced-motion" in css
+    assert "@keyframes live-sheen" in css
+    base = (ROOT / "web" / "templates" / "base_v4.html").read_text()
+    assert "css/live.css" in base
+
+
+def test_the_control_room_renders_for_a_signed_in_user(monkeypatch):
+    from web import app as appmod
+
+    appmod.app.config["TESTING"] = True
+    with appmod.app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess["user_id"] = 1
+        response = client.get("/dashboard")
+    assert response.status_code == 200
+    assert b"liveOps" in response.data
