@@ -362,10 +362,13 @@ def get_background_runner() -> BackgroundRunner:
                 "GLUTEN_BACKGROUND_STATUS_FILE",
                 os.path.join("data", "gluten_background.json"),
             )
+            from genesis_protocol.background.jobs import GenesisWorkSource
+
             _runner = BackgroundRunner(
                 interval_s=interval,
                 store_path=store,
                 max_consecutive_failures=failures,
+                source=GenesisWorkSource(),
                 dispatcher=_build_dispatcher(),
             )
         return _runner
@@ -399,11 +402,15 @@ def dispatch_enabled() -> bool:
 
 
 def background_enabled() -> bool:
-    return os.getenv("GLUTEN_BACKGROUND_AUTONOMY", "0").strip().lower() in {"1", "true", "yes", "on"}
+    """One switch, two names: GLUTEN_WORK_LOOP wins, the old name still counts."""
+    from genesis_protocol.background.service import enabled
+
+    return enabled()
 
 
 def autostart() -> Dict[str, Any]:
     """Start the runner when the deployment asked for it, and say what happened."""
     if not background_enabled():
-        return {"started": False, "reason": "GLUTEN_BACKGROUND_AUTONOMY is not enabled"}
+        return {"started": False,
+                "reason": "GLUTEN_WORK_LOOP=0 (or GLUTEN_BACKGROUND_AUTONOMY=0): the loop is parked"}
     return get_background_runner().start(owner_approved=True)

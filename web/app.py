@@ -6283,6 +6283,72 @@ def api_secrets_identify():
 
 
 
+# --- the work loop and what it learned --------------------------------------
+# /api/work/status is login-scoped because it names which providers work and
+# what the agent is reading; the mutating routes are owner-only.
+
+@app.route('/api/work/status', methods=['GET'])
+@login_required
+def api_work_status():
+    """What the background loop is doing, and everything it has produced."""
+    from genesis_protocol.background import service
+
+    return jsonify(service.status())
+
+
+@app.route('/api/work/tick', methods=['POST'])
+@login_required
+def api_work_tick():
+    """Run one work item now. Owner-only: it spends the loop's own budget."""
+    user_id = session['user_id']
+    if not _is_owner(user_id):
+        return jsonify({'error': 'only the owner may drive the work loop'}), 403
+    from genesis_protocol.background import service
+
+    return jsonify(service.tick_once())
+
+
+@app.route('/api/work/loop', methods=['POST'])
+@login_required
+def api_work_loop():
+    """Start or stop the loop. Owner-only, and a halt still needs an owner."""
+    user_id = session['user_id']
+    if not _is_owner(user_id):
+        return jsonify({'error': 'only the owner may start or stop the loop'}), 403
+    from genesis_protocol.background import service
+
+    action = (request.args.get('action') or (request.get_json(silent=True) or {}).get('action')
+              or 'start').strip().lower()
+    if action == 'stop':
+        return jsonify(service.stop())
+    return jsonify(service.ensure_running())
+
+
+@app.route('/api/knowledge/graph', methods=['GET'])
+@login_required
+def api_knowledge_graph():
+    """Node and edge counts, plus the entities Genesis has seen most."""
+    from genesis_protocol.knowledge.graph import get_knowledge_graph
+
+    return jsonify(get_knowledge_graph().stats())
+
+
+@app.route('/api/knowledge/graph/search', methods=['GET'])
+@login_required
+def api_knowledge_graph_search():
+    """Find an entity, and show what it was seen with."""
+    from genesis_protocol.knowledge.graph import get_knowledge_graph
+
+    query = (request.args.get('q') or '').strip()
+    if not query:
+        return jsonify({'error': 'pass ?q=<entity>'}), 400
+    graph = get_knowledge_graph()
+    matches = graph.search(query, limit=10)
+    centre = matches[0]['name'] if matches else query
+    return jsonify({'matches': matches, 'neighbours': graph.neighbors(centre)})
+
+
+
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     debug = os.environ.get('FLASK_DEBUG', 'false').lower() == 'true'

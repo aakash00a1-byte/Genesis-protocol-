@@ -254,15 +254,21 @@ def test_status_reports_the_thread_not_a_claim():
     assert runner.status()["thread_alive"] is False
 
 
-def test_autostart_is_off_unless_the_deployment_asks(monkeypatch):
+def test_autostart_runs_unless_the_deployment_parks_it(monkeypatch):
+    """The owner asked for a system that does not sit idle, so the loop is on
+    unless a switch says otherwise. Both switch names are honoured."""
+    monkeypatch.delenv("GLUTEN_WORK_LOOP", raising=False)
     monkeypatch.delenv("GLUTEN_BACKGROUND_AUTONOMY", raising=False)
+    assert background_enabled() is True
+
+    monkeypatch.setenv("GLUTEN_WORK_LOOP", "0")
     assert background_enabled() is False
 
     from genesis_protocol.background import autostart
 
     result = autostart()
     assert result["started"] is False
-    assert "not enabled" in result["reason"]
+    assert "GLUTEN_WORK_LOOP=0" in result["reason"]
 
 
 def test_interval_cannot_be_set_below_the_floor():

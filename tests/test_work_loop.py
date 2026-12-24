@@ -1,0 +1,272 @@
+"""Genesis must not sit idle, and must not pretend it worked.
+
+The loop was never started in production: `autostart()` required
+GLUTEN_BACKGROUND_AUTONOMY, which the Space did not set, so the runner's four
+read-only probes never ran. These tests pin the switch, the real jobs, the
+knowledge graph they feed, and the endpoints that report them.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from genesis_protocol.knowledge.graph import KnowledgeGraph
+
+
+@pytest.fixture()
+def graph(tmp_path):
+    return KnowledgeGraph(str(tmp_path / "graph.db"))
+
+
+@pytest.fixture()
+def data_dir(monkeypatch, tmp_path):
+    monkeypatch.setenv("GLUTEN_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("GLUTEN_GRAPH_DB", str(tmp_path / "graph.db"))
+    monkeypatch.setenv("GLUTEN_BACKGROUND_STATUS_FILE", str(tmp_path / "runner.json"))
+    import genesis_protocol.background.jobs as jobs
+
+    monkeypatch.setattr(jobs, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(jobs, "FEED_FILE", tmp_path / "work_feed.jsonl")
+    monkeypatch.setattr(jobs, "DISCOVERY_FILE", tmp_path / "discoveries.jsonl")
+    monkeypatch.setattr(jobs, "MISSION_FILE", tmp_path / "mission_proposals.jsonl")
+    monkeypatch.setattr(jobs, "HEALTH_FILE", tmp_path / "provider_health.jsonl")
+    monkeypatch.setattr(jobs, "STATE_FILE", tmp_path / "work_state.json")
+    return tmp_path
+
+
+# ------------------------------------------------------------ knowledge graph
+
+def test_a_node_keeps_its_provenance_and_mentions(graph):
+    graph.add_node("NVIDIA", kind="company", source="https://example.com/a")
+    graph.add_node("NVIDIA", kind="company", source="https://example.com/b")
+    stats = graph.stats()
+    assert stats["nodes"] == 1
+    assert stats["top"][0]["mentions"] == 2
+    assert stats["kinds"]["company"] == 1
+
+
+def test_relations_count_repeats_instead_of_duplicating(graph):
+    graph.learn(["NVIDIA", "Groq"], source="s1")
+    graph.learn(["NVIDIA", "Groq"], source="s2")
+    stats = graph.stats()
+    assert stats["nodes"] == 2
+    assert stats["edges"] == 1
+    assert graph.neighbors("NVIDIA")["edges"][0]["weight"] == 2
+
+
+def test_nothing_is_learned_from_an_empty_source(graph):
+    assert graph.learn([], source="nothing") == {"entities": 0, "relations": 0}
+    assert graph.stats()["nodes"] == 0
+
+
+def test_the_graph_is_bounded(graph, monkeypatch):
+    import genesis_protocol.knowledge.graph as module
+
+    monkeypatch.setattr(module, "MAX_NODES", 3)
+    for index in range(6):
+        graph.add_node(f"Node{index}")
+    assert graph.stats()["nodes"] <= 3
+
+
+def test_the_graph_survives_a_reopen(tmp_path):
+    path = str(tmp_path / "g.db")
+    first = KnowledgeGraph(path)
+    first.learn(["Alpha", "Beta"], source="s")
+    second = KnowledgeGraph(path)
+    assert second.stats()["nodes"] == 2
+
+
+# --------------------------------------------------------------- the switch
+
+def test_the_loop_is_on_unless_the_owner_turns_it_off(monkeypatch):
+    from genesis_protocol.background import service
+
+    monkeypatch.delenv("GLUTEN_WORK_LOOP", raising=False)
+    monkeypatch.delenv("GLUTEN_BACKGROUND_AUTONOMY", raising=False)
+    assert service.enabled() is True
+    monkeypatch.setenv("GLUTEN_WORK_LOOP", "0")
+    assert service.enabled() is False
+
+
+def test_the_old_switch_name_still_works(monkeypatch):
+    from genesis_protocol.background import service
+
+    monkeypatch.delenv("GLUTEN_WORK_LOOP", raising=False)
+    monkeypatch.setenv("GLUTEN_BACKGROUND_AUTONOMY", "1")
+    assert service.enabled() is True
+    monkeypatch.setenv("GLUTEN_BACKGROUND_AUTONOMY", "0")
+    assert service.enabled() is False
+
+
+def test_a_disabled_loop_refuses_to_start(monkeypatch, data_dir):
+    from genesis_protocol.background import service
+
+    monkeypatch.setenv("GLUTEN_WORK_LOOP", "0")
+    result = service.ensure_running()
+    assert result["running"] is False
+    assert "GLUTEN_WORK_LOOP=0" in result["reason"]
+
+
+# ---------------------------------------------------------------- the jobs
+
+def test_the_real_source_rotates_over_the_real_jobs(data_dir):
+    from genesis_protocol.background import jobs
+
+    source = jobs.GenesisWorkSource()
+    assert [job.id for job in source.jobs] == list(jobs.JOBS)
+    assert source.jobs[0].id == "discovery_scan"
+
+
+def test_a_network_job_is_skipped_until_its_cooldown_passes(data_dir, monkeypatch):
+    from genesis_protocol.background import jobs
+
+    source = jobs.GenesisWorkSource()
+    jobs._save_state({"last_run": {"discovery_scan": time.time()}})
+    picked = {source.next().id for _ in range(len(source.jobs))}
+    assert "discovery_scan" not in picked
+
+
+def test_a_privileged_job_is_refused_at_construction():
+    from genesis_protocol.background.work import PrivilegedJobRefused, ReadOnlyWorkSource, WorkItem
+
+    with pytest.raises(PrivilegedJobRefused):
+        ReadOnlyWorkSource([WorkItem(id="bad", kind="read_only", goal="g", operation="deploy")])
+
+
+def test_discovery_stores_headlines_labelled_and_deduplicated(data_dir, monkeypatch):
+    from genesis_protocol.background import jobs
+
+    rss = ("<rss><channel>"
+           "<item><title>Alpha releases Beta model</title><link>https://x/1</link>"
+           "<pubDate>Tue, 23 Dec 2026 10:00:00 GMT</pubDate></item>"
+           "<item><title>Alpha releases Beta model</title><link>https://x/1</link></item>"
+           "</channel></rss>")
+
+    class Response:
+        def read(self):
+            return rss.encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(jobs.urllib.request, "urlopen", lambda *a, **k: Response())
+    first = jobs.discovery_scan()
+    second = jobs.discovery_scan()
+    assert first["stored"] == 1
+    assert second["stored"] == 0, "the same headline must not be stored twice"
+    assert first["topic"] in jobs.TOPICS
+
+
+def test_knowledge_extract_turns_headlines_into_graph_nodes(data_dir, monkeypatch):
+    from genesis_protocol.background import jobs
+    from genesis_protocol.knowledge import graph as graph_module
+
+    store = KnowledgeGraph(str(data_dir / "graph.db"))
+    monkeypatch.setattr(graph_module, "_instance", store)
+    jobs._append(jobs.DISCOVERY_FILE, {"title": "NVIDIA ships Nemotron with Groq",
+                                       "url": "https://example.com/n"})
+    result = jobs.knowledge_extract()
+    assert result["entities"] >= 2
+    assert store.stats()["nodes"] >= 2
+
+
+def test_a_mission_is_proposed_but_never_executed(data_dir):
+    from genesis_protocol.background import jobs
+
+    record = jobs.mission_propose()
+    assert record["executed"] is False
+    assert record["tasks"] >= 1
+    assert jobs.MISSION_FILE.exists()
+
+
+def test_journal_records_real_counts(data_dir, monkeypatch):
+    from genesis_protocol.background import jobs
+    from genesis_protocol.knowledge import graph as graph_module
+
+    store = KnowledgeGraph(str(data_dir / "graph.db"))
+    monkeypatch.setattr(graph_module, "_instance", store)
+    store.add_node("Groq")
+    record = jobs.journal_write()
+    assert record["graph"]["nodes"] == 1
+    assert jobs.read_feed(5)[0]["graph"]["nodes"] == 1
+
+
+def test_a_failing_job_is_reported_not_hidden(data_dir, monkeypatch):
+    from genesis_protocol.background import jobs
+    from genesis_protocol.background.work import WorkItem
+
+    def boom():
+        raise RuntimeError("feed down")
+
+    monkeypatch.setitem(jobs.JOBS, "discovery_scan", {"fn": boom, "cooldown": 0, "network": True})
+    source = jobs.GenesisWorkSource()
+    result = source.execute(WorkItem(id="discovery_scan", kind="read_only", goal="g",
+                                     operation="read", payload={}))
+    assert result["success"] is False
+    assert "feed down" in result["error"]
+
+
+# ------------------------------------------------------------- the endpoints
+
+def test_the_status_endpoint_needs_a_login():
+    from web import app as appmod
+
+    appmod.app.config["TESTING"] = True
+    with appmod.app.test_client() as client:
+        assert client.get("/api/work/status").status_code == 401
+        assert client.get("/api/knowledge/graph").status_code == 401
+
+
+def test_the_status_endpoint_reports_the_graph_and_the_switch(monkeypatch, data_dir):
+    from web import app as appmod
+
+    appmod.app.config["TESTING"] = True
+    monkeypatch.setenv("GLUTEN_WORK_LOOP", "0")
+    with appmod.app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess["user_id"] = 1
+        body = client.get("/api/work/status").get_json()
+    assert body["enabled"] is False
+    assert "graph" in body and "feed" in body
+    assert body["runner"]["running"] is False
+
+
+def test_driving_the_loop_is_owner_only():
+    from web import app as appmod
+
+    appmod.app.config["TESTING"] = True
+    with appmod.app.test_client() as client:
+        assert client.post("/api/work/tick").status_code == 401
+        with client.session_transaction() as sess:
+            sess["user_id"] = 2
+        assert client.post("/api/work/tick").status_code == 403
+        assert client.post("/api/work/loop?action=stop").status_code == 403
+
+
+def test_the_graph_search_answers_with_neighbours(monkeypatch, data_dir):
+    from genesis_protocol.knowledge import graph as graph_module
+    from web import app as appmod
+
+    store = KnowledgeGraph(str(data_dir / "graph.db"))
+    store.learn(["NVIDIA", "Nemotron"], source="s")
+    monkeypatch.setattr(graph_module, "_instance", store)
+    appmod.app.config["TESTING"] = True
+    with appmod.app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess["user_id"] = 1
+        body = client.get("/api/knowledge/graph/search?q=Nemotron").get_json()
+    assert body["matches"][0]["name"] == "Nemotron"
+    assert "NVIDIA" in body["neighbours"]["nodes"]
+    assert client.get("/api/knowledge/graph/search").status_code in (400, 401)
