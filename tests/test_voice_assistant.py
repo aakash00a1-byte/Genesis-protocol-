@@ -86,13 +86,20 @@ def test_status_is_honest_without_a_key(no_key):
     assert [p["configured"] for p in status["providers"]] == [False, False]
 
 
-def test_the_status_names_the_voice_that_actually_speaks(gemini_key):
-    """It said "browser, because server TTS would be English-only" after Gemini
-    was already speaking Hindi on the server - a false limit."""
+def test_the_status_names_the_voice_that_actually_speaks(gemini_key, monkeypatch):
+    """It said "browser, because server TTS would be English-only" after a server
+    voice was already available - a false limit. It must name the engine that
+    will really speak, which is the fast one unless Gemini is opted in."""
+    monkeypatch.delenv("GLUTEN_PREFER_GEMINI_TTS", raising=False)
+    status = voicemod.status()
+    assert status["tts"] == "edge", "a server voice speaks; it is just not Gemini"
+    assert "English-only" not in status["tts_reason"]
+    assert "edge" in status["tts_reason"].lower()
+
+    monkeypatch.setenv("GLUTEN_PREFER_GEMINI_TTS", "1")
     status = voicemod.status()
     assert status["tts"] == "gemini"
     assert "gemini" in status["tts_reason"].lower()
-    assert "English-only" not in status["tts_reason"]
 
 
 def test_status_reports_the_model_when_configured(with_key):
