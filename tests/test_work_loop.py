@@ -317,3 +317,49 @@ def test_the_control_room_renders_for_a_signed_in_user(monkeypatch):
         response = client.get("/dashboard")
     assert response.status_code == 200
     assert b"liveOps" in response.data
+
+
+def test_the_reported_interval_is_the_one_the_thread_sleeps(monkeypatch, data_dir):
+    """The status page once promised 60s while the thread slept 300s."""
+    from genesis_protocol.background import runner as runner_module
+    from genesis_protocol.background import service
+
+    monkeypatch.delenv("GLUTEN_BACKGROUND_INTERVAL_S", raising=False)
+    monkeypatch.setenv("GLUTEN_WORK_LOOP", "0")
+    monkeypatch.setattr(runner_module, "_runner", None)
+    monkeypatch.setenv("GLUTEN_WORK_INTERVAL", "45")
+    report = service.status()
+    assert report["interval_s"] == 45
+
+    monkeypatch.setenv("GLUTEN_WORK_LOOP", "1")
+    monkeypatch.setattr(runner_module, "_runner", None)
+    report = service.status()
+    assert report["interval_s"] == report["runner"]["interval_s"], report["interval_s"]
+
+
+def test_the_work_interval_setting_reaches_the_runner(monkeypatch, data_dir):
+    from genesis_protocol.background import runner as runner_module
+
+    monkeypatch.delenv("GLUTEN_BACKGROUND_INTERVAL_S", raising=False)
+    monkeypatch.setenv("GLUTEN_WORK_INTERVAL", "90")
+    monkeypatch.setattr(runner_module, "_runner", None)
+    assert runner_module.get_background_runner().interval_s == 90
+
+
+def test_nothing_due_means_an_idle_tick_not_a_forced_job(data_dir):
+    """A 60s loop must not hit a news feed once a minute."""
+    from genesis_protocol.background import jobs
+
+    now = time.time()
+    jobs._save_state({"last_run": {name: now for name in jobs.JOBS}})
+    source = jobs.GenesisWorkSource()
+    assert source.next() is None
+
+
+def test_maintenance_jobs_keep_a_minute_of_the_loop_useful(data_dir):
+    from genesis_protocol.background import jobs
+
+    assert "diagnostics_scan" in jobs.JOBS
+    assert "guardian_monitor" in jobs.JOBS
+    result = jobs.JOBS["gate_status"]["fn"]()
+    assert isinstance(result, dict) and result

@@ -260,12 +260,29 @@ def journal_write(state: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     return entry
 
 
+def _read_only(name: str) -> Callable[[], Dict[str, Any]]:
+    """Reuse the canonical read-only probe as a job, not a copy of it."""
+    from genesis_protocol.background.work import READ_ONLY_JOBS
+
+    return READ_ONLY_JOBS[name]
+
+
 JOBS: Dict[str, Dict[str, Any]] = {
     "discovery_scan": {"fn": discovery_scan, "cooldown": 900, "network": True},
     "knowledge_extract": {"fn": knowledge_extract, "cooldown": 300, "network": False},
     "mission_propose": {"fn": mission_propose, "cooldown": 600, "network": False},
     "provider_probe": {"fn": provider_probe_job, "cooldown": 1800, "network": True},
     "journal_write": {"fn": journal_write, "cooldown": 900, "network": False},
+    # The system's own maintenance checks, interleaved so a minute of the loop is
+    # never wasted waiting for a network cooldown to expire.
+    "diagnostics_scan": {"fn": lambda: _read_only("diagnostics_scan")(),
+                         "cooldown": 180, "network": False},
+    "guardian_monitor": {"fn": lambda: _read_only("guardian_monitor")(),
+                         "cooldown": 240, "network": False},
+    "gate_status": {"fn": lambda: _read_only("gate_status")(),
+                    "cooldown": 180, "network": False},
+    "recovery_status": {"fn": lambda: _read_only("recovery_status")(),
+                        "cooldown": 600, "network": False},
 }
 
 
@@ -289,14 +306,20 @@ class GenesisWorkSource:
         return list(self._jobs)
 
     def next(self) -> Optional[WorkItem]:
+        """The next job that is due, or None so the runner reports an idle tick.
+
+        Returning a job that is not due would quietly ignore every cooldown and
+        let a 60-second loop hit a news feed once a minute.
+        """
         if not self._jobs:
             return None
+        state = _state()
         for _ in range(len(self._jobs)):
             item = self._jobs[self._cursor % len(self._jobs)]
             self._cursor += 1
-            if _due(item.id, float(item.payload.get("cooldown", 300)), _state()):
+            if _due(item.id, float(item.payload.get("cooldown", 300)), state):
                 return item
-        return self._jobs[self._cursor % len(self._jobs)]
+        return None
 
     def execute(self, item: WorkItem) -> Dict[str, Any]:
         spec = JOBS.get(item.id)
