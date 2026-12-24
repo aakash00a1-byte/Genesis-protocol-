@@ -138,16 +138,24 @@ def available() -> bool:
     return _gemini_available() or _edge_available()
 
 
-def preferred_voice() -> str:
-    """Prefer the expressive Gemini voice, otherwise the free Edge voice.
+def _prefer_gemini() -> bool:
+    return os.environ.get("GLUTEN_PREFER_GEMINI_TTS", "").strip().lower() in {"1", "true", "yes"}
 
-    A provider that just failed is not preferred: it is skipped until its
+
+def preferred_voice() -> str:
+    """The voice to use when the caller does not name one.
+
+    Edge answers in about a second and Gemini took 47.7s for one sentence, so the
+    fast engine is the default; ``GLUTEN_PREFER_GEMINI_TTS=1`` opts back in. A
+    provider that just failed is never preferred: it is skipped until its
     cooldown expires, so a slow model cannot delay every reply.
     """
-    if _gemini_available() and not provider_failing("gemini"):
+    if _prefer_gemini() and _gemini_available() and not provider_failing("gemini"):
         return GEMINI_VOICE_ID
     if _edge_available() and not provider_failing("edge"):
         return DEFAULT_VOICE
+    if _gemini_available() and not provider_failing("gemini"):
+        return GEMINI_VOICE_ID
     return GEMINI_VOICE_ID if _gemini_available() else (DEFAULT_VOICE if _edge_available() else "")
 
 
@@ -177,13 +185,25 @@ def status() -> dict:
             {"id": name, "label": meta["label"], "lang": meta["lang"]}
             for name, meta in VOICES.items()
         )
-    default = GEMINI_VOICE_ID if gemini_ok else (DEFAULT_VOICE if edge_ok else None)
+    # The default must be the voice that would actually be used, not the one
+    # whose key exists: a failing provider is not a default.
+    default = preferred_voice() or None
+    # "provider" and "model" describe what will actually speak, not what is
+    # configured: the two differed while a configured Gemini timed out on every
+    # request, and the status page said everything was fine.
+    if default == GEMINI_VOICE_ID:
+        active_provider, active_model = "gemini", GEMINI_MODEL
+    elif default:
+        active_provider, active_model = "edge", "Edge Neural TTS"
+    else:
+        active_provider, active_model = None, None
     return {
         "available": bool(voices),
         "default": default,
-        "provider": "gemini" if gemini_ok else ("edge" if edge_ok else None),
+        "provider": active_provider,
+        "model": active_model,
         "failing": failing_providers(),
-        "model": GEMINI_MODEL if gemini_ok else (None if not edge_ok else "Edge Neural TTS"),
+        "preferred": default,
         "voices": voices,
     }
 

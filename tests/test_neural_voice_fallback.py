@@ -30,6 +30,7 @@ def _clean(monkeypatch):
     monkeypatch.setattr(nv, "_gemini_available", lambda: True)
     monkeypatch.setattr(nv, "_edge_available", lambda: True)
     monkeypatch.delenv("GLUTEN_GEMINI_TTS_TIMEOUT", raising=False)
+    monkeypatch.delenv("GLUTEN_PREFER_GEMINI_TTS", raising=False)
     monkeypatch.delenv("GLUTEN_TTS_COOLDOWN", raising=False)
     yield
     nv.reset_failure_memory()
@@ -56,7 +57,7 @@ def test_a_working_gemini_voice_is_still_preferred(monkeypatch):
     monkeypatch.setattr(nv, "_gemini_synthesize", lambda text, rate=1.0: b"wav-bytes")
     monkeypatch.setattr(nv, "_edge_synthesize",
                         lambda *a, **k: pytest.fail("edge should not be used"))
-    audio, mime, spoken_by = nv.synthesize_audio("Namaste")
+    audio, mime, spoken_by = nv.synthesize_audio("Namaste", voice=nv.GEMINI_VOICE_ID)
     assert audio == b"wav-bytes"
     assert mime == "audio/wav"
     assert spoken_by == nv.GEMINI_VOICE_ID
@@ -107,13 +108,32 @@ def test_the_cooldown_expires(monkeypatch):
     assert not nv.provider_failing("gemini")
 
 
+def test_the_fast_engine_is_the_default(monkeypatch):
+    """Gemini took 47.7s per sentence; Edge answers in about a second."""
+    assert nv.preferred_voice() == nv.DEFAULT_VOICE
+    monkeypatch.setenv("GLUTEN_PREFER_GEMINI_TTS", "1")
+    assert nv.preferred_voice() == nv.GEMINI_VOICE_ID
+
+
 def test_preferred_voice_moves_off_a_failing_provider(monkeypatch):
+    monkeypatch.setenv("GLUTEN_PREFER_GEMINI_TTS", "1")
     assert nv.preferred_voice() == nv.GEMINI_VOICE_ID
     monkeypatch.setattr(nv, "_gemini_synthesize",
                         lambda *a, **k: (_ for _ in ()).throw(TimeoutError("slow")))
     monkeypatch.setattr(nv, "_edge_synthesize", lambda text, voice, rate=1.0: b"mp3")
     nv.synthesize_audio("Namaste", voice=nv.GEMINI_VOICE_ID)
     assert nv.preferred_voice() == nv.DEFAULT_VOICE
+
+
+def test_status_does_not_name_a_failing_provider(monkeypatch):
+    monkeypatch.setattr(nv, "_gemini_synthesize",
+                        lambda *a, **k: (_ for _ in ()).throw(TimeoutError("slow")))
+    monkeypatch.setattr(nv, "_edge_synthesize", lambda text, voice, rate=1.0: b"mp3")
+    nv.synthesize_audio("Namaste", voice=nv.GEMINI_VOICE_ID)
+    report = nv.status()
+    assert "gemini" in report["failing"]
+    assert report["provider"] == "edge"
+    assert report["default"] != nv.GEMINI_VOICE_ID
 
 
 def test_the_gemini_timeout_is_short_and_configurable(monkeypatch):
