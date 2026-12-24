@@ -1,0 +1,313 @@
+"""Real work for the background loop.
+
+``work.py`` is the read-only catalog: it inspects subsystems and reports. This
+module is the next step - jobs that *produce* something: discoveries read from
+public feeds, entities learned into the knowledge graph, mission plans proposed,
+provider health recorded, a journal written.
+
+The authority boundary does not move. Every job here writes only inside ``data/``
+and every one declares a non-privileged operation, so a job that grows into
+something privileged is refused at construction by
+:class:`~genesis_protocol.background.work.ReadOnlyWorkSource`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+from genesis_protocol.background.work import WorkItem
+
+DATA_DIR = Path(os.environ.get("GLUTEN_DATA_DIR", "data"))
+FEED_FILE = DATA_DIR / "work_feed.jsonl"
+DISCOVERY_FILE = DATA_DIR / "discoveries.jsonl"
+MISSION_FILE = DATA_DIR / "mission_proposals.jsonl"
+HEALTH_FILE = DATA_DIR / "provider_health.jsonl"
+STATE_FILE = DATA_DIR / "work_state.json"
+
+TOPICS = [
+    "artificial intelligence",
+    "India technology",
+    "open source AI model release",
+    "semiconductors",
+    "space science",
+    "cybersecurity",
+]
+
+MISSION_GOALS = [
+    "Survey this week's AI model releases and note which ones our keys can serve",
+    "Find every configured provider whose model id is retired and propose a replacement",
+    "List the capabilities the UI claims that no API actually backs",
+    "Grow the knowledge graph around one topic per day, with a source for every node",
+]
+
+ENTITY_STOPWORDS = {
+    "The", "A", "An", "And", "But", "For", "From", "How", "In", "Is", "It", "New",
+    "Of", "On", "Or", "That", "This", "To", "Why", "What", "When", "Where", "Who",
+    "Will", "With", "You", "Your", "After", "Before", "Here", "Now", "Today",
+}
+
+_ENTITY = re.compile(r"\b([A-Z][A-Za-z0-9&.'-]*(?:\s+[A-Z][A-Za-z0-9&.'-]*){0,3})\b")
+
+
+def _utcnow() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _append(path: Path, entry: Dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+def _tail(path: Path, limit: int = 20) -> List[Dict[str, Any]]:
+    if not path.exists():
+        return []
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[-limit:]
+    out = []
+    for line in lines:
+        try:
+            out.append(json.loads(line))
+        except Exception:  # noqa: BLE001 - a torn line must not break the feed
+            continue
+    return out
+
+
+def read_feed(limit: int = 30) -> List[Dict[str, Any]]:
+    """Newest first, for the UI."""
+    return list(reversed(_tail(FEED_FILE, limit)))
+
+
+def _state() -> Dict[str, Any]:
+    if STATE_FILE.exists():
+        try:
+            return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            return {}
+    return {}
+
+
+def _save_state(state: Dict[str, Any]) -> None:
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+
+def _due(job: str, cooldown_s: float, state: Dict[str, Any]) -> bool:
+    return time.time() - float(state.get("last_run", {}).get(job, 0)) >= cooldown_s
+
+
+def _mark(job: str, state: Dict[str, Any]) -> None:
+    state.setdefault("last_run", {})[job] = time.time()
+    _save_state(state)
+
+
+# --------------------------------------------------------------------- jobs
+
+def discovery_scan(state: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Read a public news feed for the next topic and keep what is new."""
+    state = state if state is not None else _state()
+    topic_index = int(state.get("topic_cursor", 0))
+    topic = TOPICS[topic_index % len(TOPICS)]
+    state["topic_cursor"] = topic_index + 1
+    _save_state(state)
+
+    url = ("https://news.google.com/rss/search?q=" + urllib.parse.quote(topic)
+           + "&hl=en-IN&gl=IN&ceid=IN:en")
+    request = urllib.request.Request(url, headers={"User-Agent": "GenesisProtocol/2.0"})
+    with urllib.request.urlopen(request, timeout=15) as response:
+        body = response.read().decode("utf-8", errors="replace")
+
+    items = re.findall(r"<item>(.*?)</item>", body, re.S)[:8]
+    known = {(entry.get("title") or "").strip() for entry in _tail(DISCOVERY_FILE, 500)}
+    stored: List[Dict[str, Any]] = []
+    for raw in items:
+        title = re.search(r"<title>(.*?)</title>", raw, re.S)
+        link = re.search(r"<link>(.*?)</link>", raw, re.S)
+        published = re.search(r"<pubDate>(.*?)</pubDate>", raw, re.S)
+        if not title:
+            continue
+        clean = re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", title.group(1)).strip()
+        if not clean or clean in known:
+            continue
+        entry = {
+            "ts": _utcnow(), "topic": topic, "title": clean[:300],
+            "url": (link.group(1).strip() if link else "")[:500],
+            "published": (published.group(1).strip() if published else ""),
+            "label": _label(clean),
+        }
+        _append(DISCOVERY_FILE, entry)
+        stored.append(entry)
+        known.add(clean)  # a feed can repeat a title inside one response
+
+    return {"topic": topic, "found": len(items), "stored": len(stored),
+            "sample": [item["title"] for item in stored[:3]]}
+
+
+def _label(title: str) -> str:
+    try:
+        from genesis_protocol.integrations.source_credibility import classify
+        result = classify(title, "", "")
+        return str(result.get("label") or "developing")
+    except Exception:  # noqa: BLE001 - labelling is a nicety, not a requirement
+        return "unlabelled"
+
+
+def knowledge_extract(state: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Turn recent text into graph nodes and edges, each with its source."""
+    from genesis_protocol.knowledge.graph import get_knowledge_graph
+
+    graph = get_knowledge_graph()
+    learned = {"entities": 0, "relations": 0}
+    sources = 0
+    for entry in _tail(DISCOVERY_FILE, 12):
+        names = _entities(entry.get("title", ""))
+        if not names:
+            continue
+        counts = graph.learn(names, relation="mentioned-with",
+                             source=entry.get("url") or entry.get("title", "")[:120])
+        learned["entities"] += counts["entities"]
+        learned["relations"] += counts["relations"]
+        sources += 1
+    return {"sources": sources, **learned, "graph": graph.stats()["nodes"]}
+
+
+def _entities(text: str) -> List[str]:
+    seen: List[str] = []
+    for match in _ENTITY.finditer(text or ""):
+        name = match.group(1).strip(" .,'")
+        if len(name) < 3 or name in ENTITY_STOPWORDS:
+            continue
+        if name not in seen:
+            seen.append(name)
+        if len(seen) >= 6:
+            break
+    return seen
+
+
+def memory_review() -> Dict[str, Any]:
+    """Report what durable memory holds, and what it disagrees about."""
+    try:
+        from genesis_protocol.agentic.memory import DurableMemory
+    except Exception:  # noqa: BLE001 - memory is optional at runtime
+        return {"available": False, "reason": "durable memory store is not importable"}
+    try:
+        store = DurableMemory()
+        items = store.list(user_id=0, limit=200) if hasattr(store, "list") else []
+        by_state: Dict[str, int] = {}
+        for item in items:
+            key = str(getattr(item, "verification", "unknown"))
+            by_state[key] = by_state.get(key, 0) + 1
+        return {"available": True, "items": len(items), "by_verification": by_state}
+    except Exception as exc:  # noqa: BLE001
+        return {"available": False, "reason": type(exc).__name__}
+
+
+def mission_propose(state: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Plan one mission goal. Planning never executes anything."""
+    from genesis_protocol.mission.planner import plan
+
+    state = state if state is not None else _state()
+    index = int(state.get("mission_cursor", 0))
+    goal = MISSION_GOALS[index % len(MISSION_GOALS)]
+    state["mission_cursor"] = index + 1
+    _save_state(state)
+    mission = plan(f"mission-{int(time.time())}", goal)
+    record = {
+        "ts": _utcnow(), "goal": goal, "tasks": len(mission.tasks),
+        "mission_id": mission.mission_id,
+        "steps": [{"id": task.task_id, "goal": task.goal} for task in mission.tasks[:8]],
+        "executed": False,
+    }
+    _append(MISSION_FILE, record)
+    return record
+
+
+def provider_probe_job() -> Dict[str, Any]:
+    """Record which providers answered a real request."""
+    from genesis_protocol.integrations import provider_probe
+
+    results = {}
+    for name in ("openai", "deepseek", "nvidia", "orcarouter", "huggingface"):
+        try:
+            report = provider_probe.probe(name, timeout=10.0)
+            results[name] = {"ok": bool(report.get("ok")), "reason": report.get("reason", "")[:120]}
+        except Exception as exc:  # noqa: BLE001
+            results[name] = {"ok": False, "reason": f"{type(exc).__name__}"}
+    entry = {"ts": _utcnow(), "providers": results,
+             "working": sum(1 for r in results.values() if r["ok"])}
+    _append(HEALTH_FILE, entry)
+    return entry
+
+
+def journal_write(state: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """One honest line about where things stand."""
+    from genesis_protocol.knowledge.graph import get_knowledge_graph
+
+    graph = get_knowledge_graph().stats()
+    discoveries = _tail(DISCOVERY_FILE, 1000)
+    missions = _tail(MISSION_FILE, 100)
+    entry = {"ts": _utcnow(), "graph": {"nodes": graph["nodes"], "edges": graph["edges"]},
+             "discoveries": len(discoveries), "missions_proposed": len(missions)}
+    _append(FEED_FILE, entry)
+    return entry
+
+
+JOBS: Dict[str, Dict[str, Any]] = {
+    "discovery_scan": {"fn": discovery_scan, "cooldown": 900, "network": True},
+    "knowledge_extract": {"fn": knowledge_extract, "cooldown": 300, "network": False},
+    "mission_propose": {"fn": mission_propose, "cooldown": 600, "network": False},
+    "provider_probe": {"fn": provider_probe_job, "cooldown": 1800, "network": True},
+    "journal_write": {"fn": journal_write, "cooldown": 900, "network": False},
+}
+
+
+class GenesisWorkSource:
+    """Rotates through the real jobs, skipping one that is not due yet."""
+
+    def __init__(self, jobs: Optional[List[WorkItem]] = None,
+                 state_path: Optional[Path] = None):
+        self.state_path = state_path or STATE_FILE
+        if jobs is None:
+            jobs = [
+                WorkItem(id=name, kind="read_only", goal=f"run {name}",
+                         operation="read", payload={"cooldown": spec["cooldown"]})
+                for name, spec in JOBS.items()
+            ]
+        self._jobs = jobs
+        self._cursor = 0
+
+    @property
+    def jobs(self) -> List[WorkItem]:
+        return list(self._jobs)
+
+    def next(self) -> Optional[WorkItem]:
+        if not self._jobs:
+            return None
+        for _ in range(len(self._jobs)):
+            item = self._jobs[self._cursor % len(self._jobs)]
+            self._cursor += 1
+            if _due(item.id, float(item.payload.get("cooldown", 300)), _state()):
+                return item
+        return self._jobs[self._cursor % len(self._jobs)]
+
+    def execute(self, item: WorkItem) -> Dict[str, Any]:
+        spec = JOBS.get(item.id)
+        if spec is None:
+            return {"success": False, "error": f"unknown job '{item.id}'"}
+        started = time.time()
+        try:
+            result = spec["fn"]()
+            _mark(item.id, _state())
+            return {"success": True, **result,
+                    "job": item.id, "elapsed_ms": int((time.time() - started) * 1000)}
+        except Exception as exc:  # noqa: BLE001 - a failed job is reported, not hidden
+            return {"success": False, "error": f"{type(exc).__name__}: {exc}",
+                    "job": item.id, "elapsed_ms": int((time.time() - started) * 1000)}
