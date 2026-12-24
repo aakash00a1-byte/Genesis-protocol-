@@ -356,12 +356,10 @@ def get_background_runner() -> BackgroundRunner:
     global _runner
     with _runner_lock:
         if _runner is None:
-            # One interval source: the work loop's own setting, with the older
-            # name still honoured. Two knobs meant the status page could promise
-            # 60s while the thread slept for 300.
+            # One interval source, and the work loop's own setting wins.
             from genesis_protocol.background.service import interval_s as work_interval
 
-            interval = float(os.getenv("GLUTEN_BACKGROUND_INTERVAL_S") or work_interval())
+            interval = work_interval()
             failures = int(os.getenv("GLUTEN_BACKGROUND_MAX_FAILURES", DEFAULT_MAX_CONSECUTIVE_FAILURES))
             store = os.getenv(
                 "GLUTEN_BACKGROUND_STATUS_FILE",

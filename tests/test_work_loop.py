@@ -363,3 +363,18 @@ def test_maintenance_jobs_keep_a_minute_of_the_loop_useful(data_dir):
     assert "guardian_monitor" in jobs.JOBS
     result = jobs.JOBS["gate_status"]["fn"]()
     assert isinstance(result, dict) and result
+
+
+def test_the_work_interval_beats_the_old_name(monkeypatch):
+    """The Space still has the old 300s setting; it must not win any more."""
+    from genesis_protocol.background import service
+
+    monkeypatch.setenv("GLUTEN_BACKGROUND_INTERVAL_S", "300")
+    monkeypatch.setenv("GLUTEN_WORK_INTERVAL", "60")
+    assert service.interval_s() == 60
+
+    monkeypatch.delenv("GLUTEN_WORK_INTERVAL")
+    assert service.interval_s() == 300, "the old name is still a fallback"
+
+    monkeypatch.delenv("GLUTEN_BACKGROUND_INTERVAL_S")
+    assert service.interval_s() == service.DEFAULT_INTERVAL_S

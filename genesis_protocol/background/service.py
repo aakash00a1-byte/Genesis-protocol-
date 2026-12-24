@@ -34,8 +34,17 @@ def enabled() -> bool:
 
 
 def interval_s() -> float:
+    """How often the loop runs. The new name wins; the old one is a fallback.
+
+    The Space still carries GLUTEN_BACKGROUND_INTERVAL_S=300 from the read-only
+    era, and the old precedence let it override the work interval, so the loop
+    kept waking every five minutes while the page claimed a minute.
+    """
+    raw = os.environ.get("GLUTEN_WORK_INTERVAL")
+    if not raw or not raw.strip():
+        raw = os.environ.get("GLUTEN_BACKGROUND_INTERVAL_S")
     try:
-        value = float(os.environ.get("GLUTEN_WORK_INTERVAL", DEFAULT_INTERVAL_S))
+        value = float(raw) if raw and raw.strip() else DEFAULT_INTERVAL_S
     except (TypeError, ValueError):
         value = DEFAULT_INTERVAL_S
     return max(MIN_INTERVAL_S, value)
