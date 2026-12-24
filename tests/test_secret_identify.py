@@ -96,6 +96,55 @@ def test_nothing_reachable_is_not_success(monkeypatch):
     assert "could be reached" in report["reason"]
 
 
+def test_a_public_endpoint_is_not_evidence(monkeypatch):
+    """nvidia/orcarouter/freeai/pollinations answer 200 with no key at all."""
+    monkeypatch.setenv("GEVEN_API_KEY", "xyz")
+
+    def fake(service, key, timeout):
+        if service in ("nvidia", "pollinations"):
+            return {"service": service, "status": 200, "outcome": "public"}
+        return {"service": service, "status": 401, "outcome": "rejected"}
+
+    monkeypatch.setattr(secret_identify, "_attempt", fake)
+    report = secret_identify.identify("GEVEN_API_KEY")
+    assert report["verdict"] == "unknown"
+    assert report["public"] == ["nvidia", "pollinations"]
+    assert "not evidence" in report["reason"]
+
+
+def test_the_control_key_is_what_separates_public_from_accepted(monkeypatch):
+    """A 200 counts only when a certainly-invalid key is refused."""
+    calls = []
+
+    def fake_call(service, key, timeout):
+        calls.append(key)
+        if key.startswith("invalid-key-"):
+            return {"service": service, "status": 401, "outcome": "rejected"}
+        return {"service": service, "status": 200, "outcome": "ok"}
+
+    monkeypatch.setattr(secret_identify, "_call", fake_call)
+    result = secret_identify._attempt("groq", "gsk_real", 5.0)
+    assert result["outcome"] == "accepted"
+    assert len(calls) == 2 and calls[1].startswith("invalid-key-")
+
+
+def test_an_endpoint_that_accepts_the_control_key_is_public(monkeypatch):
+    monkeypatch.setattr(secret_identify, "_call",
+                        lambda service, key, timeout: {"service": service, "status": 200,
+                                                       "outcome": "ok"})
+    assert secret_identify._attempt("nvidia", "anything", 5.0)["outcome"] == "public"
+
+
+def test_a_400_counts_as_a_rejection(monkeypatch):
+    monkeypatch.setenv("GEVEN_API_KEY", "xyz")
+    monkeypatch.setattr(secret_identify, "_attempt",
+                        lambda service, key, timeout: {
+                            "service": service, "status": 400,
+                            "outcome": "rejected" if service == "gemini" else "http 404"})
+    report = secret_identify.identify("GEVEN_API_KEY")
+    assert "gemini" in report["rejected"]
+
+
 def test_two_acceptors_are_reported_as_ambiguous(monkeypatch):
     monkeypatch.setenv("GEVEN_API_KEY", "xyz")
     monkeypatch.setattr(secret_identify, "_attempt", _by_service(accepted=("groq", "nvidia")))
@@ -109,6 +158,24 @@ def test_the_candidate_hosts_are_fixed():
         assert url.startswith("https://")
         assert style in {"bearer", "anthropic", "url"}
     assert len(secret_identify.CANDIDATES) >= 15
+
+
+def test_the_route_accepts_several_names_in_one_call():
+    from web import app as appmod
+    from genesis_protocol.integrations import secret_identify as si
+    appmod.app.config["TESTING"] = True
+    with appmod.app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess["user_id"] = 1
+        original = si.identify
+        si.identify = lambda name, timeout=8.0: {"env": name, "verdict": "unknown"}
+        try:
+            import unittest.mock as mock
+            with mock.patch.object(appmod, "_is_owner", return_value=True):
+                body = client.get("/api/secrets/identify?names=A_API_KEY,B_TOKEN").get_json()
+        finally:
+            si.identify = original
+    assert [r["env"] for r in body["reports"]] == ["A_API_KEY", "B_TOKEN"]
 
 
 def test_the_route_is_owner_only():
