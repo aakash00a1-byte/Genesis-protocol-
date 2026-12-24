@@ -22,7 +22,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass, field
 from typing import Any, Dict, Optional, Tuple
+
+FieldDict = Dict[str, Any]
 
 API_BASE = os.environ.get("POLLINATIONS_BASE_URL", "https://gen.pollinations.ai").rstrip("/")
 DEFAULT_MODEL = os.environ.get("POLLINATIONS_IMAGE_MODEL", "tongyi-mai/z-image-turbo")
@@ -46,8 +49,25 @@ _PROBE_CACHE: Dict[str, Any] = {"at": 0.0, "ok": None, "reason": None}
 LOG = logging.getLogger("gluten.images")
 
 
+@dataclass
+class ImageResult:
+    """The outcome of a generation attempt.
+
+    Failures are data rather than exceptions: an exception that reaches a route
+    tempts the route to put its text in the response, which is both a leak and the
+    thing CodeQL flags. Every ``reason`` here is a fixed string written in this
+    module.
+    """
+
+    ok: bool
+    image: bytes = b""
+    mime: str = ""
+    meta: FieldDict = field(default_factory=dict)
+    reason: str = ""
+
+
 class ImageUnavailable(RuntimeError):
-    """Raised when no provider can produce an image. The message is safe to show."""
+    """Kept for callers that prefer an exception; ``generate`` no longer raises it."""
 
 
 def api_key() -> str:
@@ -141,13 +161,15 @@ def status() -> Dict[str, Any]:
 
 def generate(prompt: str, width: Any = DEFAULT_WIDTH, height: Any = DEFAULT_HEIGHT,
              model: Optional[str] = None, seed: Optional[int] = None,
-             safe: bool = True, timeout: float = DEFAULT_TIMEOUT) -> Tuple[bytes, str, Dict[str, Any]]:
-    """Return (image_bytes, mime_type, meta). Raises ImageUnavailable, never fakes one."""
+             safe: bool = True, timeout: float = DEFAULT_TIMEOUT) -> ImageResult:
+    """Attempt an image. Returns data; never fabricates and never raises at the caller."""
+    if not is_configured():
+        return ImageResult(ok=False, reason="no image provider is configured on this deployment")
     text = (prompt or "").strip()
     if not text:
-        raise ImageUnavailable("describe the image you want")
+        return ImageResult(ok=False, reason="describe the image you want")
     if len(text) > MAX_PROMPT_CHARS:
-        raise ImageUnavailable(f"the description is longer than {MAX_PROMPT_CHARS} characters")
+        return ImageResult(ok=False, reason=f"the description is longer than {MAX_PROMPT_CHARS} characters")
 
     w, h = _clamp_dimensions(width, height)
     params = {"width": w, "height": h, "model": model or DEFAULT_MODEL, "nologo": "true"}
@@ -164,20 +186,20 @@ def generate(prompt: str, width: Any = DEFAULT_WIDTH, height: Any = DEFAULT_HEIG
     try:
         request = _request(path, timeout=timeout)
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            audio = response.read()
+            image = response.read()
             mime = (response.headers.get("Content-Type") or "image/jpeg").split(";")[0]
     except urllib.error.HTTPError as exc:
-        raise ImageUnavailable(_reason_from_error(exc.code, exc.headers.get("Retry-After"))) from None
+        return ImageResult(ok=False, reason=_reason_from_error(exc.code, exc.headers.get("Retry-After")))
     except Exception as exc:  # noqa: BLE001
         # The exception type stays in the log: an exception string must never
         # become part of an API response.
         LOG.warning("image generation failed: %s: %s", type(exc).__name__, exc)
-        raise ImageUnavailable("the image API is unreachable") from None
+        return ImageResult(ok=False, reason="the image API is unreachable")
 
-    if not audio:
-        raise ImageUnavailable("the image API returned an empty image")
+    if not image:
+        return ImageResult(ok=False, reason="the image API returned an empty image")
     if not mime.startswith("image/"):
-        raise ImageUnavailable("the image API did not return an image")
+        return ImageResult(ok=False, reason="the image API did not return an image")
     meta = {"provider": "pollinations", "model": params["model"], "width": w, "height": h,
-            "seconds": round(time.time() - started, 2), "bytes": len(audio)}
-    return audio, mime, meta
+            "seconds": round(time.time() - started, 2), "bytes": len(image)}
+    return ImageResult(ok=True, image=image, mime=mime, meta=meta)

@@ -6210,24 +6210,23 @@ def api_image_generate():
         return jsonify({'error': 'image generation is not configured on this deployment'}), 503
     if not _image_allowed(session['user_id']):
         return jsonify({'error': 'too many image requests, try again shortly'}), 429
-    try:
-        image, mime, meta = images.generate(
-            prompt,
-            width=payload.get('width'),
-            height=payload.get('height'),
-            model=payload.get('model'),
-            seed=payload.get('seed'),
-        )
-    except images.ImageUnavailable as exc:
-        # The message is written by the module, never a traceback.
-        return jsonify({'error': str(exc)}), 503
+    result = images.generate(
+        prompt,
+        width=payload.get('width'),
+        height=payload.get('height'),
+        model=payload.get('model'),
+        seed=payload.get('seed'),
+    )
+    if not result.ok:
+        # result.reason is a fixed string written by the module.
+        return jsonify({'error': result.reason}), 503
 
     return Response(
-        image,
-        mimetype=mime,
+        result.image,
+        mimetype=result.mime,
         headers={'Cache-Control': 'private, max-age=600',
-                 'X-Image-Model': meta['model'],
-                 'X-Image-Seconds': str(meta['seconds'])},
+                 'X-Image-Model': result.meta['model'],
+                 'X-Image-Seconds': str(result.meta['seconds'])},
     )
 
 
