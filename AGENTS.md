@@ -3621,3 +3621,42 @@ that route must handle 401 the way `/api/chat` does.
 `preferred_provider`; unset means the scoring engine decides, which is why
 `/api/identity` says `default_provider: openai` while a reply may come from
 Gemini. The response reports the provider that actually answered.
+
+## The work loop, the knowledge graph, and why "autonomy" was idle (2026-12-24)
+
+Autonomy looked broken because it was: `web/app.py` has always called
+`autostart()`, and `background_enabled()` returned False unless
+`GLUTEN_BACKGROUND_AUTONOMY` was set (default `0`), which the Space never set.
+Even switched on, `ReadOnlyWorkSource` offered four probes — inspection, not
+work. A timer that never started, over jobs that only read.
+
+- **`GLUTEN_WORK_LOOP`** (default **on**) is the switch; the old name is still a
+  fallback. `GLUTEN_WORK_INTERVAL` (default 60s) **wins** over
+  `GLUTEN_BACKGROUND_INTERVAL_S`, which the Space still carries at 300 — that
+  stale value is why the loop woke every five minutes while the page said 60.
+- **`genesis_protocol/background/jobs.py`** — `GenesisWorkSource`: discovery_scan
+  (public news RSS, deduplicated, labelled), knowledge_extract, mission_propose
+  (stored `executed: false`), provider_probe, journal_write, plus the canonical
+  read-only probes interleaved by reference. **Cooldowns hold**: `next()`
+  returns `None` when nothing is due; it must never fall back to a job that is
+  not due, or a 60s loop hammers a news feed.
+- **`genesis_protocol/knowledge/graph.py`** — SQLite nodes/edges with provenance,
+  mention counts, weighted relations, capped (20k/60k) so a minute loop cannot
+  grow it forever. `data/genesis_graph.db`.
+- **`genesis_protocol/background/service.py`** — `enabled()`, `interval_s()`,
+  `ensure_running()`, `status()`. The reported interval is the runner's own, not
+  a guess.
+- **Surfaces:** `GET /api/work/status` (login), `POST /api/work/tick` and
+  `POST /api/work/loop` (owner), `GET /api/knowledge/graph`,
+  `GET /api/knowledge/graph/search?q=`.
+- **UI:** `web/static/css/live.css` (palette in `genesis-ui.css` `:root`) and a
+  live block in `control_room_home.html` polling `/api/work/status` every 5s.
+  CSS only — no WebGL on a free tier — and animation stops under
+  `prefers-reduced-motion`. A zero must explain itself, never just sit there.
+- **Authority did not move:** every job writes only inside `data/` and declares
+  a non-privileged operation; `ReadOnlyWorkSource` still refuses a privileged
+  one. Missions are planned, never executed.
+
+Live proof on the Space: `graph 27 nodes / 37 edges`, top entities
+`Scientific American, Anthropic, The Guardian`, 8 labelled discoveries,
+`last_action: knowledge_extract`, `last_reason: ok`.
