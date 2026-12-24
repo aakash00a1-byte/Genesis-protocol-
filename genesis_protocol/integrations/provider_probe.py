@@ -45,13 +45,12 @@ PROVIDERS = {
     },
     "huggingface": {
         "env": ("HUGGINGFACE_API_KEY", "HUGGINGFACE_API_TOKEN", "HF_TOKEN"),
-        # whoami proves the token; it does not list models. Whether a model can be
-        # served is a separate question, so the real inference endpoint answers it.
-        "models_url": "https://huggingface.co/api/whoami-v2",
-        "auth_only": True,
-        "inference_url": "https://api-inference.huggingface.co/models/{model}",
+        # The old inference host is gone; the router speaks the OpenAI shape and
+        # serves its model list to anyone, so the probe needs a completion too.
+        "models_url": "https://router.huggingface.co/v1/models",
+        "chat_url": "https://router.huggingface.co/v1/chat/completions",
         "model_env": ("HF_MODEL",),
-        "default_model": "meta-llama/Llama-3.1-70B-Instruct",
+        "default_model": "meta-llama/Llama-3.3-70B-Instruct",
     },
     "deepseek": {
         "env": ("DEEPSEEK_API_KEY", "DEEPSEEKAI_API_KEY"),
@@ -109,27 +108,6 @@ def _completion_ok(spec: Dict[str, Any], key: str, model: str, timeout: float) -
         return {"ok": False, "reason": "the provider is unreachable", "status": None}
 
 
-def _inference_ok(spec: Dict[str, Any], key: str, model: str, timeout: float) -> Dict[str, Any]:
-    """One token from the real inference endpoint: the only proof it can answer."""
-    url = spec["inference_url"].replace("{model}", model)
-    payload = {"inputs": "hi", "parameters": {"max_new_tokens": 1}}
-    request = urllib.request.Request(
-        url, data=json.dumps(payload).encode(), method="POST",
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
-                 "Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(request, timeout=max(timeout, 30.0)) as response:
-            return {"ok": True, "reason": "the model answered", "status": response.status}
-    except urllib.error.HTTPError as exc:
-        if exc.code in (403, 404):
-            return {"ok": False, "status": exc.code,
-                    "reason": "the token is valid but this model is not served on the inference API"}
-        return {"ok": False, "reason": _reason(exc.code), "status": exc.code}
-    except Exception as exc:  # noqa: BLE001
-        LOG.warning("huggingface inference probe failed: %s: %s", type(exc).__name__, exc)
-        return {"ok": False, "reason": "the inference endpoint is unreachable", "status": None}
-
-
 def provider_name(spec: Dict[str, Any]) -> str:
     return spec.get("name", "provider")
 
@@ -162,15 +140,6 @@ def probe(provider: str, timeout: float = 15.0, env_name: Optional[str] = None) 
     except Exception as exc:  # noqa: BLE001 - unreachable host is a real answer
         LOG.warning("%s probe failed: %s: %s", provider, type(exc).__name__, exc)
         report["reason"] = "the provider is unreachable"
-        return report
-
-    if spec.get("auth_only"):
-        report["ok"] = True
-        report["reason"] = "the token is valid"
-        if spec.get("inference_url"):
-            verdict = _inference_ok(spec, key, report["model"], timeout)
-            report.update({"ok": verdict["ok"], "reason": verdict["reason"],
-                           "model_available": verdict["ok"]})
         return report
 
     # A model list that also answers for a certainly-invalid key proves nothing

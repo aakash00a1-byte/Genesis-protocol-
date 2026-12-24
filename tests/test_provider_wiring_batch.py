@@ -228,3 +228,76 @@ def test_the_probe_asks_for_a_token_when_the_model_list_is_public(monkeypatch):
     assert any(url.endswith("/chat/completions") for url in calls)
     assert report["ok"] is True
     assert report["public"] is True
+
+
+# ------------------------------------------------------------------ router
+
+def test_huggingface_uses_the_router_because_the_old_host_is_gone(monkeypatch):
+    """api-inference.huggingface.co no longer resolves; the router speaks OpenAI."""
+    from genesis_protocol.ai.providers.huggingface_provider import HuggingFaceProvider
+    from genesis_protocol.ai.providers.openai_compatible import OpenAICompatibleProvider
+
+    monkeypatch.setenv("HF_TOKEN", "hf_x")
+    provider = HuggingFaceProvider()
+    assert isinstance(provider, OpenAICompatibleProvider)
+    assert provider.BASE_URL == "https://router.huggingface.co/v1"
+    assert provider.is_configured() is True
+    assert "api-inference" not in provider.BASE_URL
+    assert provider.get_default_model() == "meta-llama/Llama-3.3-70B-Instruct"
+
+
+def test_the_huggingface_probe_asks_the_router_for_a_token(monkeypatch):
+    from genesis_protocol.integrations import provider_probe
+
+    class Ok:
+        status = 200
+
+        def read(self):
+            return b'{"data": [{"id": "meta-llama/Llama-3.3-70B-Instruct"}]}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    seen = []
+
+    def fake_urlopen(request, timeout=None):
+        seen.append(request.full_url)
+        return Ok()
+
+    monkeypatch.setenv("HF_TOKEN", "hf_x")
+    monkeypatch.setattr(provider_probe.urllib.request, "urlopen", fake_urlopen)
+    report = provider_probe.probe("huggingface")
+    assert report["ok"] is True
+    assert report["reason"] == "the model answered"
+    assert any(url.endswith("/chat/completions") and "router.huggingface.co" in url
+               for url in seen)
+
+
+def test_a_rejected_huggingface_key_is_reported_as_rejected(monkeypatch):
+    from genesis_protocol.integrations import provider_probe
+
+    class Ok:
+        status = 200
+
+        def read(self):
+            return b'{"data": [{"id": "meta-llama/Llama-3.3-70B-Instruct"}]}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_urlopen(request, timeout=None):
+        if request.full_url.endswith("/chat/completions"):
+            raise urllib.error.HTTPError(request.full_url, 401, "no", {}, io.BytesIO(b""))
+        return Ok()
+
+    monkeypatch.setenv("HF_TOKEN", "hf_bad")
+    monkeypatch.setattr(provider_probe.urllib.request, "urlopen", fake_urlopen)
+    report = provider_probe.probe("huggingface")
+    assert report["ok"] is False
+    assert "rejected" in report["reason"]
