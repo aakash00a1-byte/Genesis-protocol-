@@ -6265,6 +6265,11 @@ def api_secrets_identify():
         return jsonify({'error': 'only the owner may check credentials'}), 403
     from genesis_protocol.integrations import secret_identify
 
+    names_arg = (request.args.get('names') or '').strip()
+    if names_arg:
+        wanted = [part.strip() for part in names_arg.split(',') if part.strip()]
+        return jsonify({'reports': [secret_identify.identify(name) for name in wanted]})
+
     name = (request.args.get('name') or '').strip()
     if not name:
         names = [key for key in sorted(os.environ)
