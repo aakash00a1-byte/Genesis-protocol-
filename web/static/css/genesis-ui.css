@@ -14,6 +14,13 @@
 
 /* ---------------------------------------------------------------- tokens -- */
 :root {
+    /* Live operations palette (work loop, knowledge graph, discovery feed). */
+    --live-cyan: #4ff0ff;
+    --live-violet: #9d6bff;
+    --live-mint: #61ffb0;
+    --live-amber: #ffc46b;
+    --live-red: #ff6b8a;
+    --live-line: rgba(120, 200, 255, 0.18);
     /* Written at runtime by holo-scene.js (pointer light and the reveal
        stagger). Declared here so every `var()` has a defined default and a
        page without JS still renders the intended still frame. */
