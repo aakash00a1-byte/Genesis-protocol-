@@ -3541,3 +3541,83 @@ Rule: the probe hits `/image/models`, which costs no credits, and it is what the
 status reports — "a key exists" is not "an image can be produced". The voice
 feature shipped that lie once; do not repeat it. Tests:
 `tests/test_pollinations_image.py`.
+
+## Keys, model ids and "it looks configured" (2026-12-24)
+
+Three live-probed lessons, all measured on the deployed Space.
+
+### A secret's name is not the name the code reads
+
+Four keys were added to the Space and did nothing, because the code looked for a
+different name. Every one of them is now wired, but the pattern is the point:
+
+| Space secret | Code expected | Result before the fix |
+|---|---|---|
+| `DEEPSEEKAI_API_KEY` | `DEEPSEEK_API_KEY` | provider unconfigured, gone from the chain |
+| `HF_TOKEN` | `HUGGINGFACE_API_KEY` | HuggingFace provider unconfigured |
+| `GEVEN_API_KEY` | — (unknown owner) | identified as OrcaRouter, now a second key |
+| `GIGANTIC_PIKE_API_KEY` | `POLLINATIONS_API_KEY` | image route absent entirely |
+
+Rules: when adding a provider, read every plausible name
+(`X_API_KEY`, `XAI_API_KEY`, `X_TOKEN`) and accept the ones that exist; log or
+report which name was used. `/api/identity` now says "a key is set (NAME) but the
+provider is not usable as configured" instead of the old blanket "no credential
+configured", so this failure is visible instead of silent.
+
+`GET /api/secrets/identify?name=NAME_API_KEY` (owner-only) answers "which service
+is this key for?" by trying 16 fixed endpoints and reporting status codes only.
+It never returns the value. Use it when a key arrives from a notepad.
+
+### A model id must come from the provider's own list
+
+`deepseek-chat` is not served by our DeepSeek key (`deepseek-flash` and
+`deepseek-v4-pro` are), and a key pointed at an unserved model answers 404, which
+reads exactly like a bad key. `gpt-4o-mini` *is* still served by the OpenAI key
+(95 models, `gpt-4.1-mini` is the cheap current one, `gpt-6.3-astra` the
+flagship). Do not trust a model list in the docs, and do not trust a name that
+"looks right": ask the key.
+
+`GET /api/llm/status?probe=1` (login) reports, per provider, whether the key is
+accepted and whether the configured model is offered.
+
+### A public model list cannot prove a key works
+
+`nvidia`, `orcarouter`, `freeai` and `pollinations` all serve `/v1/models` to
+anyone: a request with **no** `Authorization` header returns 200. The first
+version of the identify probe counted that as "this key works", and reported
+`GEVEN_API_KEY` as accepted by four services.
+
+The fix is a control request: a 200 counts only when a certainly-invalid key is
+refused. `provider_probe` does that, and for a provider whose list is public it
+uses a one-token chat completion instead (`nvidia`). Keep this invariant when
+adding a provider: **a health check must be something an invalid key fails.**
+
+### NVIDIA NIM answers with `content: null`
+
+The NIM chat models put the answer in `reasoning_content` and leave `content`
+null, which every OpenAI-shaped parser reads as an empty reply. That is why the
+provider was switched off with "off until a live model is named". The
+OpenAI-compatible base now reads `content` then `reasoning_content`, and the
+default model is `nvidia/nemotron-3.5-lightning-30b-a3b` (verified with a real
+completion, `NVIDIA_MODEL` overrides).
+
+### Image generation is Pollinations; the chat page can call it
+
+`genesis_protocol/integrations/pollinations_image.py` + `GET /api/image/status`
+(probes `/image/models`, cached) and `POST /api/image/generate` (10 per 5 min per
+user, prompt <= 1000 chars, 64-1536 px, `safe=true`). Failures are data
+(`ImageResult`), never an exception, because a route that catches an exception
+tends to put its text in the response — CodeQL blocks that
+(`py/stack-trace-exposure`) and AGENTS.md forbids it anyway.
+
+The chat page now generates too: the 🖼️ button inserts `/image `, and
+`IMAGE_COMMAND` (`/image`, `image banao`, `generate image`, `draw`) sends the rest
+of the message to `/api/image/generate` and renders the blob. Anything posting to
+that route must handle 401 the way `/api/chat` does.
+
+### Which provider answers chat
+
+`GLUTEN_CHAT_PROVIDER` (e.g. `openai`, `deepseek`) is passed to the chain as
+`preferred_provider`; unset means the scoring engine decides, which is why
+`/api/identity` says `default_provider: openai` while a reply may come from
+Gemini. The response reports the provider that actually answered.

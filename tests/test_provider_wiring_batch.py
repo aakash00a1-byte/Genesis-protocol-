@@ -1,0 +1,230 @@
+"""Four things the live Space showed were wired wrongly.
+
+1. The HuggingFace key is stored as HF_TOKEN, but the config read
+   HUGGINGFACE_API_KEY, so the provider was silently unconfigured.
+2. NVIDIA was switched off because its chat models answer with
+   `content: null` and the text in `reasoning_content`; the reply looked empty.
+3. `/api/identity` said "no credential configured" for a provider whose key was
+   present but unusable, which pointed at the wrong problem.
+4. The chat page could not make an image at all: only the API existed.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import sys
+import urllib.error
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+TEMPLATE = ROOT / "web" / "templates" / "chat.html"
+
+
+@pytest.fixture(autouse=True)
+def _clean_env(monkeypatch):
+    for name in ("HUGGINGFACE_API_KEY", "HUGGINGFACE_API_TOKEN", "HF_TOKEN",
+                 "NVIDIA_API_KEY", "NVIDIA_MODEL", "GLUTEN_CHAT_PROVIDER"):
+        monkeypatch.delenv(name, raising=False)
+    yield
+
+
+# --------------------------------------------------------------- HuggingFace
+
+def _fresh_config(monkeypatch):
+    """get_config() is a singleton; clear it so each env change is read."""
+    import genesis_protocol.config as config_module
+
+    monkeypatch.setattr(config_module, "_config", None, raising=False)
+    return config_module.get_config()
+
+
+def test_hf_token_is_accepted_as_the_huggingface_key(monkeypatch):
+    monkeypatch.setenv("HF_TOKEN", "hf_space_token")
+    assert _fresh_config(monkeypatch).huggingface.api_key == "hf_space_token"
+
+
+def test_the_older_huggingface_names_still_win(monkeypatch):
+    monkeypatch.setenv("HF_TOKEN", "hf_lowest")
+    monkeypatch.setenv("HUGGINGFACE_API_TOKEN", "hf_middle")
+    assert _fresh_config(monkeypatch).huggingface.api_key == "hf_middle"
+    monkeypatch.setenv("HUGGINGFACE_API_KEY", "hf_highest")
+    assert _fresh_config(monkeypatch).huggingface.api_key == "hf_highest"
+
+
+# -------------------------------------------------------------------- NVIDIA
+
+def test_nvidia_is_configured_by_a_key_and_a_default_model(monkeypatch):
+    from genesis_protocol.ai.providers.openai_compatible import NvidiaProvider
+
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-x")
+    provider = NvidiaProvider()
+    assert provider.is_configured() is True
+    assert provider.get_default_model() == NvidiaProvider.DEFAULT_MODEL
+    assert NvidiaProvider.DEFAULT_MODEL == "nvidia/nemotron-3.5-lightning-30b-a3b"
+
+
+def test_nvidia_model_can_be_overridden(monkeypatch):
+    from genesis_protocol.ai.providers.openai_compatible import NvidiaProvider
+
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-x")
+    monkeypatch.setenv("NVIDIA_MODEL", "nvidia/some-other-model")
+    assert NvidiaProvider().get_default_model() == "nvidia/some-other-model"
+
+
+def test_no_key_still_means_not_configured():
+    from genesis_protocol.ai.providers.openai_compatible import NvidiaProvider
+
+    assert NvidiaProvider().is_configured() is False
+
+
+def test_a_null_content_reply_reads_reasoning_content(monkeypatch):
+    """The NIM models answer this way; reading only content lost the answer."""
+    from genesis_protocol.ai.providers.openai_compatible import NvidiaProvider
+    from genesis_protocol.ai.providers.base_provider import AIRequest
+
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-x")
+    provider = NvidiaProvider()
+
+    class FakeResponse:
+        status_code = 200
+        text = "{}"
+
+        def json(self):
+            return {"choices": [{"message": {"content": None,
+                                             "reasoning_content": "namaste"},
+                                 "finish_reason": "stop"}],
+                    "model": provider.DEFAULT_MODEL,
+                    "usage": {"total_tokens": 3}}
+
+    class FakeClient:
+        async def post(self, *args, **kwargs):
+            return FakeResponse()
+
+    import genesis_protocol.ai.providers.openai_compatible as compatible
+
+    monkeypatch.setattr(compatible, "loop_safe_client",
+                        lambda *args, **kwargs: FakeClient(), raising=True)
+    result = asyncio.run(provider.generate(AIRequest(
+        model=provider.DEFAULT_MODEL, messages=[{"role": "user", "content": "hi"}])))
+    assert result.content == "namaste"
+
+
+# ------------------------------------------------------------------ identity
+
+def test_identity_names_the_real_problem(monkeypatch):
+    from genesis_protocol.agentic import identity
+
+    class KeyedProvider:
+        ENV_VAR = "SOME_SERVICE_API_KEY"
+        ENV_VARS = ()
+
+        def is_configured(self):
+            return False
+
+        def get_default_model(self):
+            return "m"
+
+    class BareProvider:
+        def is_configured(self):
+            return False
+
+        def get_default_model(self):
+            return "m"
+
+    class Chain:
+        _providers = {"keyed": KeyedProvider(), "bare": BareProvider()}
+
+    monkeypatch.setenv("SOME_SERVICE_API_KEY", "present")
+    snapshot = {entry["name"]: entry for entry in identity._provider_snapshot(Chain())}
+    assert "key is set" in snapshot["keyed"]["reason"]
+    assert "SOME_SERVICE_API_KEY" in snapshot["keyed"]["reason"]
+    assert snapshot["bare"]["reason"] == "no credential configured"
+
+
+# ------------------------------------------------------------ chat provider
+
+def test_a_preferred_provider_is_passed_to_the_chain(monkeypatch):
+    from genesis_protocol.ai.agent import GenesisAgent
+    from genesis_protocol.ai.provider_chain import AICallResult
+
+    captured = {}
+
+    class FakeChain:
+        async def call(self, **kwargs):
+            captured.update(kwargs)
+            return AICallResult(success=False, error="stop here")
+
+    agent = GenesisAgent.__new__(GenesisAgent)
+    agent.provider_chain = FakeChain()
+    agent._get_system_prompt = lambda user_id=0: "system"
+
+    monkeypatch.setenv("GLUTEN_CHAT_PROVIDER", "openai")
+    asyncio.run(agent._process_normal("hi", ""))
+    assert captured["preferred_provider"] == "openai"
+
+    captured.clear()
+    monkeypatch.delenv("GLUTEN_CHAT_PROVIDER")
+    asyncio.run(agent._process_normal("hi", ""))
+    assert captured["preferred_provider"] is None
+
+
+# --------------------------------------------------------------- chat page
+
+def test_the_chat_page_can_generate_an_image():
+    html = TEMPLATE.read_text()
+    assert "api/image/generate" in html
+    assert "IMAGE_COMMAND" in html
+    assert "addImage" in html
+    assert "imageBtn" in html
+
+
+def test_the_image_path_handles_a_401_like_the_chat_path():
+    html = TEMPLATE.read_text()
+    image_block = html[html.index("async function sendImageRequest"):html.index("function addImage")]
+    assert "res.status === 401" in image_block
+    assert "window.location.href = '/login'" in image_block
+
+
+def test_the_chat_page_still_has_no_hardcoded_model():
+    html = TEMPLATE.read_text()
+    for name in ("Groq", "LLama", "gemini-2.5", "gpt-4"):
+        assert name not in html
+
+
+# ------------------------------------------------------------- nvidia probe
+
+def test_the_probe_asks_for_a_token_when_the_model_list_is_public(monkeypatch):
+    from genesis_protocol.integrations import provider_probe
+
+    calls = []
+
+    class Ok:
+        status = 200
+
+        def read(self):
+            return b'{"data": [{"id": "nvidia/nemotron-3.5-lightning-30b-a3b"}]}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_urlopen(request, timeout=None):
+        calls.append(request.full_url)
+        if request.full_url.endswith("/chat/completions"):
+            return Ok()
+        return Ok()
+
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-x")
+    monkeypatch.setattr(provider_probe.urllib.request, "urlopen", fake_urlopen)
+    report = provider_probe.probe("nvidia")
+    assert any(url.endswith("/chat/completions") for url in calls)
+    assert report["ok"] is True
+    assert report["public"] is True

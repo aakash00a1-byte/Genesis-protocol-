@@ -457,10 +457,14 @@ class GenesisAgent:
         messages.append({"role": "user", "content": query})
         
         # Call provider chain
+        # GLUTEN_CHAT_PROVIDER is the owner's way to say which provider should
+        # answer first. Unset means the scoring engine decides, as before.
+        preferred = (os.environ.get("GLUTEN_CHAT_PROVIDER") or "").strip() or None
         result = await self.provider_chain.call(
             messages=messages,
             user_input=query,
-            bypass_scoring=False
+            bypass_scoring=False,
+            preferred_provider=preferred,
         )
         
         # FIX: If provider returned None content, create fallback response
