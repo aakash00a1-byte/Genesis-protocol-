@@ -261,6 +261,87 @@ def journal_write(state: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     return entry
 
 
+def memory_write() -> Dict[str, Any]:
+    """Keep what was discovered, as durable memory with its source.
+
+    The memory page sat at zero because nothing ever wrote to it: discovery read
+    headlines and threw the text away. Each headline becomes a memory at
+    ``verification="hypothesis"`` with its URL as provenance - never "verified",
+    because a headline is a claim, not a fact we established.
+    """
+    from genesis_protocol.agentic.memory import get_agent_memory
+
+    store = get_agent_memory()
+    written, skipped = 0, 0
+    seen = {str(item.get("content", "")).strip()
+            for item in store.list_memories(0, kind="discovery")}
+    for entry in _tail(DISCOVERY_FILE, 6)[::-1]:
+        title = (entry.get("title") or "").strip()
+        if not title:
+            continue
+        if title[:500] in seen:
+            skipped += 1
+            continue
+        try:
+            store.remember(
+                user_id=0,
+                content=title[:500],
+                kind="discovery",
+                approved=True,
+                source="agent",  # MEMORY_SOURCES: user|owner|agent|task|reflection|import
+                verification="hypothesis",
+                confidence=0.4,
+                origin="work_loop.discovery_scan",
+                provenance={"url": entry.get("url", ""), "topic": entry.get("topic", ""),
+                            "label": entry.get("label", ""), "ts": entry.get("ts", "")},
+            )
+            seen.add(title[:500])
+            written += 1
+        except Exception:  # noqa: BLE001 - a duplicate or a refusal is not a crash
+            skipped += 1
+    return {"written": written, "skipped": skipped,
+            "memories": len(store.list_memories(0))}
+
+
+def mission_run() -> Dict[str, Any]:
+    """Run the newest planned mission, but only when the owner opted in.
+
+    ``GLUTEN_MISSION_AUTORUN=1`` is the owner's consent, exactly like
+    ``GLUTEN_WORK_LOOP``. Without it this reports why it did nothing - it never
+    runs a mission on its own initiative.
+    """
+    import os
+
+    if (os.environ.get("GLUTEN_MISSION_AUTORUN", "0").strip().lower()
+            not in {"1", "true", "yes", "on"}):
+        return {"success": True, "ran": False,
+                "reason": "GLUTEN_MISSION_AUTORUN is not enabled (owner approval required)"}
+
+    from genesis_protocol.mission.manager import MissionManager
+    from genesis_protocol.mission.planner import plan
+
+    record = (_tail(MISSION_FILE, 1) or [None])[-1]
+    if not record:
+        return {"success": True, "ran": False, "reason": "no mission has been planned yet"}
+
+    mission = plan(record["mission_id"], record["goal"])
+
+    def runner(task):
+        # Only read-only, local kinds run unattended. Anything else is reported
+        # as needing the owner rather than silently skipped as if it succeeded.
+        spec = JOBS.get(getattr(task, "kind", "") or "")
+        if spec is None:
+            return {"success": False, "error": "this step needs the owner"}
+        return spec["fn"]()
+
+    manager = MissionManager()
+    outcome = manager.run_mission(mission, owner_approved=True, runner=runner)
+    return {"success": True, "ran": True, "mission_id": record["mission_id"],
+            "status": outcome.get("status"), "steps_used": outcome.get("steps_used"),
+            "tasks": len(mission.tasks),
+            "progress": (outcome.get("progress") or {}).get("percent")}
+
+
 def skill_audit() -> Dict[str, Any]:
     """Prove which skills can actually run, instead of listing names.
 
@@ -318,6 +399,8 @@ JOBS: Dict[str, Dict[str, Any]] = {
     "provider_probe": {"fn": provider_probe_job, "cooldown": 1800, "network": True},
     "journal_write": {"fn": journal_write, "cooldown": 900, "network": False},
     "skill_audit": {"fn": skill_audit, "cooldown": 3600, "network": False},
+    "memory_write": {"fn": memory_write, "cooldown": 300, "network": False},
+    "mission_run": {"fn": mission_run, "cooldown": 900, "network": False},
     "project_advance": {"fn": project_advance, "cooldown": 120, "network": False},
     # The system's own maintenance checks, interleaved so a minute of the loop is
     # never wasted waiting for a network cooldown to expire.

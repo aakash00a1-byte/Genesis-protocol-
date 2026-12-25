@@ -6370,6 +6370,46 @@ def api_projects_advance():
     return jsonify(project_advance())
 
 
+def _snapshot_secret_ok() -> bool:
+    """Shared-secret gate for the snapshot endpoints.
+
+    Degrades like the Telegram gate: no secret configured means allowed, so an
+    existing deployment keeps working; with one set, a wrong header is refused.
+    """
+    expected = (os.environ.get('GLUTEN_SNAPSHOT_SECRET')
+                or os.environ.get('TELEGRAM_WEBHOOK_SECRET') or '').strip()
+    if not expected:
+        return True
+    supplied = (request.headers.get('X-Genesis-Secret') or '').strip()
+    return bool(supplied) and hmac.compare_digest(supplied, expected)
+
+
+@app.route('/api/knowledge/graph/export', methods=['GET'])
+def api_knowledge_graph_export():
+    """The graph as JSON, for the snapshot job. Secret-gated, never mutated."""
+    if not _snapshot_secret_ok():
+        return jsonify({'error': 'secret required'}), 401
+    from genesis_protocol.knowledge.graph import get_knowledge_graph
+
+    payload = get_knowledge_graph().export_data()
+    payload['nodes'] = payload['nodes'][:20000]
+    payload['edges'] = payload['edges'][:60000]
+    return jsonify(payload)
+
+
+@app.route('/api/knowledge/graph/snapshot', methods=['POST'])
+@login_required
+def api_knowledge_graph_snapshot():
+    """Write the graph to disk now. Owner-only, and it only writes a file."""
+    user_id = session['user_id']
+    if not _is_owner(user_id):
+        return jsonify({'error': 'only the owner may write a snapshot'}), 403
+    from genesis_protocol.knowledge import snapshot
+    from genesis_protocol.knowledge.graph import get_knowledge_graph
+
+    return jsonify(snapshot.save_local(get_knowledge_graph()))
+
+
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     debug = os.environ.get('FLASK_DEBUG', 'false').lower() == 'true'
