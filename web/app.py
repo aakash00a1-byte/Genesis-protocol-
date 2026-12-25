@@ -6410,6 +6410,21 @@ def api_knowledge_graph_snapshot():
     return jsonify(snapshot.save_local(get_knowledge_graph()))
 
 
+@app.route('/api/memory/system', methods=['GET'])
+@login_required
+def api_memory_system():
+    """What the system itself kept (user_id 0), separate from a user's own memory.
+
+    Per-user memory stays scoped to the caller; this is the loop's own record of
+    what it read, and it is read-only here.
+    """
+    from genesis_protocol.agentic.memory import get_agent_memory
+
+    limit = min(int(request.args.get('limit', 50) or 50), 200)
+    items = get_agent_memory().list_memories(0)[:limit]
+    return jsonify({'count': len(items), 'memories': items})
+
+
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     debug = os.environ.get('FLASK_DEBUG', 'false').lower() == 'true'

@@ -236,9 +236,12 @@ class BackgroundRunner:
             self.status_data.allowed += 1
             self.status_data.last_action = item.id
             self.status_data.last_reason = "ok" if ok else result.get("error", "failed")
+            # Keep the job's own numbers, not just success: "ok" with no detail
+            # cannot be checked, and a memory job that wrote nothing looked
+            # identical to one that wrote ten.
+            scalar = (str, int, float, bool, type(None))
             self.status_data.last_result = {
-                k: v for k, v in result.items() if k in ("success", "error", "healthy", "read_only",
-                                                        "findings", "severity", "ok", "idle")
+                k: v for k, v in list(result.items())[:10] if isinstance(v, scalar)
             }
         self._journal("background_tick", allowed=True, reason=item.id, detail={
             "kind": item.kind, "success": ok,

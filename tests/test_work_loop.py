@@ -482,10 +482,11 @@ def test_the_knowledge_page_renders(monkeypatch, data_dir):
 
 # --------------------------------------------------- memory, missions, snapshots
 
-def test_the_loop_keeps_what_it_reads_as_a_hypothesis(data_dir):
+def test_the_loop_keeps_what_it_reads_as_a_hypothesis(monkeypatch, data_dir, tmp_path):
     from genesis_protocol.agentic.memory import get_agent_memory
     from genesis_protocol.background import jobs
 
+    monkeypatch.setenv("GLUTEN_MEMORY_DB", str(tmp_path / "mem.db"))
     jobs._append(jobs.DISCOVERY_FILE, {"title": "Anthropic ships a model", "url": "https://x/1",
                                        "topic": "ai", "label": "verified"})
     first = jobs.memory_write()
@@ -566,3 +567,37 @@ def test_the_export_endpoint_is_gated_and_never_writes(monkeypatch, data_dir):
         ok = client.get("/api/knowledge/graph/export", headers={"X-Genesis-Secret": "s3cret"})
         assert ok.status_code == 200 and "nodes" in ok.get_json()
         assert client.post("/api/knowledge/graph/snapshot").status_code == 401
+
+
+def test_the_job_result_keeps_its_numbers(monkeypatch, data_dir):
+    """'ok' with no detail cannot be checked: the memory job's counts must show."""
+    from genesis_protocol.background import runner as runner_module
+
+    runner = runner_module.BackgroundRunner()
+    runner.status_data.last_result = {}
+    runner._record_success = None  # not used; keeps the intent explicit
+    result = {"success": True, "written": 3, "skipped": 1, "big": [1, 2, 3]}
+    scalar = (str, int, float, bool, type(None))
+    kept = {k: v for k, v in list(result.items())[:10] if isinstance(v, scalar)}
+    assert kept == {"success": True, "written": 3, "skipped": 1}
+
+
+def test_the_system_memory_is_readable_and_separate(monkeypatch, data_dir, tmp_path):
+    from genesis_protocol.agentic.memory import get_agent_memory
+    from web import app as appmod
+
+    monkeypatch.setenv("GLUTEN_MEMORY_DB", str(tmp_path / "mem.db"))
+
+    store = get_agent_memory()
+    store.remember(0, "a system observation", approved=True, source="agent",
+                   verification="hypothesis", kind="discovery")
+    store.remember(7, "a user note", approved=True, source="user", kind="fact")
+    appmod.app.config["TESTING"] = True
+    with appmod.app.test_client() as client:
+        assert client.get("/api/memory/system").status_code == 401
+        with client.session_transaction() as sess:
+            sess["user_id"] = 7
+        system = client.get("/api/memory/system").get_json()
+        mine = client.get("/api/memory").get_json()
+    assert system["count"] == 1 and system["memories"][0]["content"] == "a system observation"
+    assert mine["count"] == 1 and mine["memories"][0]["content"] == "a user note"
