@@ -698,3 +698,13 @@ def test_every_page_carries_the_live_strip():
         for page in ("/tools", "/agents", "/files", "/voice", "/roles", "/roadmap"):
             body = client.get(page).data
             assert b"liveStrip" in body, page
+
+
+def test_the_public_snapshot_never_carries_memory():
+    """The graph branch is public; user memory must not be published there."""
+    from pathlib import Path
+
+    workflow = Path(".github/workflows/graph-snapshot.yml").read_text()
+    assert "/api/knowledge/graph/export" in workflow
+    assert "/api/state/export" not in workflow, "state (memory) must not go to a public branch"
+    assert "state_snapshot" not in workflow
