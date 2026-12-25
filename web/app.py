@@ -6349,6 +6349,27 @@ def api_knowledge_graph_search():
 
 
 
+@app.route('/api/projects', methods=['GET'])
+@login_required
+def api_projects():
+    """Projects, their typed tasks, and the evidence each task produced."""
+    from genesis_protocol.project.store import get_project_engine
+
+    return jsonify(get_project_engine().stats())
+
+
+@app.route('/api/projects/advance', methods=['POST'])
+@login_required
+def api_projects_advance():
+    """Run the next open task now. Owner-only: it spends the loop's budget."""
+    user_id = session['user_id']
+    if not _is_owner(user_id):
+        return jsonify({'error': 'only the owner may advance a project'}), 403
+    from genesis_protocol.background.jobs import project_advance
+
+    return jsonify(project_advance())
+
+
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     debug = os.environ.get('FLASK_DEBUG', 'false').lower() == 'true'

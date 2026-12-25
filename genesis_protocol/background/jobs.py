@@ -31,6 +31,7 @@ FEED_FILE = DATA_DIR / "work_feed.jsonl"
 DISCOVERY_FILE = DATA_DIR / "discoveries.jsonl"
 MISSION_FILE = DATA_DIR / "mission_proposals.jsonl"
 HEALTH_FILE = DATA_DIR / "provider_health.jsonl"
+SKILL_FILE = DATA_DIR / "skill_audit.jsonl"
 STATE_FILE = DATA_DIR / "work_state.json"
 
 TOPICS = [
@@ -260,6 +261,49 @@ def journal_write(state: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     return entry
 
 
+def skill_audit() -> Dict[str, Any]:
+    """Prove which skills can actually run, instead of listing names.
+
+    A skill declares the tools it needs. A declared tool that no registry can
+    resolve means the skill cannot run, and saying "30 skills" without that is
+    the overclaim this audit exists to stop.
+    """
+    from genesis_protocol.skills import get_skill_registry
+    from genesis_protocol.tools.skill_tools import tools_for_skill
+
+    registry = get_skill_registry()
+    runnable, blocked = [], []
+    for skill in registry.list_all_skills():
+        declared = list(getattr(skill, "tools", []) or [])
+        if not declared:
+            blocked.append({"skill": skill.name, "missing": [], "reason": "declares no tools"})
+            continue
+        resolved = tools_for_skill(skill.name)
+        missing = [tool for tool in declared if tool not in resolved]
+        if missing:
+            blocked.append({"skill": skill.name, "missing": missing, "reason": "unresolved tools"})
+        else:
+            runnable.append(skill.name)
+    report = {"ts": _utcnow(), "total": len(runnable) + len(blocked),
+              "runnable": len(runnable), "blocked": len(blocked),
+              "blocked_detail": blocked[:20]}
+    _append(SKILL_FILE, report)
+    return report
+
+
+def project_advance() -> Dict[str, Any]:
+    """Run one typed task of the active project and keep the evidence."""
+    from genesis_protocol.project.store import get_project_engine
+
+    def runner(kind: str):
+        spec = JOBS.get(kind)
+        if spec is None:
+            return None
+        return spec["fn"]
+
+    return get_project_engine().advance(runner)
+
+
 def _read_only(name: str) -> Callable[[], Dict[str, Any]]:
     """Reuse the canonical read-only probe as a job, not a copy of it."""
     from genesis_protocol.background.work import READ_ONLY_JOBS
@@ -273,6 +317,8 @@ JOBS: Dict[str, Dict[str, Any]] = {
     "mission_propose": {"fn": mission_propose, "cooldown": 600, "network": False},
     "provider_probe": {"fn": provider_probe_job, "cooldown": 1800, "network": True},
     "journal_write": {"fn": journal_write, "cooldown": 900, "network": False},
+    "skill_audit": {"fn": skill_audit, "cooldown": 3600, "network": False},
+    "project_advance": {"fn": project_advance, "cooldown": 120, "network": False},
     # The system's own maintenance checks, interleaved so a minute of the loop is
     # never wasted waiting for a network cooldown to expire.
     "diagnostics_scan": {"fn": lambda: _read_only("diagnostics_scan")(),

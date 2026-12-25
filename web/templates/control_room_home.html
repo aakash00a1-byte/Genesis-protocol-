@@ -376,6 +376,34 @@
             </div>
         </article>
 
+        <article class="live-card">
+            <div class="live-head">
+                <span class="live-title">Projects · typed tasks</span>
+                <span class="live-pill is-quiet" id="projectState">reading…</span>
+            </div>
+            <div class="live-bars" id="projectBars">
+                <div class="live-empty">Reading the project store…</div>
+            </div>
+            <div class="live-feed" id="projectTasks" style="margin-top:12px"></div>
+            <div class="live-actions">
+                <button class="live-btn" id="advanceBtn" type="button">advance one task</button>
+                <span class="live-source" id="advanceResult"></span>
+            </div>
+            <p class="live-source">a task is done only when its job succeeded</p>
+        </article>
+
+        <article class="live-card">
+            <div class="live-head">
+                <span class="live-title">Skills · what can actually run</span>
+                <span class="live-pill is-quiet" id="skillState">reading…</span>
+            </div>
+            <div class="live-bars" id="skillBars">
+                <div class="live-empty">No audit yet — the loop runs one every hour.</div>
+            </div>
+            <div class="live-feed" id="skillBlocked" style="margin-top:12px"></div>
+            <p class="live-source">a declared tool that does not resolve means the skill cannot run</p>
+        </article>
+
         <article class="live-card live-card--wide">
             <div class="live-head">
                 <span class="live-title">Provider health · last real request</span>
@@ -515,6 +543,50 @@
             '<span>' + fmt(m.tasks) + ' tasks</span><span>' + escapeHtml(m.mission_id || '') + '</span></div></div>'
         ).join('') : '<div class="live-empty">No mission planned yet. The loop plans one every 10 minutes.</div>';
 
+        // projects
+        const projects = (d.projects && d.projects.projects) || [];
+        const projectBars = projects.map(p => ({ label: p.name, value: p.done + '/' + p.tasks }));
+        if (projects.length) {
+            const maxTasks = Math.max(...projects.map(p => p.tasks)) || 1;
+            renderBars($('projectBars'), projects.map(p => ({ label: p.name, value: p.done, extra: p.tasks })));
+            $('projectBars').querySelectorAll('.live-bar').forEach((row, i) => {
+                const p = projects[i];
+                row.querySelector('.live-bar__meta').textContent = p.done + '/' + p.tasks;
+                row.querySelector('.live-bar__fill').style.width = Math.max(3, Math.round(p.done / maxTasks * 100)) + '%';
+            });
+            setPill($('projectState'), projects.reduce((n, p) => n + (p.tasks - p.done), 0) + ' open',
+                'is-live');
+        } else {
+            $('projectBars').innerHTML = '<div class="live-empty">No project yet.</div>';
+            setPill($('projectState'), 'none', 'is-quiet');
+        }
+        const recent = (d.projects && d.projects.recent) || [];
+        $('projectTasks').innerHTML = recent.length ? recent.slice(0, 5).map(task =>
+            '<div class="live-item"><div class="live-item__title">' + escapeHtml(task.title) + '</div>' +
+            '<div class="live-item__meta"><span class="live-tag ' +
+            (task.status === 'done' ? 'is-verified' : (task.status === 'blocked' ? 'is-developing' : 'is-unverified')) +
+            '">' + escapeHtml(task.status) + '</span><span>' + escapeHtml(task.kind) + '</span></div></div>'
+        ).join('') : '<div class="live-empty">No task has run yet.</div>';
+
+        // skills
+        const skills = d.skills;
+        if (skills && skills.total) {
+            renderBars($('skillBars'), [
+                { label: 'runnable', value: skills.runnable },
+                { label: 'blocked', value: skills.blocked },
+            ]);
+            setPill($('skillState'), skills.runnable + '/' + skills.total + ' runnable',
+                skills.runnable ? 'is-live' : 'is-idle');
+            const blocked = skills.blocked_detail || [];
+            $('skillBlocked').innerHTML = blocked.length ? blocked.slice(0, 4).map(item =>
+                '<div class="live-item"><div class="live-item__title">' + escapeHtml(item.skill) + '</div>' +
+                '<div class="live-item__meta"><span class="live-tag is-unverified">' +
+                escapeHtml((item.missing || []).join(', ') || item.reason) + '</span></div></div>'
+            ).join('') : '<div class="live-empty">Every skill resolves its tools.</div>';
+        } else {
+            setPill($('skillState'), 'no audit yet', 'is-quiet');
+        }
+
         // provider health
         const health = d.provider_health;
         if (health && health.providers) {
@@ -548,6 +620,17 @@
     $('loopBtn').addEventListener('click', async () => {
         const out = await post('/api/work/loop?action=start');
         $('loopActionResult').textContent = out && out.error ? out.error : 'loop started';
+        load();
+    });
+
+    $('advanceBtn').addEventListener('click', async () => {
+        $('advanceBtn').disabled = true;
+        $('advanceResult').textContent = 'advancing…';
+        const out = await post('/api/projects/advance');
+        $('advanceResult').textContent = out && out.error
+            ? out.error
+            : (out && out.advanced ? out.task + ' · ' + (out.ok ? 'done' : 'failed') : 'nothing open');
+        $('advanceBtn').disabled = false;
         load();
     });
 

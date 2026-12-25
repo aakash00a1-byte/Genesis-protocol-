@@ -378,3 +378,75 @@ def test_the_work_interval_beats_the_old_name(monkeypatch):
 
     monkeypatch.delenv("GLUTEN_BACKGROUND_INTERVAL_S")
     assert service.interval_s() == service.DEFAULT_INTERVAL_S
+
+
+# ---------------------------------------------------------------- projects
+
+def test_a_project_task_is_done_only_when_its_job_succeeded(monkeypatch, tmp_path):
+    from genesis_protocol.project.store import ProjectEngine
+
+    engine = ProjectEngine(str(tmp_path / "projects.db"))
+    engine.ensure_default()
+    runners = {"discovery_scan": lambda: {"success": True, "stored": 2},
+               "knowledge_extract": lambda: {"success": False, "error": "feed down"}}
+    first = engine.advance(lambda kind: runners.get(kind))
+    second = engine.advance(lambda kind: runners.get(kind))
+    assert first["ok"] is True
+    assert second["ok"] is False
+    assert engine.stats()["projects"][0]["done"] == 1
+
+
+def test_an_unknown_task_kind_is_blocked_never_completed(tmp_path):
+    from genesis_protocol.project.store import ProjectEngine
+
+    engine = ProjectEngine(str(tmp_path / "p.db"))
+    engine.create("x", "g", [("do something undefined", "not_a_job")])
+    result = engine.advance(lambda kind: None)
+    assert result["advanced"] is False
+    assert "no runner" in result["reason"]
+    stats = engine.stats()
+    assert stats["projects"][0]["done"] == 0
+    assert stats["recent"][0]["status"] == "blocked"
+
+
+def test_the_default_project_names_only_real_jobs(tmp_path):
+    from genesis_protocol.background.jobs import JOBS
+    from genesis_protocol.project.store import DEFAULT_PROJECT
+
+    for title, kind in DEFAULT_PROJECT["tasks"]:
+        assert kind in JOBS, f"{title} names '{kind}', which is not a job"
+
+
+def test_the_skill_audit_reports_what_cannot_run(data_dir):
+    from genesis_protocol.background import jobs
+
+    report = jobs.skill_audit()
+    assert report["total"] >= 1
+    assert report["runnable"] + report["blocked"] == report["total"]
+    for item in report["blocked_detail"]:
+        assert item["reason"], "a blocked skill must say why"
+
+
+def test_status_carries_projects_and_skills(monkeypatch, data_dir, tmp_path):
+    from genesis_protocol.background import service
+    from genesis_protocol.project import store as store_module
+
+    monkeypatch.setattr(store_module, "_engine", None)
+    monkeypatch.setenv("GLUTEN_PROJECT_DB", str(tmp_path / "proj.db"))
+    monkeypatch.setenv("GLUTEN_WORK_LOOP", "0")
+    report = service.status()
+    assert report["projects"]["projects"][0]["name"] == "genesis-self-maintenance"
+    assert "skills" in report
+
+
+def test_advancing_a_project_is_owner_only():
+    from web import app as appmod
+
+    appmod.app.config["TESTING"] = True
+    with appmod.app.test_client() as client:
+        assert client.post("/api/projects/advance").status_code == 401
+        assert client.get("/api/projects").status_code == 401
+        with client.session_transaction() as sess:
+            sess["user_id"] = 2
+        assert client.post("/api/projects/advance").status_code == 403
+        assert client.get("/api/projects").status_code == 200
