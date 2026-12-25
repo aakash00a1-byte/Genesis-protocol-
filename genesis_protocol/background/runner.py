@@ -76,6 +76,7 @@ class BackgroundRunner:
         max_consecutive_failures: int = DEFAULT_MAX_CONSECUTIVE_FAILURES,
         executor: Optional[Callable[[WorkItem], Dict[str, Any]]] = None,
         dispatcher: Optional[Any] = None,
+        observer: Optional[Callable[[Dict[str, Any]], None]] = None,
     ):
         self.interval_s = max(MIN_INTERVAL_S, float(interval_s))
         self._gate = gate
@@ -86,6 +87,8 @@ class BackgroundRunner:
         self.max_consecutive_failures = max(1, int(max_consecutive_failures))
         self._executor = executor
         self.dispatcher = dispatcher
+        # Called after a successful tick; a mirror hook must never break the loop.
+        self.observer: Optional[Callable[[Dict[str, Any]], None]] = observer
 
         self.status_data = RunnerStatus(interval_s=self.interval_s)
         self._stop_event = threading.Event()
@@ -249,10 +252,21 @@ class BackgroundRunner:
         if ok:
             with self._status_lock:
                 self.status_data.consecutive_failures = 0
+            self._notify(result)
             self._dispatch()
         else:
             self._record_failure(result.get("error", "job failed"))
         return self._save({"ok": ok, "action": item.id, "result": result})
+
+    def _notify(self, result: Dict[str, Any]) -> None:
+        """Tell the observer a tick succeeded. Its failure is recorded, not raised."""
+        if self.observer is None:
+            return
+        try:
+            self.observer(result)
+        except Exception as exc:  # noqa: BLE001
+            self._journal("background_observer_failed", allowed=False,
+                          reason=f"{type(exc).__name__}: {exc}")
 
     def _dispatch(self) -> None:
         """Spend one allowed tick on handing the agent one bounded order.
@@ -376,8 +390,21 @@ def get_background_runner() -> BackgroundRunner:
                 max_consecutive_failures=failures,
                 source=GenesisWorkSource(),
                 dispatcher=_build_dispatcher(),
+                observer=_build_observer(),
             )
         return _runner
+
+
+def _build_observer() -> Optional[Callable[[Dict[str, Any]], None]]:
+    """Mirror state after progress. Off with GLUTEN_PROGRESS_MIRROR=0."""
+    if os.getenv("GLUTEN_PROGRESS_MIRROR", "1").strip() in ("0", "false", "False"):
+        return None
+    try:
+        from genesis_protocol.background.progress_mirror import get_progress_mirror
+
+        return get_progress_mirror()
+    except Exception:  # noqa: BLE001 - a missing mirror must not stop the loop
+        return None
 
 
 def _build_dispatcher() -> Optional[Any]:

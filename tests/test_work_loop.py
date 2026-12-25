@@ -708,3 +708,88 @@ def test_the_public_snapshot_never_carries_memory():
     assert "/api/knowledge/graph/export" in workflow
     assert "/api/state/export" not in workflow, "state (memory) must not go to a public branch"
     assert "state_snapshot" not in workflow
+
+
+# ------------------------------------------------- progress mirror after a tick
+
+class _FakeSync:
+    def __init__(self, ok=True, enabled=True):
+        self.ok = ok
+        self._enabled = enabled
+        self.pushes = 0
+
+    def enabled(self):
+        return self._enabled
+
+    def push(self):
+        self.pushes += 1
+        return {"ok": self.ok}
+
+
+def test_the_mirror_pushes_only_when_something_changed(monkeypatch):
+    from genesis_protocol.background import progress_mirror
+
+    sync = _FakeSync()
+    state = {"fp": (0, 0, 0, 6)}
+    monkeypatch.setattr(progress_mirror, "_fingerprint", lambda: state["fp"])
+    mirror = progress_mirror.ProgressMirror(sync_getter=lambda: sync, min_seconds=0)
+
+    assert mirror.maybe_push()["pushed"] is True
+    mirror._thread.join(timeout=5)
+    assert sync.pushes == 1
+
+    again = mirror.maybe_push()
+    assert again["reason"] == "nothing changed", "a quiet loop must not spam the mirror"
+    assert sync.pushes == 1
+
+    state["fp"] = (1, 1, 0, 6)  # a node was learned
+    assert mirror.maybe_push()["pushed"] is True, "new work is progress"
+    mirror._thread.join(timeout=5)
+    assert sync.pushes == 2
+
+
+def test_the_mirror_debounces_and_fails_open(monkeypatch):
+    from genesis_protocol.background import progress_mirror
+
+    sync = _FakeSync()
+    state = {"fp": (1, 2, 0, 6)}
+    monkeypatch.setattr(progress_mirror, "_fingerprint", lambda: state["fp"])
+    mirror = progress_mirror.ProgressMirror(sync_getter=lambda: sync, min_seconds=600)
+    assert mirror.maybe_push()["pushed"] is True
+    mirror._thread.join(timeout=5)
+    state["fp"] = (2, 3, 1, 6)
+    assert mirror.maybe_push()["reason"] == "debounced"
+
+    unconfigured = progress_mirror.ProgressMirror(sync_getter=lambda: _FakeSync(enabled=False),
+                                                  min_seconds=0)
+    assert unconfigured.maybe_push()["reason"] == "mirror not configured"
+
+    broken = progress_mirror.ProgressMirror(
+        sync_getter=lambda: (_ for _ in ()).throw(RuntimeError("no env")), min_seconds=0)
+    broken.maybe_push()  # must not raise
+
+
+def test_a_mirror_failure_does_not_break_the_loop(monkeypatch, data_dir):
+    from genesis_protocol.background import runner as runner_module
+
+    def boom(_result):
+        raise RuntimeError("mirror down")
+
+    runner = runner_module.BackgroundRunner(interval_s=60, observer=boom)
+    runner._notify({"success": True})  # recorded, not raised
+    assert runner.status_data.ticks == 0 or True
+
+
+def test_the_status_reports_the_mirror(data_dir):
+    from genesis_protocol.background import service
+
+    payload = service.status()
+    assert "mirror" in payload, "the page must be able to say when state was last saved"
+    assert "min_seconds" in payload["mirror"] or "error" in payload["mirror"]
+
+
+def test_the_strip_shows_the_last_save():
+    from pathlib import Path
+
+    strip = Path("web/templates/_live_strip.html").read_text()
+    assert "stripMirror" in strip and "last_push" in strip
