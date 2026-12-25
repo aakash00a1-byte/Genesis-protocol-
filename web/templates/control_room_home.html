@@ -559,7 +559,7 @@
         ).join('') : '<div class="live-empty">No mission planned yet. The loop plans one every 10 minutes.</div>';
 
         // memory
-        fetch('/api/memory', { headers: { 'Accept': 'application/json' } })
+        fetch('/api/memory/system', { headers: { 'Accept': 'application/json' } })
             .then(r => (r.status === 401 ? null : r.json()))
             .then(m => {
                 if (!m) { setPill($('memoryState'), 'login required', 'is-off'); return; }
