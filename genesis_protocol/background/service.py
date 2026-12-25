@@ -95,8 +95,16 @@ def status() -> Dict[str, Any]:
         "discoveries": jobs._tail(jobs.DISCOVERY_FILE, 12)[::-1],
         "missions": jobs._tail(jobs.MISSION_FILE, 5)[::-1],
         "provider_health": (jobs._tail(jobs.HEALTH_FILE, 1) or [None])[-1],
+        "skills": (jobs._tail(jobs.SKILL_FILE, 1) or [None])[-1],
         "graph": graph,
     }
+    try:
+        from genesis_protocol.project.store import get_project_engine
+
+        payload["projects"] = get_project_engine().stats()
+    except Exception as exc:  # noqa: BLE001 - a broken project store must not break the page
+        payload["projects"] = {"projects": [], "open_tasks": 0, "error": type(exc).__name__}
+
     if enabled():
         try:
             runner = get_runner()
