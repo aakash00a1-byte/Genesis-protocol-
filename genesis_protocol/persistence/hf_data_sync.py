@@ -119,7 +119,7 @@ def _classify(exc: BaseException) -> str:
         return "permission denied"
     name = type(exc).__name__
     code = getattr(exc, "code", None)
-    if name == "HTTPError" and isinstance(code, int):
+    if isinstance(code, int):
         return {
             401: "token rejected",
             403: "token lacks write access",
@@ -130,6 +130,8 @@ def _classify(exc: BaseException) -> str:
         return "network error"
     if isinstance(exc, ValueError):
         return "unreadable response"
+    if isinstance(exc, KeyError):
+        return "backup repo response incomplete"
     return "unexpected error"
 
 
@@ -143,6 +145,7 @@ class DataSyncStatus:
     last_push_files: int = 0
     last_push_bytes: int = 0
     last_error: Optional[str] = None
+    last_attempt: Optional[str] = None
     skipped: List[str] = field(default_factory=list)
     pruned: List[str] = field(default_factory=list)
     running: bool = False
@@ -157,10 +160,19 @@ class DataSyncStatus:
             "last_push_files": self.last_push_files,
             "last_push_bytes": self.last_push_bytes,
             "last_error": self.last_error,
+            "last_attempt": self.last_attempt,
             "skipped": list(self.skipped),
             "pruned": list(self.pruned),
             "background": self.running,
         }
+
+
+class _TransportError(RuntimeError):
+    """An HTTP failure from huggingface.co, with the code kept as data."""
+
+    def __init__(self, code: int, detail: str = "") -> None:
+        super().__init__(f"http {code}: {detail[:200]}")
+        self.code = code
 
 
 class HFTransport:
@@ -186,9 +198,10 @@ class HFTransport:
             with urllib.request.urlopen(req, timeout=self._timeout) as resp:
                 return resp.status, resp.read()
         except urllib.error.HTTPError as exc:
-            # "http 400" alone cannot be acted on: carry the body the API sent.
+            # The body stays in the log; the status exposes the code only.
             detail = exc.read()[:400].decode("utf-8", errors="replace")
-            raise RuntimeError(f"http {exc.code}: {detail}") from exc
+            logger.warning("hf api %s %s -> %s: %s", req.get_method(), url, exc.code, detail)
+            raise _TransportError(exc.code, detail) from exc
 
     def commit(self, files: Dict[str, bytes], summary: str) -> Dict:
         lines = [json.dumps({"key": "header", "value": {"summary": summary}})]
@@ -355,6 +368,7 @@ class DataSync:
 
     # -- push -----------------------------------------------------------
     def push(self) -> Dict:
+        self._status.last_attempt = _now()
         if not self._status.enabled:
             return {"ok": False, "reason": "disabled", **self._status.to_dict()}
         with self._lock:

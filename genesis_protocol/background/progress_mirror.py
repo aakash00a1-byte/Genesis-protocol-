@@ -101,13 +101,15 @@ class ProgressMirror:
         except Exception as exc:  # noqa: BLE001
             self.last_result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
         with self._lock:
-            self.last_push = time.time()
             self.pushes += 1
+            # A failed push is not a save: the strip must not claim one.
             if self.last_result.get("ok", True):
+                self.last_push = time.time()
                 self._last_fingerprint = fingerprint
 
     def status(self) -> Dict[str, Any]:
         return {"pushes": self.pushes, "last_push": self.last_push,
+                "last_ok": bool(self.last_result.get("ok", False)),
                 "min_seconds": self.min_seconds, "last_result": self.last_result,
                 "running": bool(self._thread and self._thread.is_alive())}
 

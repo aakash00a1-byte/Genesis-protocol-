@@ -488,3 +488,42 @@ def test_the_http_error_carries_the_body(monkeypatch):
         assert "413" in str(exc)
     else:
         raise AssertionError("a refused commit must raise")
+
+
+def test_a_refused_commit_is_classified_not_generic(monkeypatch):
+    """'unexpected error' is what hid the 413 for days."""
+    import urllib.error
+
+    from genesis_protocol.persistence.hf_data_sync import DataSync, HFTransport
+
+    transport = HFTransport("t", "x/y")
+    monkeypatch.setattr("urllib.request.urlopen",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            urllib.error.HTTPError("u", 413, "too large", {}, None)))
+    sync = DataSync(transport, repo="x/y", root=".")
+    sync._status.enabled = True
+    sync.snapshot = lambda: {"genesis.db": b"a" * 10}
+    result = sync.push()
+    assert result["ok"] is False
+    assert result["reason"] == "push failed: http 413", result["reason"]
+
+
+def test_a_refused_push_never_claims_a_save(monkeypatch):
+    from genesis_protocol.background import progress_mirror
+
+    class Failing:
+        pushes = 0
+
+        def enabled(self):
+            return True
+
+        def push(self):
+            self.pushes += 1
+            return {"ok": False, "reason": "http 413"}
+
+    monkeypatch.setattr(progress_mirror, "_fingerprint", lambda: (1, 1, 0, 6))
+    mirror = progress_mirror.ProgressMirror(sync_getter=Failing, min_seconds=0)
+    mirror.maybe_push()
+    mirror._thread.join(timeout=5)
+    assert mirror.last_push is None, "a failed push must not look like a save"
+    assert mirror.status()["last_ok"] is False
