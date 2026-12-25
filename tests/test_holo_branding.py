@@ -27,10 +27,13 @@ def test_no_year_branding_in_the_shell_or_holo_docs():
     assert not offenders, f"{FORBIDDEN} still appears in: {offenders}"
 
 
-def test_knowledge_stats_count_a_map_or_a_number():
-    """The endpoint returns nodes as a map and edges as a number; a bare
-    `.length` made the page print NaN."""
+def test_knowledge_stats_come_from_the_live_graph():
+    """The page used to read /api/knowledge, whose nodes were a map and edges a
+    number, and a bare `.length` printed NaN. It now reads the graph the work
+    loop writes, where both are plain numbers - so a `.length` on them would be
+    NaN again, and the legacy endpoint must not be read at all."""
     page = (ROOT / "web" / "templates" / "knowledge.html").read_text()
-    assert "st.total_nodes" in page and "st.total_edges" in page
-    assert "function size(" in page
-    assert "nodes.length" not in page
+    assert "/api/knowledge/graph" in page
+    assert "/api/knowledge/search" not in page
+    assert "d.nodes" in page and "d.edges" in page
+    assert "nodes.length" not in page and "edges.length" not in page

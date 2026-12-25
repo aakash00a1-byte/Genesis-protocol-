@@ -450,3 +450,31 @@ def test_advancing_a_project_is_owner_only():
             sess["user_id"] = 2
         assert client.post("/api/projects/advance").status_code == 403
         assert client.get("/api/projects").status_code == 200
+
+
+def test_the_knowledge_page_reads_the_graph_the_loop_writes():
+    """It used to read /api/knowledge, a store nothing writes, so it showed 0."""
+    html = (ROOT / "web" / "templates" / "knowledge.html").read_text()
+    assert "/api/knowledge/graph" in html
+    assert "/api/knowledge/graph/search" in html
+    assert "/api/knowledge/search" not in html
+    assert html.count("{% block scripts %}") == 1
+    # an empty graph must explain itself instead of showing a bare zero
+    assert "Nothing learned yet" in html
+
+
+def test_the_knowledge_page_renders(monkeypatch, data_dir):
+    from genesis_protocol.knowledge import graph as graph_module
+    from web import app as appmod
+
+    store = KnowledgeGraph(str(data_dir / "graph.db"))
+    store.learn(["Groq", "Cerebras"], source="s")
+    monkeypatch.setattr(graph_module, "_instance", store)
+    appmod.app.config["TESTING"] = True
+    with appmod.app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess["user_id"] = 1
+        response = client.get("/knowledge")
+        body = client.get("/api/knowledge/graph").get_json()
+    assert response.status_code == 200
+    assert body["nodes"] == 2
