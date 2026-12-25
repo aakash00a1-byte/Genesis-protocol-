@@ -57,8 +57,20 @@ def get_runner():
     return get_background_runner()
 
 
+def restore_graph() -> Dict[str, Any]:
+    """Fill an empty graph from a snapshot, so a restart does not erase learning."""
+    from genesis_protocol.knowledge import snapshot
+    from genesis_protocol.knowledge.graph import get_knowledge_graph
+
+    try:
+        return snapshot.restore(get_knowledge_graph())
+    except Exception as exc:  # noqa: BLE001 - a bad snapshot must not stop the app
+        return {"restored": False, "reason": f"{type(exc).__name__}: {exc}"}
+
+
 def ensure_running() -> Dict[str, Any]:
     """Start the loop if the owner enabled it and it is not already running."""
+    restore_graph()
     if not enabled():
         return {"running": False, "reason": "GLUTEN_WORK_LOOP=0 (disabled by the owner)"}
     runner = get_runner()

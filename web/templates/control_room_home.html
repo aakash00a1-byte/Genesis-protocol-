@@ -378,6 +378,21 @@
 
         <article class="live-card">
             <div class="live-head">
+                <span class="live-title">Memory · what it kept</span>
+                <span class="live-pill is-quiet" id="memoryState">reading…</span>
+            </div>
+            <div class="live-bars" id="memoryBars">
+                <div class="live-empty">Reading durable memory…</div>
+            </div>
+            <div class="live-actions">
+                <button class="live-btn" id="snapshotBtn" type="button">save graph snapshot</button>
+                <span class="live-source" id="snapshotResult"></span>
+            </div>
+            <p class="live-source">headlines are kept as hypotheses, never as verified facts</p>
+        </article>
+
+        <article class="live-card">
+            <div class="live-head">
                 <span class="live-title">Projects · typed tasks</span>
                 <span class="live-pill is-quiet" id="projectState">reading…</span>
             </div>
@@ -543,6 +558,22 @@
             '<span>' + fmt(m.tasks) + ' tasks</span><span>' + escapeHtml(m.mission_id || '') + '</span></div></div>'
         ).join('') : '<div class="live-empty">No mission planned yet. The loop plans one every 10 minutes.</div>';
 
+        // memory
+        fetch('/api/memory', { headers: { 'Accept': 'application/json' } })
+            .then(r => (r.status === 401 ? null : r.json()))
+            .then(m => {
+                if (!m) { setPill($('memoryState'), 'login required', 'is-off'); return; }
+                const items = m.memories || [];
+                const byKind = {};
+                items.forEach(item => { byKind[item.kind || 'other'] = (byKind[item.kind || 'other'] || 0) + 1; });
+                renderBars($('memoryBars'), Object.keys(byKind).map(k => ({ label: k, value: byKind[k] })));
+                setPill($('memoryState'), items.length + ' kept', items.length ? 'is-live' : 'is-quiet');
+                if (!items.length) {
+                    $('memoryBars').innerHTML = '<div class="live-empty">Nothing kept yet. The loop writes a memory for each headline it reads, within a minute.</div>';
+                }
+            })
+            .catch(() => setPill($('memoryState'), 'unreachable', 'is-off'));
+
         // projects
         const projects = (d.projects && d.projects.projects) || [];
         const projectBars = projects.map(p => ({ label: p.name, value: p.done + '/' + p.tasks }));
@@ -621,6 +652,14 @@
         const out = await post('/api/work/loop?action=start');
         $('loopActionResult').textContent = out && out.error ? out.error : 'loop started';
         load();
+    });
+
+    $('snapshotBtn').addEventListener('click', async () => {
+        $('snapshotBtn').disabled = true;
+        $('snapshotResult').textContent = 'writing…';
+        const out = await post('/api/knowledge/graph/snapshot');
+        $('snapshotResult').textContent = out && out.error ? out.error : 'saved ' + out.nodes + ' nodes';
+        $('snapshotBtn').disabled = false;
     });
 
     $('advanceBtn').addEventListener('click', async () => {

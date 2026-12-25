@@ -478,3 +478,91 @@ def test_the_knowledge_page_renders(monkeypatch, data_dir):
         body = client.get("/api/knowledge/graph").get_json()
     assert response.status_code == 200
     assert body["nodes"] == 2
+
+
+# --------------------------------------------------- memory, missions, snapshots
+
+def test_the_loop_keeps_what_it_reads_as_a_hypothesis(data_dir):
+    from genesis_protocol.agentic.memory import get_agent_memory
+    from genesis_protocol.background import jobs
+
+    jobs._append(jobs.DISCOVERY_FILE, {"title": "Anthropic ships a model", "url": "https://x/1",
+                                       "topic": "ai", "label": "verified"})
+    first = jobs.memory_write()
+    second = jobs.memory_write()
+    assert first["written"] == 1
+    assert second["written"] == 0, "the same headline must not be stored twice"
+    stored = get_agent_memory().list_memories(0, kind="discovery")
+    assert stored and stored[0]["verification"] == "hypothesis", "a headline is not a fact"
+    assert stored[0]["source"] == "agent"
+
+
+def test_memory_is_never_written_as_verified(data_dir):
+    from genesis_protocol.agentic.memory import MemoryRejected, get_agent_memory
+
+    with pytest.raises(MemoryRejected):
+        get_agent_memory().remember(0, "claim", approved=True, source="agent",
+                                    verification="verified")
+
+
+def test_a_mission_does_not_run_without_the_owner_switch(monkeypatch, data_dir):
+    from genesis_protocol.background import jobs
+
+    monkeypatch.delenv("GLUTEN_MISSION_AUTORUN", raising=False)
+    result = jobs.mission_run()
+    assert result["ran"] is False
+    assert "owner approval" in result["reason"]
+
+
+def test_an_opted_in_mission_runs_and_reports_its_status(monkeypatch, data_dir):
+    from genesis_protocol.background import jobs
+
+    monkeypatch.setenv("GLUTEN_MISSION_AUTORUN", "1")
+    assert jobs.mission_run()["ran"] is False, "nothing planned yet"
+    jobs.mission_propose()
+    result = jobs.mission_run()
+    assert result["ran"] is True
+    assert result["status"] in {"complete", "needs_attention", "failed", "blocked"}
+    assert result["steps_used"] >= 1
+
+
+def test_a_graph_snapshot_round_trips(tmp_path):
+    from genesis_protocol.knowledge import snapshot
+    from genesis_protocol.knowledge.graph import KnowledgeGraph
+
+    source = KnowledgeGraph(str(tmp_path / "a.db"))
+    source.learn(["Groq", "Cerebras", "Mistral"], source="s1")
+    source.learn(["Groq", "Cerebras"], source="s2")
+    saved = snapshot.save_local(source, tmp_path / "snap.json")
+    assert saved["nodes"] == 3
+
+    target = KnowledgeGraph(str(tmp_path / "b.db"))
+    restored = snapshot.restore(target, path=tmp_path / "snap.json", url="http://127.0.0.1:1/no")
+    assert restored["restored"] is True and restored["nodes"] == 3
+    assert target.stats()["top"][0]["mentions"] == 2, "mention counts survive"
+    assert snapshot.restore(target, path=tmp_path / "snap.json")["restored"] is False
+
+
+def test_a_broken_snapshot_is_ignored_not_fatal(tmp_path):
+    from genesis_protocol.knowledge import snapshot
+    from genesis_protocol.knowledge.graph import KnowledgeGraph
+
+    (tmp_path / "snap.json").write_text("{not json")
+    graph = KnowledgeGraph(str(tmp_path / "c.db"))
+    result = snapshot.restore(graph, path=tmp_path / "snap.json", url="http://127.0.0.1:1/no")
+    assert result["restored"] is False
+
+
+def test_the_export_endpoint_is_gated_and_never_writes(monkeypatch, data_dir):
+    from web import app as appmod
+
+    appmod.app.config["TESTING"] = True
+    monkeypatch.delenv("GLUTEN_SNAPSHOT_SECRET", raising=False)
+    monkeypatch.delenv("TELEGRAM_WEBHOOK_SECRET", raising=False)
+    with appmod.app.test_client() as client:
+        assert client.get("/api/knowledge/graph/export").status_code == 200
+        monkeypatch.setenv("GLUTEN_SNAPSHOT_SECRET", "s3cret")
+        assert client.get("/api/knowledge/graph/export").status_code == 401
+        ok = client.get("/api/knowledge/graph/export", headers={"X-Genesis-Secret": "s3cret"})
+        assert ok.status_code == 200 and "nodes" in ok.get_json()
+        assert client.post("/api/knowledge/graph/snapshot").status_code == 401

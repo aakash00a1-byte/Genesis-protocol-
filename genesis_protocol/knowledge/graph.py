@@ -149,6 +149,76 @@ class KnowledgeGraph:
         return {"nodes": nodes, "edges": edges, "kinds": kinds, "relations": relations,
                 "top": top, "path": str(self.path)}
 
+    # -- snapshots ---------------------------------------------------------
+    def export_data(self) -> Dict[str, Any]:
+        """Everything needed to rebuild this graph elsewhere."""
+        with self._lock:
+            nodes = [dict(row) for row in self._conn.execute(
+                "SELECT name, kind, first_seen, last_seen, mentions, source, detail FROM nodes")]
+            edges = [dict(row) for row in self._conn.execute(
+                "SELECT src, dst, relation, weight, last_seen, source FROM edges")]
+        return {"exported_at": time.time(), "nodes": nodes, "edges": edges}
+
+    def import_data(self, payload: Dict[str, Any], merge: bool = True) -> Dict[str, int]:
+        """Rebuild from a snapshot. Idempotent: an existing node gains a mention.
+
+        ``merge=False`` replaces the contents, which is only safe on an empty or
+        discarded database.
+        """
+        nodes = payload.get("nodes") or []
+        edges = payload.get("edges") or []
+        if not merge:
+            with self._lock:
+                self._conn.execute("DELETE FROM edges")
+                self._conn.execute("DELETE FROM nodes")
+                self._conn.commit()
+        added_nodes = added_edges = 0
+        with self._lock:
+            for node in nodes:
+                name = str(node.get("name") or "").strip()[:120]
+                if len(name) < 2:
+                    continue
+                existing = self._conn.execute(
+                    "SELECT id, mentions FROM nodes WHERE name = ? AND kind = ?",
+                    (name, str(node.get("kind") or "entity"))).fetchone()
+                if existing is None:
+                    self._conn.execute(
+                        "INSERT INTO nodes (name, kind, first_seen, last_seen, mentions, source, detail)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (name, str(node.get("kind") or "entity"),
+                         float(node.get("first_seen") or time.time()),
+                         float(node.get("last_seen") or time.time()),
+                         int(node.get("mentions") or 1),
+                         str(node.get("source") or "")[:200],
+                         str(node.get("detail") or "")[:400]))
+                    added_nodes += 1
+                else:
+                    self._conn.execute(
+                        "UPDATE nodes SET mentions = MAX(mentions, ?), last_seen = MAX(last_seen, ?)"
+                        " WHERE id = ?",
+                        (int(node.get("mentions") or 1),
+                         float(node.get("last_seen") or time.time()), existing["id"]))
+            for edge in edges:
+                src, dst = str(edge.get("src") or ""), str(edge.get("dst") or "")
+                if not src or not dst or src == dst:
+                    continue
+                existing = self._conn.execute(
+                    "SELECT id FROM edges WHERE src = ? AND dst = ? AND relation = ?",
+                    (src, dst, str(edge.get("relation") or "co-occurs"))).fetchone()
+                if existing is None:
+                    self._conn.execute(
+                        "INSERT INTO edges (src, dst, relation, weight, last_seen, source)"
+                        " VALUES (?, ?, ?, ?, ?, ?)",
+                        (src, dst, str(edge.get("relation") or "co-occurs"),
+                         int(edge.get("weight") or 1),
+                         float(edge.get("last_seen") or time.time()),
+                         str(edge.get("source") or "")[:200]))
+                    added_edges += 1
+            self._conn.commit()
+            self._trim()
+        return {"nodes": added_nodes, "edges": added_edges,
+                "total_nodes": self.stats()["nodes"]}
+
     def search(self, query: str, limit: int = 20) -> List[Dict[str, Any]]:
         pattern = f"%{(query or '').strip()}%"
         with self._lock:
