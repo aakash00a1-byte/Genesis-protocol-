@@ -101,14 +101,17 @@ def test_push_sends_a_readable_sqlite_snapshot(workspace):
 
 
 def test_push_skips_files_over_the_cap(workspace):
-    big = workspace / "data" / "gluten_audit.jsonl"
+    """An oversized state file is skipped and named. The audit log is the one
+    exception: it is trimmed to its tail, because losing all history is worse
+    than losing the old end of it (see test_a_huge_audit_log_is_mirrored_as_its_tail)."""
+    big = workspace / "data" / "gluten_agents.json"
     big.write_bytes(b"x" * 2048)
     sync = DataSync(FakeTransport(), repo="owner/data", root=str(workspace), max_file_bytes=1024)
 
     sync.push()
 
     assert any("too large" in item for item in sync.status()["skipped"])
-    assert "data/gluten_audit.jsonl" not in sync.snapshot()
+    assert "data/gluten_agents.json" not in sync.snapshot()
 
 
 def test_push_reports_a_failure_instead_of_raising(workspace):
@@ -419,3 +422,69 @@ def test_pruning_never_touches_state_files(tmp_path):
     sync.push()
 
     assert transport.deleted == []
+
+
+def test_the_caps_sit_under_what_the_api_accepts():
+    """8 MB commits succeed on the live dataset, 12 MB returns 413."""
+    from genesis_protocol.persistence.hf_data_sync import (
+        DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_TOTAL_BYTES, DataSync,
+    )
+
+    assert DEFAULT_MAX_FILE_BYTES <= 8 * 1024 * 1024
+    assert DEFAULT_MAX_TOTAL_BYTES <= 8 * 1024 * 1024
+    sync = DataSync(None, repo="x/y", root=".")
+    assert sync._max_total <= 8 * 1024 * 1024, "the old 96 MB cap is what broke every push"
+
+
+def test_the_important_files_win_the_budget(workspace):
+    """The audit log grows without bound; the databases must be read first."""
+    from genesis_protocol.persistence.hf_data_sync import DataSync
+
+    import sqlite3
+
+    for name, size in (("genesis.db", 400), ("data/genesis_graph.db", 400)):
+        conn = sqlite3.connect(workspace / name)
+        conn.execute("CREATE TABLE t (v BLOB)")
+        conn.execute("INSERT INTO t VALUES (?)", (b"x" * size,))
+        conn.commit()
+        conn.close()
+    (workspace / "data" / "gluten_audit.jsonl").write_bytes(b"x" * 60_000)
+    # a real SQLite file is ~12 KB per database, so the budget must fit two of them
+    sync = DataSync(FakeTransport(), repo="owner/data", root=str(workspace),
+                    max_total_bytes=40_000)
+
+    payload = sync.snapshot()
+
+    assert "genesis.db" in payload
+    assert "data/genesis_graph.db" in payload, "a database must not lose to the log"
+    skipped = sync.status()["skipped"]
+    assert any("gluten_audit" in item for item in skipped), "the skipped log is named"
+
+
+def test_a_huge_audit_log_is_mirrored_as_its_tail(workspace):
+    from genesis_protocol.persistence.hf_data_sync import DataSync, TAIL_LINES
+
+    (workspace / "data" / "gluten_audit.jsonl").write_bytes(b'{"e": 1}\n' * (TAIL_LINES * 2))
+    sync = DataSync(FakeTransport(), repo="owner/data", root=str(workspace),
+                    max_file_bytes=1000)
+    payload = sync.snapshot()
+    assert "data/gluten_audit.jsonl" in payload, "history is trimmed, not dropped"
+    assert payload["data/gluten_audit.jsonl"].count(b"\n") == TAIL_LINES
+
+
+def test_the_http_error_carries_the_body(monkeypatch):
+    """'http 400' alone is undiagnosable, which is how a 413 hid for days."""
+    import urllib.error
+
+    from genesis_protocol.persistence.hf_data_sync import HFTransport
+
+    transport = HFTransport("t", "x/y")
+    monkeypatch.setattr("urllib.request.urlopen",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            urllib.error.HTTPError("u", 413, "too large", {}, None)))
+    try:
+        transport.commit({"a": b"b"}, "why")
+    except RuntimeError as exc:
+        assert "413" in str(exc)
+    else:
+        raise AssertionError("a refused commit must raise")
