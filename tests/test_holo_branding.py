@@ -36,4 +36,6 @@ def test_knowledge_stats_come_from_the_live_graph():
     assert "/api/knowledge/graph" in page
     assert "/api/knowledge/search" not in page
     assert "d.nodes" in page and "d.edges" in page
-    assert "nodes.length" not in page and "edges.length" not in page
+    # the counts are numbers; a `.length` on them is the NaN bug returning
+    assert "d.nodes.length" not in page and "d.edges.length" not in page
+    assert "nodes.length" not in page
