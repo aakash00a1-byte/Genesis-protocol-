@@ -58,12 +58,15 @@ def get_runner():
 
 
 def restore_graph() -> Dict[str, Any]:
-    """Fill an empty graph from a snapshot, so a restart does not erase learning."""
-    from genesis_protocol.knowledge import snapshot
-    from genesis_protocol.knowledge.graph import get_knowledge_graph
+    """Restore graph, projects and memory from a snapshot after a restart.
+
+    The name is kept for existing callers; it now restores the whole state,
+    because losing projects and memory on every rebuild was the same bug.
+    """
+    from genesis_protocol.persistence.state_snapshot import restore_state
 
     try:
-        return snapshot.restore(get_knowledge_graph())
+        return restore_state()
     except Exception as exc:  # noqa: BLE001 - a bad snapshot must not stop the app
         return {"restored": False, "reason": f"{type(exc).__name__}: {exc}"}
 

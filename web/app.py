@@ -6426,6 +6426,28 @@ def api_memory_system():
     return jsonify({'count': len(items), 'memories': items})
 
 
+@app.route('/api/state/export', methods=['GET'])
+def api_state_export():
+    """Graph + projects + memory as one snapshot. Secret-gated, read-only."""
+    if not _snapshot_secret_ok():
+        return jsonify({'error': 'secret required'}), 401
+    from genesis_protocol.persistence.state_snapshot import export_state
+
+    return jsonify(export_state())
+
+
+@app.route('/api/state/snapshot', methods=['POST'])
+@login_required
+def api_state_snapshot():
+    """Write graph + projects + memory to disk now. Owner-only."""
+    user_id = session['user_id']
+    if not _is_owner(user_id):
+        return jsonify({'error': 'only the owner may write a snapshot'}), 403
+    from genesis_protocol.persistence.state_snapshot import save_local
+
+    return jsonify(save_local())
+
+
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     debug = os.environ.get('FLASK_DEBUG', 'false').lower() == 'true'

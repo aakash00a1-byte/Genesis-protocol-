@@ -276,3 +276,29 @@
 @media (prefers-reduced-motion: reduce) {
     .live-card::after, .live-pill.is-live, .live-bar__fill, .live-item { animation: none; }
 }
+
+/* The shared strip: one implementation, every page. */
+.live-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 14px;
+    margin: 0 0 18px;
+    border: 1px solid var(--live-line, rgba(148, 163, 184, 0.22));
+    border-radius: 14px;
+    background: linear-gradient(90deg, rgba(56, 189, 248, 0.07), rgba(168, 85, 247, 0.06));
+    font-size: 12px;
+    letter-spacing: 0.02em;
+    color: var(--live-ink, #cbd5e1);
+}
+.live-strip__item b { color: var(--live-ink-strong, #e2e8f0); font-weight: 600; }
+.live-strip__link {
+    margin-left: auto;
+    color: var(--live-accent, #38bdf8);
+    text-decoration: none;
+}
+.live-strip__link:hover { text-decoration: underline; }
+@media (prefers-reduced-motion: reduce) {
+    .live-strip, .live-pulse { animation: none !important; }
+}

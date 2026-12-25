@@ -21,6 +21,9 @@
     --live-amber: #ffc46b;
     --live-red: #ff6b8a;
     --live-line: rgba(120, 200, 255, 0.18);
+    --live-ink: #cbd5e1;
+    --live-ink-strong: #e2e8f0;
+    --live-accent: #38bdf8;
     /* Written at runtime by holo-scene.js (pointer light and the reveal
        stagger). Declared here so every `var()` has a defined default and a
        page without JS still renders the intended still frame. */
