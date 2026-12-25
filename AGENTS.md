@@ -3660,3 +3660,72 @@ work. A timer that never started, over jobs that only read.
 Live proof on the Space: `graph 27 nodes / 37 edges`, top entities
 `Scientific American, Anthropic, The Guardian`, 8 labelled discoveries,
 `last_action: knowledge_extract`, `last_reason: ok`.
+
+## State that survives a restart (2026-11-24)
+
+The Space has no persistent disk. Two mechanisms, each with a different job:
+
+- **`genesis_protocol/persistence/hf_data_sync.py`** - mirrors whole files to the
+  **private** HF dataset `GenesisNo/genesis-data` (`GENESIS_BACKUP_REPO`,
+  `GENESIS_BACKUP_INTERVAL_SECONDS`, default 900, now 300 on the Space). Pulls
+  at boot (`_restore_state_on_boot`), pushes on a timer. `DEFAULT_FILES` now
+  carries `data/genesis_graph.db` and `data/genesis_projects.db` as well as
+  `genesis.db` and `data/gluten_memory.db`.
+- **`.github/workflows/graph-snapshot.yml`** - copies the **graph only** to the
+  `graph-snapshot` branch every 30 min; the Space restores it from
+  raw.githubusercontent at boot. No new secret needed.
+
+**Never publish memory to the public branch.** `/api/state/export` returns graph
+**plus memory plus projects**; memory is user data, so that endpoint is
+secret-gated and only ever feeds the private dataset. The workflow must keep
+calling `/api/knowledge/graph/export` (graph only - public news and entity
+names). `tests/test_work_loop.py::test_the_public_snapshot_never_carries_memory`
+pins this.
+
+**A periodic mirror loses up to one interval.** A restart restored 2 done tasks
+as 1 because the push happened before the second completed. That is lag, not a
+bug: shorten `GENESIS_BACKUP_INTERVAL_SECONDS` (300s on the Space) to narrow it.
+Do not claim a restart loses nothing.
+
+**`persistence/` already existed.** The first version of this work overwrote
+`genesis_protocol/persistence/__init__.py` and broke `from_env` (every
+`/api/backup/*` route and the boot restore). The package's `__init__` is the
+public surface of `hf_data_sync`; new state code goes in a sibling module
+(`state_snapshot.py`), never in that `__init__`. Check `git log -- <path>`
+before creating a package that "does not exist yet".
+
+## Missions actually complete (2026-11-24)
+
+`MissionTask` carries a **goal**, not a kind, so `mission_run`'s old
+`JOBS.get(task.kind)` matched nothing and the manager replanned forever
+("recover: recover: ..." -> `needs_attention`).
+
+- `jobs.kind_for_goal(goal)` maps a step's goal to a real job by keyword
+  (provider/model -> `provider_probe`, news -> `discovery_scan`,
+  knowledge/graph -> `knowledge_extract`, skill, health, memory, mission,
+  project). An unmatched goal returns `None` and the step reports
+  `needs_owner` - never guessed.
+- A job's own vocabulary (`ok`, `stored`, `written`) is normalised to
+  `success` (plus a `summary`) before `ResultVerifier` sees it. Without this a
+  job that ran was scored as a failed step, which is what caused the replan
+  storm.
+- Live result: `status=complete, progress=100.0, needs_owner=[]`.
+- Owner switch: `GLUTEN_MISSION_AUTORUN=1` (set on the Space). Off = the job
+  reports "owner approval required".
+
+## One live strip, every page (2026-11-24)
+
+`web/templates/_live_strip.html` renders ticks, interval, knowledge nodes,
+memories, runnable skills, planned missions, project progress and a heartbeat
+that names why the loop is parked. It is included by `tools`, `agents`, `files`,
+`voice`, `roles` and `roadmap` (and the Control Room has its own richer cards).
+
+Do not copy the strip into a page: include it. New palette tokens
+(`--live-ink`, `--live-ink-strong`, `--live-accent`) live in
+`web/static/css/genesis-ui.css` `:root`, because
+`tests/test_design_parity.py` fails on a token a stylesheet uses but nobody
+defines.
+
+Pages are guarded by two tests: `test_every_routed_page_answers` (a sidebar link
+that 404s is the "empty page" a user reports - `/roadmap` was exactly that) and
+`test_every_page_carries_the_live_strip`.
