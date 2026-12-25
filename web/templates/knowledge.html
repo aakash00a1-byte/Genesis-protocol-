@@ -26,51 +26,121 @@
 <script src="{{ url_for('static', filename='js/views.js', v=asset_version) }}"></script>
 <script>
 (function () {
+    /* This page used to read /api/knowledge, a legacy store nothing writes to,
+     * so it showed 0 nodes and every search came back empty while the work loop
+     * was filling a different graph. It now reads the graph the loop writes. */
     var results = document.getElementById('kResults');
+    var stats = document.getElementById('kStats');
     var timer = null;
-
-    /* /api/knowledge returns nodes as a map and edges as a number, so a bare
-     * .length is undefined and the counter printed NaN. Count either shape. */
-    function size(v) {
-        if (Array.isArray(v)) return v.length;
-        if (v && typeof v === 'object') return Object.keys(v).length;
-        return typeof v === 'number' && isFinite(v) ? v : 0;
-    }
+    var lastData = null;
 
     function tile(label, value) {
         var card = vx.el('div', 'vx-card vx-stat');
         var num = vx.el('div', 'vx-stat__num', '0');
         card.appendChild(num);
         card.appendChild(vx.el('div', 'vx-stat__label', label));
-        document.getElementById('kStats').appendChild(card);
+        stats.appendChild(card);
         vx.countUp(num, value);
+        return num;
     }
 
-    function render(items) {
+    function renderTop(top) {
         results.innerHTML = '';
-        if (!items.length) { vx.empty(results, 'No node matches', 'Try a shorter word.'); return; }
-        items.forEach(function (n) {
+        if (!top.length) {
+            vx.empty(results, 'Nothing learned yet',
+                     'The work loop reads public headlines and records the entities it finds. The first scan lands within a minute of a restart.');
+            return;
+        }
+        top.forEach(function (node) {
             var row = vx.el('div', 'vx-row');
             var left = vx.el('div');
-            var label = n.label || n.name || n.id || JSON.stringify(n).slice(0, 80);
-            left.appendChild(vx.el('div', '', label));
-            if (n.type) {
-                var m = vx.el('div', '', n.type);
-                m.style.cssText = 'font-size:11px;color:var(--muted,#94a3b8);margin-top:4px';
-                left.appendChild(m);
-            }
+            left.appendChild(vx.el('div', '', node.name));
+            var meta = vx.el('div', '', node.kind + ' · seen ' + node.mentions + 'x');
+            meta.style.cssText = 'font-size:11px;color:var(--muted,#94a3b8);margin-top:4px';
+            left.appendChild(meta);
             row.appendChild(left);
-            row.appendChild(vx.el('span', 'vx-tag', n.id ? String(n.id).slice(0, 10) : 'node'));
+            var chip = vx.el('span', 'vx-tag', 'neighbours');
+            chip.style.cursor = 'pointer';
+            chip.addEventListener('click', function () { showNeighbours(node.name); });
+            row.appendChild(chip);
             results.appendChild(row);
         });
     }
 
+    function showNeighbours(name) {
+        vx.skeletons(results, 2);
+        vx.fetch('/api/knowledge/graph/search?q=' + encodeURIComponent(name))
+            .then(function (d) {
+                var edges = (d.neighbours && d.neighbours.edges) || [];
+                results.innerHTML = '';
+                var head = vx.el('div', 'vx-row');
+                head.appendChild(vx.el('div', '', name + ' — ' + edges.length + ' relation(s)'));
+                results.appendChild(head);
+                if (!edges.length) {
+                    vx.empty(results, 'No relation yet', 'This entity was named alone in its source.');
+                    return;
+                }
+                edges.forEach(function (edge) {
+                    var row = vx.el('div', 'vx-row');
+                    var other = edge.src === name ? edge.dst : edge.src;
+                    var left = vx.el('div');
+                    left.appendChild(vx.el('div', '', other));
+                    var meta = vx.el('div', '', edge.relation + ' · weight ' + edge.weight);
+                    meta.style.cssText = 'font-size:11px;color:var(--muted,#94a3b8);margin-top:4px';
+                    left.appendChild(meta);
+                    row.appendChild(left);
+                    results.appendChild(row);
+                });
+            })
+            .catch(function (err) { vx.empty(results, 'Could not read neighbours', err.message); });
+    }
+
     function search(q) {
-        if (!q) { vx.empty(results, 'Type to search', 'Results appear as you type.'); return; }
+        if (!q) { renderTop((lastData && lastData.top) || []); return; }
         vx.skeletons(results, 3);
-        vx.fetch('/api/knowledge/search?q=' + encodeURIComponent(q))
-            .then(function (d) { render(d.results || []); })
+        vx.fetch('/api/knowledge/graph/search?q=' + encodeURIComponent(q))
+            .then(function (d) {
+                var matches = d.matches || [];
+                results.innerHTML = '';
+                if (!matches.length) {
+                    vx.empty(results, 'No entity matches', 'The graph only holds what the loop actually read.');
+                    return;
+                }
+                matches.forEach(function (node) {
+                    var row = vx.el('div', 'vx-row');
+                    var left = vx.el('div');
+                    left.appendChild(vx.el('div', '', node.name));
+                    var meta = vx.el('div', '', node.kind + ' · seen ' + node.mentions + 'x');
+                    meta.style.cssText = 'font-size:11px;color:var(--muted,#94a3b8);margin-top:4px';
+                    left.appendChild(meta);
+                    row.appendChild(left);
+                    var chip = vx.el('span', 'vx-tag', 'neighbours');
+                    chip.style.cursor = 'pointer';
+                    chip.addEventListener('click', function () { showNeighbours(node.name); });
+                    row.appendChild(chip);
+                    results.appendChild(row);
+                });
+            })
             .catch(function (err) { vx.empty(results, 'Search failed', err.message); });
+    }
+
+    function load() {
+        vx.fetch('/api/knowledge/graph')
+            .then(function (d) {
+                lastData = d;
+                if (!stats.childElementCount) {
+                    tile('nodes', d.nodes || 0);
+                    tile('edges', d.edges || 0);
+                } else {
+                    var nums = stats.querySelectorAll('.vx-stat__num');
+                    if (nums[0]) nums[0].textContent = String(d.nodes || 0);
+                    if (nums[1]) nums[1].textContent = String(d.edges || 0);
+                }
+                if (!document.getElementById('kQ').value.trim()) {
+                    renderTop(d.top || []);
+                }
+            })
+            .catch(function (err) { vx.empty(results, 'Could not read the graph', err.message); });
     }
 
     document.getElementById('kQ').addEventListener('input', function () {
@@ -79,14 +149,8 @@
         timer = setTimeout(function () { search(q); }, 320);
     });
 
-    vx.fetch('/api/knowledge').then(function (d) {
-        var st = d.stats || {};
-        var nodes = typeof st.total_nodes === 'number' ? st.total_nodes : size(d.nodes);
-        var edges = typeof st.total_edges === 'number' ? st.total_edges : size(d.edges);
-        tile('nodes', nodes);
-        tile('edges', edges);
-        vx.empty(results, 'Type to search', 'Results appear as you type.');
-    }).catch(function (err) { vx.empty(results, 'Could not read the graph', err.message); });
+    load();
+    setInterval(load, 10000);
 })();
 </script>
 {% endblock %}
