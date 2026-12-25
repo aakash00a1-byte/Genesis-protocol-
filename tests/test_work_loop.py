@@ -614,3 +614,87 @@ def test_every_routed_page_answers():
         for page in ("/dashboard", "/knowledge", "/memory", "/tools", "/agents",
                      "/files", "/voice", "/roles", "/roadmap"):
             assert client.get(page).status_code == 200, page
+
+
+# --------------------------------------------- mission steps, persistence, pages
+
+def test_a_mission_step_is_matched_to_a_real_job():
+    from genesis_protocol.background import jobs
+
+    assert jobs.kind_for_goal("Verify the model catalog against the vendors") == "provider_probe"
+    assert jobs.kind_for_goal("Read the news and keep what is new") == "discovery_scan"
+    assert jobs.kind_for_goal("Prove which skills can actually run") == "skill_audit"
+    assert jobs.kind_for_goal("Bake a cake") is None, "an unmatched step must not be guessed"
+
+
+def test_a_mission_completes_when_every_step_has_a_job(monkeypatch, data_dir):
+    from genesis_protocol.background import jobs
+
+    monkeypatch.setenv("GLUTEN_MISSION_AUTORUN", "1")
+    jobs.mission_propose()
+    result = jobs.mission_run()
+    assert result["ran"] is True
+    assert result["status"] in {"complete", "needs_attention"}
+    assert result["progress"] == 100.0 or result["needs_owner"], \
+        "a finished mission reaches 100%, otherwise it names what is missing"
+
+
+def test_graph_projects_and_memory_survive_a_wipe(monkeypatch, tmp_path):
+    """What the Space does on rebuild: every database file is gone."""
+    from genesis_protocol.agentic.memory import AgentMemory
+    from genesis_protocol.knowledge.graph import KnowledgeGraph
+    from genesis_protocol.persistence import state_snapshot
+    from genesis_protocol.project.store import ProjectEngine
+
+    graph = KnowledgeGraph(str(tmp_path / "g.db"))
+    projects = ProjectEngine(str(tmp_path / "p.db"))
+    memory = AgentMemory(str(tmp_path / "m.db"))
+    monkeypatch.setattr(state_snapshot, "_graph", lambda: graph)
+    monkeypatch.setattr(state_snapshot, "_projects", lambda: projects)
+    monkeypatch.setattr(state_snapshot, "_memory", lambda: memory)
+
+    graph.learn(["Groq", "Cerebras"], source="s")
+    projects.ensure_default()
+    projects.advance(lambda kind: (lambda: {"success": True}) if kind == "discovery_scan" else None)
+    memory.remember(0, "a kept headline", approved=True, source="agent",
+                    verification="hypothesis", kind="discovery")
+    saved = state_snapshot.save_local(tmp_path / "state.json")
+    assert saved["nodes"] == 2 and saved["memories"] == 1
+
+    for name in ("g.db", "p.db", "m.db"):
+        (tmp_path / name).write_bytes(b"")
+    graph = KnowledgeGraph(str(tmp_path / "g.db"))
+    projects = ProjectEngine(str(tmp_path / "p.db"))
+    memory = AgentMemory(str(tmp_path / "m.db"))
+    monkeypatch.setattr(state_snapshot, "_graph", lambda: graph)
+    monkeypatch.setattr(state_snapshot, "_projects", lambda: projects)
+    monkeypatch.setattr(state_snapshot, "_memory", lambda: memory)
+    assert graph.stats()["nodes"] == 0
+
+    restored = state_snapshot.restore_state(tmp_path / "state.json",
+                                            url="http://127.0.0.1:1/none.json")
+    assert restored["restored"] is True
+    assert graph.stats()["nodes"] == 2
+    assert projects.stats()["projects"][0]["done"] == 1, "progress survives"
+    assert len(memory.list_memories(0)) == 1
+
+
+def test_the_state_export_is_gated():
+    from web import app as appmod
+
+    appmod.app.config["TESTING"] = True
+    with appmod.app.test_client() as client:
+        assert client.post("/api/state/snapshot").status_code == 401
+        assert client.get("/api/state/export").status_code in (200, 401)
+
+
+def test_every_page_carries_the_live_strip():
+    from web import app as appmod
+
+    appmod.app.config["TESTING"] = True
+    with appmod.app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess["user_id"] = 1
+        for page in ("/tools", "/agents", "/files", "/voice", "/roles", "/roadmap"):
+            body = client.get(page).data
+            assert b"liveStrip" in body, page

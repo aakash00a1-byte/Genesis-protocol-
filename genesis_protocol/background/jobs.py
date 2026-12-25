@@ -303,6 +303,40 @@ def memory_write() -> Dict[str, Any]:
             "memories": len(store.list_memories(0))}
 
 
+GOAL_JOBS = (
+    ("provider", "provider_probe"),
+    ("model", "provider_probe"),
+    ("news", "discovery_scan"),
+    ("headline", "discovery_scan"),
+    ("discover", "discovery_scan"),
+    ("knowledge", "knowledge_extract"),
+    ("graph", "knowledge_extract"),
+    ("entit", "knowledge_extract"),
+    ("skill", "skill_audit"),
+    ("health", "diagnostics_scan"),
+    ("diagnostic", "diagnostics_scan"),
+    ("memory", "memory_write"),
+    ("remember", "memory_write"),
+    ("mission", "mission_propose"),
+    ("plan", "mission_propose"),
+    ("project", "project_advance"),
+    ("task", "project_advance"),
+)
+
+
+def kind_for_goal(goal: str) -> Optional[str]:
+    """The job a mission step's goal is asking for, or None if nothing matches.
+
+    Keyword matching, not intent detection: an unmatched step is reported as
+    needing the owner instead of being run as something it is not.
+    """
+    text = (goal or "").lower()
+    for needle, job in GOAL_JOBS:
+        if needle in text and job in JOBS:
+            return job
+    return None
+
+
 def mission_run() -> Dict[str, Any]:
     """Run the newest planned mission, but only when the owner opted in.
 
@@ -327,18 +361,33 @@ def mission_run() -> Dict[str, Any]:
     mission = plan(record["mission_id"], record["goal"])
 
     def runner(task):
-        # Only read-only, local kinds run unattended. Anything else is reported
-        # as needing the owner rather than silently skipped as if it succeeded.
-        spec = JOBS.get(getattr(task, "kind", "") or "")
+        # MissionTask carries a goal, not a kind, so the step is matched to a
+        # real job by what it asks for. A step nothing matches needs the owner -
+        # reported as such, never counted as done.
+        name = kind_for_goal(task.goal)
+        spec = JOBS.get(name) if name else None
         if spec is None:
-            return {"success": False, "error": "this step needs the owner"}
-        return spec["fn"]()
+            return {"success": False, "needs_owner": True,
+                    "error": f"no job matches '{task.goal[:80]}'"}
+        result = dict(spec["fn"]() or {})
+        # Jobs report their own vocabulary (ok, stored, written...). The mission
+        # verifier asks for "success", so normalise rather than let a job that
+        # ran be counted as a failed step - that is what produced the endless
+        # "recover:" retries.
+        if "success" not in result:
+            if "ok" in result:
+                result["success"] = bool(result["ok"])
+            else:
+                result["success"] = not bool(result.get("error"))
+        result.setdefault("summary", f"{task.goal}: {name} ran")
+        return result
 
     manager = MissionManager()
     outcome = manager.run_mission(mission, owner_approved=True, runner=runner)
+    waiting = [task.goal[:80] for task in mission.tasks if task.status != "done"]
     return {"success": True, "ran": True, "mission_id": record["mission_id"],
             "status": outcome.get("status"), "steps_used": outcome.get("steps_used"),
-            "tasks": len(mission.tasks),
+            "tasks": len(mission.tasks), "needs_owner": waiting[:3],
             "progress": (outcome.get("progress") or {}).get("percent")}
 
 

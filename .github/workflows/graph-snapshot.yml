@@ -25,7 +25,7 @@ jobs:
           SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
         run: |
           set -euo pipefail
-          code=$(curl -sS -o /tmp/graph.json -w '%{http_code}' -H "X-Genesis-Secret: ${SECRET}" --max-time 60 "${SPACE_URL}/api/knowledge/graph/export")
+          code=$(curl -sS -o /tmp/graph.json -w '%{http_code}' -H "X-Genesis-Secret: ${SECRET}" --max-time 60 "${SPACE_URL}/api/state/export")
           echo "export -> HTTP ${code}"
           # A skip must skip the publish too: an earlier version exited 0 here,
           # and the next step then committed Flask's 404 page as the snapshot.
@@ -33,7 +33,7 @@ jobs:
             echo "::error::export refused (HTTP ${code}); a 401 means the shared secret differs between the Space and this repo"
             exit 1
           fi
-          nodes=$(python3 -c "import json;print(len(json.load(open('/tmp/graph.json')).get('nodes') or []))")
+          nodes=$(python3 -c "import json;print(len((json.load(open('/tmp/graph.json')).get('graph') or {}).get('nodes') or []))")
           echo "nodes=${nodes}"
           if [ "${nodes}" = "0" ]; then
             echo "::warning::empty graph - refusing to overwrite a good snapshot with nothing"
@@ -46,7 +46,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          api="https://api.github.com/repos/${REPO}/contents/data/graph_snapshot.json"
+          api="https://api.github.com/repos/${REPO}/contents/data/state_snapshot.json"
           sha=$(curl -sS -H "Authorization: Bearer ${GH_TOKEN}" "${api}?ref=graph-snapshot" | jq -r '.sha // ""')
           jq -n --arg m "chore(graph): snapshot from the live Space" --arg c "$(base64 -w0 /tmp/graph.json)" --arg b graph-snapshot --arg s "$sha" '{message:$m, content:$c, branch:$b} + (if $s == "" then {} else {sha:$s} end)' > /tmp/body.json
           code=$(curl -sS -o /tmp/put.json -w '%{http_code}' -X PUT -H "Authorization: Bearer ${GH_TOKEN}" -H "Content-Type: application/json" --data @/tmp/body.json "${api}")

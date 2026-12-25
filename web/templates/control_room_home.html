@@ -401,6 +401,10 @@
             </div>
             <div class="live-feed" id="projectTasks" style="margin-top:12px"></div>
             <div class="live-actions">
+                <button class="live-btn" id="missionBtn" type="button">run mission now</button>
+                <span class="live-source" id="missionResult"></span>
+            </div>
+            <div class="live-actions">
                 <button class="live-btn" id="advanceBtn" type="button">advance one task</button>
                 <span class="live-source" id="advanceResult"></span>
             </div>
@@ -660,6 +664,22 @@
         const out = await post('/api/knowledge/graph/snapshot');
         $('snapshotResult').textContent = out && out.error ? out.error : 'saved ' + out.nodes + ' nodes';
         $('snapshotBtn').disabled = false;
+    });
+
+    $('missionBtn').addEventListener('click', async () => {
+        $('missionBtn').disabled = true;
+        $('missionResult').textContent = 'running…';
+        const out = await post('/api/mission/run');
+        if (out && out.error) {
+            $('missionResult').textContent = out.error;
+        } else if (out && out.ran) {
+            $('missionResult').textContent = out.status + ' · ' + (out.progress || 0) + '% · ' +
+                (out.steps_used || 0) + ' steps';
+        } else {
+            $('missionResult').textContent = (out && out.reason) || 'nothing to run';
+        }
+        $('missionBtn').disabled = false;
+        load();
     });
 
     $('advanceBtn').addEventListener('click', async () => {

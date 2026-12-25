@@ -43,6 +43,10 @@ DEFAULT_FILES: Tuple[str, ...] = (
     "data/gluten_audit.jsonl",
     "data/gluten_agents.json",
     "data/gluten_agent_credentials.json",
+    # The knowledge graph and the project store are state the loop builds up over
+    # hours; without them a rebuild erases everything the work loop learned.
+    "data/genesis_graph.db",
+    "data/genesis_projects.db",
     # Encrypted backup containers plus their index. Without these the mirror
     # restores live state but loses every verified backup the vault ever wrote,
     # because a container lives on the container disk. The suffix is

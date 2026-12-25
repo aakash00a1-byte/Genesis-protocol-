@@ -1,0 +1,48 @@
+{# One live strip, included by every page: the loop's real numbers, not a mock. #}
+<section class="live-strip" id="liveStrip" aria-label="Live system state">
+    <span class="live-pulse" id="stripPulse" title="work loop heartbeat"></span>
+    <span class="live-strip__item"><b id="stripTicks">–</b> ticks · every <span id="stripEvery">–</span>s</span>
+    <span class="live-strip__item"><b id="stripGraph">–</b> knowledge nodes</span>
+    <span class="live-strip__item"><b id="stripMemory">–</b> memories</span>
+    <span class="live-strip__item"><b id="stripSkills">–</b> skills runnable</span>
+    <span class="live-strip__item"><b id="stripMission">–</b> mission planned</span>
+    <span class="live-strip__item"><b id="stripProject">–</b> project tasks done</span>
+    <a class="live-strip__link" href="/dashboard">control room →</a>
+</section>
+<script>
+(function () {
+    function set(id, value) {
+        var el = document.getElementById(id);
+        if (el) el.textContent = value;
+    }
+    function load() {
+        fetch('/api/work/status', { headers: { 'Accept': 'application/json' } })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (d) {
+                if (!d) { return; }
+                var runner = d.runner || {};
+                set('stripTicks', runner.ticks != null ? runner.ticks : '–');
+                set('stripEvery', d.interval_s != null ? d.interval_s : '–');
+                set('stripGraph', (d.graph && d.graph.nodes) || 0);
+                var project = ((d.projects || {}).projects || [])[0] || {};
+                set('stripProject', (project.done || 0) + '/' + (project.tasks || 0));
+                set('stripSkills', (d.skills && d.skills.runnable) || 0);
+                set('stripMission', (d.missions || []).length);
+                var pulse = document.getElementById('stripPulse');
+                if (pulse) {
+                    pulse.className = 'live-pulse' + (runner.running ? ' is-live' : ' is-idle');
+                    pulse.title = runner.running
+                        ? 'loop running, last: ' + (runner.last_action || '–')
+                        : 'loop parked: ' + (runner.halt_reason || runner.reason || 'unknown');
+                }
+            })
+            .catch(function () {});
+        fetch('/api/memory/system', { headers: { 'Accept': 'application/json' } })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (m) { if (m) { set('stripMemory', m.count); } })
+            .catch(function () {});
+    }
+    load();
+    setInterval(load, 8000);
+})();
+</script>

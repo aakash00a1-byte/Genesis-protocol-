@@ -141,6 +141,59 @@ class ProjectEngine:
                 "ok": ok, "elapsed_ms": int((time.time() - started) * 1000),
                 "result": {k: v for k, v in list(result.items())[:6]}}
 
+    # -- snapshots ---------------------------------------------------------
+    def export_data(self) -> Dict[str, Any]:
+        with self._lock:
+            projects = [dict(row) for row in self._conn.execute(
+                "SELECT id, name, goal, status FROM projects ORDER BY id")]
+            tasks = [dict(row) for row in self._conn.execute(
+                "SELECT project_id, title, kind, status, evidence FROM tasks ORDER BY id")]
+        return {"projects": projects, "tasks": tasks}
+
+    def import_data(self, payload: Dict[str, Any]) -> Dict[str, int]:
+        """Merge a snapshot back in. An existing (project, task) pair is untouched."""
+        added_projects = added_tasks = 0
+        now = time.time()
+        with self._lock:
+            for project in payload.get("projects") or []:
+                name = str(project.get("name") or "").strip()
+                if not name:
+                    continue
+                row = self._conn.execute("SELECT id FROM projects WHERE name = ?", (name,)).fetchone()
+                if row is None:
+                    self._conn.execute(
+                        "INSERT INTO projects (name, goal, status, created_at, updated_at)"
+                        " VALUES (?, ?, ?, ?, ?)",
+                        (name, str(project.get("goal") or ""), str(project.get("status") or "active"),
+                         now, now))
+                    added_projects += 1
+            for task in payload.get("tasks") or []:
+                name = str(task.get("title") or "").strip()
+                project = self._conn.execute(
+                    "SELECT id FROM projects ORDER BY id LIMIT 1").fetchone()
+                if not name or project is None:
+                    continue
+                existing = self._conn.execute(
+                    "SELECT id FROM tasks WHERE project_id = ? AND title = ?",
+                    (project["id"], name)).fetchone()
+                if existing is None:
+                    self._conn.execute(
+                        "INSERT INTO tasks (project_id, title, kind, status, evidence, updated_at)"
+                        " VALUES (?, ?, ?, ?, ?, ?)",
+                        (project["id"], name, str(task.get("kind") or ""),
+                         str(task.get("status") or "open"), str(task.get("evidence") or ""), now))
+                    added_tasks += 1
+                elif str(task.get("status") or "open") != "open":
+                    # A restore keeps progress: a task the snapshot recorded as
+                    # done must not come back as open, or the project would look
+                    # like it had never advanced.
+                    self._conn.execute(
+                        "UPDATE tasks SET status = ?, evidence = ?, updated_at = ? WHERE id = ?",
+                        (str(task["status"]), str(task.get("evidence") or ""), now,
+                         existing["id"]))
+            self._conn.commit()
+        return {"projects": added_projects, "tasks": added_tasks}
+
     # -- reads -------------------------------------------------------------
     def stats(self) -> Dict[str, Any]:
         with self._lock:

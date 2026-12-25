@@ -2,6 +2,7 @@
 {% block title %}Voice — GLUTEN{% endblock %}
 {% block header_title %}Voice{% endblock %}
 {% block content %}
+{% include "_live_strip.html" %}
 {% set holo_scene = 'wave' %}
 {% set holo_source = '/api/voice/status' %}
 {% set holo_noun = 'providers' %}
