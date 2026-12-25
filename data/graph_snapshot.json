@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="color-scheme" content="dark">
+    <meta name="view-transition" content="same-origin">
+    <title>Error — GLUTEN</title>
+    <meta name="description" content="GLUTEN — a governed AI agent with multi-provider routing, persistent memory and an authority gate on every action.">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="GLUTEN">
+    <meta property="og:description" content="A governed AI agent. Every claim on this site is read from live runtime state.">
+    <link rel="icon" type="image/svg+xml" href="/static/img/genesis-mark.svg">
+    <link rel="apple-touch-icon" href="/static/img/icon-192.png">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#07060c">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    
+    <link rel="stylesheet" href="/static/css/genesis-ui.css?v=1798167461">
+    <link rel="stylesheet" href="/static/css/views.css?v=1798167461">
+    <link rel="stylesheet" href="/static/css/live.css?v=1798167461">
+    
+</head>
+<body class="gx-body">
+    <div class="gx-aura" aria-hidden="true"></div>
+    <div class="gx-grain" aria-hidden="true"></div>
+    
+    <div class="gx-shell" id="gxShell">
+        <aside class="gx-rail" id="gxRail" aria-label="Primary">
+            <a href="/" class="gx-rail__brand" aria-label="GLUTEN home">
+                <span class="gx-mark" aria-hidden="true"><svg viewBox="0 0 108 108" focusable="false"><rect width="108" height="108" rx="24" fill="#0b0512"/><circle cx="54" cy="54" r="44" fill="#A855F7" opacity=".14"/><circle cx="54" cy="54" r="31" fill="none" stroke="#A855F7" stroke-width="2" opacity=".6"/><path d="M68.1,39.9 A20,20 0 1,0 74,54" fill="none" stroke="#F3ECFF" stroke-width="6" stroke-linecap="round"/><path d="M60,54 H74" stroke="#F3ECFF" stroke-width="6" stroke-linecap="round"/></svg></span>
+                <span>
+                    <strong>GLUTEN</strong>
+                    <span>Genesis OS</span>
+                </span>
+            </a>
+
+            <div class="gx-rail__search">
+                <input id="navSearch" class="gx-nav__search" type="search" placeholder="Search navigation"
+                       aria-label="Search navigation" autocomplete="off" spellcheck="false">
+                <kbd class="gx-nav__kbd" aria-hidden="true">/</kbd>
+            </div>
+
+            <nav class="gx-nav">
+                <p class="gx-nav__empty" id="navEmpty" hidden>Kuch nahi mila</p>
+                <div class="gx-nav__section">
+                    <div class="gx-nav__label">Work</div>
+                    <a href="/dashboard" class="gx-nav__link ">
+                        <span class="gx-nav__icon" aria-hidden="true">⌂</span><span>Command</span>
+                    </a>
+                    <a href="/chat" class="gx-nav__link ">
+                        <span class="gx-nav__icon" aria-hidden="true">⌁</span><span>Console</span>
+                    </a>
+                    <a href="/agent" class="gx-nav__link ">
+                        <span class="gx-nav__icon" aria-hidden="true">⟡</span><span>Agent</span>
+                    </a>
+                    <a href="/history" class="gx-nav__link ">
+                        <span class="gx-nav__icon" aria-hidden="true">◷</span><span>History</span>
+                    </a>
+                </div>
+
+                <div class="gx-nav__section">
+                    <div class="gx-nav__label">Knowledge</div>
+                    <a href="/knowledge" class="gx-nav__link ">
+                        <span class="gx-nav__icon" aria-hidden="true">▤</span><span>Knowledge</span>
+                    </a>
+                    <a href="/memory" class="gx-nav__link ">
+                        <span class="gx-nav__icon" aria-hidden="true">◍</span><span>Memory</span>
+                    </a>
+                    <a href="/files" class="gx-nav__link ">
+                        <span class="gx-nav__icon" aria-hidden="true">▣</span><span>Files</span>
+                    </a>
+                    <a href="/prompts" class="gx-nav__link ">
+                        <span class="gx-nav__icon" aria-hidden="true">≡</span><span>Prompts</span>
+                    </a>
+                </div>
+
+                <div class="gx-nav__section">
+                    <div class="gx-nav__label">Capability</div>
+                    <a href="/skills" class="gx-nav__link ">
+                        <span class="gx-nav__icon" aria-hidden="true">◇</span><span>Skills</span>
+                    </a>
+                    <a href="/tools" class="gx-nav__link ">
+                        <span class="gx-nav__icon" aria-hidden="true">⌘</span><span>Tools</span>
+                    </a>
+                    <a href="/models" class="gx-nav__link ">
+                        <span class="gx-nav__icon" aria-hidden="true">⌬</span><span>Models</span>
+                    </a>
+                    <a href="/roles" class="gx-nav__link ">
+                        <span class="gx-nav__icon" aria-hidden="true">❖</span><span>Roles</span>
+                    </a>
+                    <a href="/capabilities" class="gx-nav__link ">
+                        <span class="gx-nav__icon" aria-hidden="true">⊞</span><span>Capabilities</span>
+                    </a>
+                    <a href="/voice" class="gx-nav__link ">
+                        <span class="gx-nav__icon" aria-hidden="true">◉</span><span>Voice</span>
+                    </a>
+                </div>
+
+                <div class="gx-nav__section">
+                    <div class="gx-nav__label">System</div>
+                    <a href="/holo/lattice" class="gx-nav__link ">
+                        <span class="gx-nav__icon" aria-hidden="true">⋮⋮</span><span>Lattice</span>
+                    </a>
+                    <a href="/settings" class="gx-nav__link ">
+                        <span class="gx-nav__icon" aria-hidden="true">⚙</span><span>Settings</span>
+                    </a>
+                </div>
+
+                
+            </nav>
+
+            <div class="gx-rail__foot" id="runtimeStatus" aria-live="polite">
+                <div class="gx-kv">
+                    <div class="gx-kv__row">
+                        <span class="gx-kv__key">Runtime</span>
+                        <span class="gx-kv__value" id="statusRuntime">checking</span>
+                    </div>
+                    <div class="gx-kv__row">
+                        <span class="gx-kv__key">Providers</span>
+                        <span class="gx-kv__value" id="statusProviders">—</span>
+                    </div>
+                    <div class="gx-kv__row">
+                        <span class="gx-kv__key">Version</span>
+                        <span class="gx-kv__value" id="statusVersion">—</span>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <div class="gx-scrim" id="gxScrim"></div>
+
+        <div class="gx-main">
+            <header class="gx-topbar">
+                <div class="gx-topbar__id">
+                    <button class="gx-iconbtn" type="button" data-gx-rail-toggle aria-expanded="false"
+                            aria-controls="gxRail" aria-label="Open navigation">☰</button>
+                    <div style="min-width:0;">
+                        <div class="gx-topbar__title">Error</div>
+                        <span class="gx-topbar__sub">Genesis · Operator</span>
+                    </div>
+                </div>
+                <div class="gx-topbar__actions">
+                    <span class="gx-badge gx-badge--historical" id="gxRuntimeBadge" title="Runtime health, read from /api/health">
+                        <span class="gx-badge__dot" aria-hidden="true"></span><span id="gxRuntimeText">checking</span>
+                    </span>
+                    
+                    <a href="/login" class="gx-btn gx-btn--ghost" style="padding:6px 12px;">Sign in</a>
+                    
+                </div>
+            </header>
+
+            <main class="gx-main">
+                <div class="gx-content ">
+                    
+                    
+<div class="card" style="max-width:560px; margin:40px auto; text-align:center;">
+    <div style="font-size:40px; margin-bottom:12px;">⚠️</div>
+    <div class="card-title" style="font-size:18px;">Page not found</div>
+    <p class="card-note" style="margin-top:10px;">
+        The request could not be completed. The details above are the message the
+        server returned.
+    </p>
+    <div style="margin-top:20px; display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+        <a href="/" class="btn btn-primary btn-sm">Go home</a>
+        <a href="/chat" class="btn btn-secondary btn-sm">Open chat</a>
+    </div>
+</div>
+
+                </div>
+            </main>
+
+            
+            <nav class="gx-tabbar" aria-label="Primary">
+                <a href="/dashboard" class="gx-tab ">
+                    <span class="gx-tab__icon" aria-hidden="true">⌂</span><span>Command</span>
+                </a>
+                <a href="/chat" class="gx-tab ">
+                    <span class="gx-tab__icon" aria-hidden="true">⌁</span><span>Console</span>
+                </a>
+                <a href="/voice" class="gx-tab ">
+                    <span class="gx-tab__icon" aria-hidden="true">◉</span><span>Voice</span>
+                </a>
+                <a href="/history" class="gx-tab ">
+                    <span class="gx-tab__icon" aria-hidden="true">◷</span><span>History</span>
+                </a>
+                <button type="button" class="gx-tab" data-gx-rail-toggle
+                        aria-expanded="false" aria-controls="gxRail">
+                    <span class="gx-tab__icon" aria-hidden="true">☰</span><span>More</span>
+                </button>
+            </nav>
+        </div>
+    </div>
+
+    <script>
+        // Toast helper: never reports a success that did not happen.
+        function showToast(message, type) {
+            const el = document.createElement('div');
+            el.className = 'toast' + (type ? ' ' + type : '');
+            el.setAttribute('role', 'status');
+            el.textContent = message;
+            document.body.appendChild(el);
+            setTimeout(() => el.remove(), 5000);
+        }
+
+        // Mobile rail. The only navigation behaviour, kept in one place. Both the
+        // topbar button and the tabbar's "More" tab carry the same hook.
+        (function () {
+            const shell = document.getElementById('gxShell');
+            const scrim = document.getElementById('gxScrim');
+            const toggles = document.querySelectorAll('[data-gx-rail-toggle]');
+            if (!shell || !toggles.length) return;
+            function setOpen(open) {
+                shell.classList.toggle('is-rail-open', open);
+                if (scrim) scrim.classList.toggle('is-open', open);
+                toggles.forEach((t) => t.setAttribute('aria-expanded', String(open)));
+            }
+            toggles.forEach((t) =>
+                t.addEventListener('click', () => setOpen(!shell.classList.contains('is-rail-open'))));
+            if (scrim) scrim.addEventListener('click', () => setOpen(false));
+            document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
+        })();
+
+        // Live runtime status, read from the API.
+        (function () {
+            const runtime = document.getElementById('statusRuntime');
+            const providers = document.getElementById('statusProviders');
+            const version = document.getElementById('statusVersion');
+            const badge = document.getElementById('gxRuntimeBadge');
+            const badgeText = document.getElementById('gxRuntimeText');
+
+            function setBadge(kind, text) {
+                if (!badge || !badgeText) return;
+                badge.className = 'gx-badge gx-badge--' + kind;
+                badgeText.textContent = text;
+            }
+
+            async function refresh() {
+                try {
+                    const res = await fetch('/api/health', { headers: { 'Accept': 'application/json' } });
+                    const healthy = res.ok;
+                    if (runtime) runtime.textContent = healthy ? 'online' : 'degraded';
+                    setBadge(healthy ? 'live' : 'unavailable', healthy ? 'live' : 'degraded');
+                } catch (e) {
+                    if (runtime) runtime.textContent = 'unreachable';
+                    setBadge('unavailable', 'unreachable');
+                }
+                try {
+                    const res = await fetch('/api/identity', { headers: { 'Accept': 'application/json' } });
+                    const d = await res.json();
+                    const avail = (d.providers || []).filter(p => p.available);
+                    if (providers) {
+                        providers.textContent = avail.length ? avail.length + ' live' : 'none';
+                        providers.title = avail.length
+                            ? avail.map(p => p.name + (p.model ? ' (' + p.model + ')' : '')).join('\n')
+                            : 'No provider credential is configured.';
+                    }
+                } catch (e) {
+                    if (providers) providers.textContent = 'unknown';
+                }
+                try {
+                    const res = await fetch('/api/version', { headers: { 'Accept': 'application/json' } });
+                    const d = await res.json();
+                    if (version) version.textContent = d.version || '—';
+                } catch (e) { /* leave as — */ }
+            }
+
+            refresh();
+            setInterval(refresh, 60000);
+        })();
+    </script>
+
+    <script>
+        // Install-to-home-screen support. Registration only makes sense over
+        // HTTPS (or localhost), and a failed registration must never break the
+        // page, so it is fire-and-forget.
+        if ('serviceWorker' in navigator) {
+            var local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+            if (location.protocol === 'https:' || local) {
+                window.addEventListener('load', function () {
+                    navigator.serviceWorker.register('/sw.js').catch(function () {});
+                });
+            }
+        }
+    </script>
+
+    <script src="/static/js/holo-scene.js?v=1798167461"></script>
+    <script src="/static/js/nav-search.js?v=1798167461"></script>
+    
+</body>
+</html>
