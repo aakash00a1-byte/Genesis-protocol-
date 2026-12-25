@@ -381,18 +381,49 @@ class DataSync:
                     f"genesis state: {len(payload)} file(s), "
                     f"{sum(len(v) for v in payload.values())} bytes"
                 )
-                self._transport.commit(payload, summary)
+                saved = len(payload)
+                saved_bytes = sum(len(v) for v in payload.values())
+                try:
+                    self._transport.commit(payload, summary)
+                except Exception:
+                    # One bad file must not cost the whole backup: retry one at a
+                    # time and name the file the API refuses. This is also how an
+                    # opaque batch 400 becomes diagnosable.
+                    saved, failed = self._commit_each(payload)
+                    if not saved:
+                        raise
+                    self._status.skipped = list(self._status.skipped) + failed
+                    saved_bytes = sum(
+                        len(payload[rel]) for rel in payload
+                        if not any(item.startswith(f"{rel} (") for item in failed))
+                    logger.info("data sync pushed %s file(s) one by one (%s refused)",
+                                saved, len(failed))
                 self._status.last_push = _now()
-                self._status.last_push_files = len(payload)
-                self._status.last_push_bytes = sum(len(v) for v in payload.values())
+                self._status.last_push_files = saved
+                self._status.last_push_bytes = saved_bytes
                 self._status.last_error = None
                 self._status.pruned = self._prune_remote(payload)
-                logger.info("data sync pushed %s file(s)", len(payload))
+                logger.info("data sync pushed %s file(s)", saved)
                 return {"ok": True, **self._status.to_dict()}
             except Exception as exc:
                 self._status.last_error = f"push failed: {_classify(exc)}"
                 logger.warning("data sync push failed: %s", exc, exc_info=True)
                 return {"ok": False, "reason": self._status.last_error, **self._status.to_dict()}
+
+    def _commit_each(self, payload: Dict[str, bytes]) -> tuple:
+        """Commit file by file. Returns (saved_count, refused_names)."""
+        saved = 0
+        failed: List[str] = []
+        for rel in sorted(payload, key=lambda r: (PRIORITY.index(r) if r in PRIORITY
+                                                  else len(PRIORITY), r)):
+            blob = payload[rel]
+            try:
+                self._transport.commit({rel: blob}, f"genesis state: {rel} ({len(blob)} bytes)")
+                saved += 1
+            except Exception as exc:  # noqa: BLE001 - named, not fatal
+                failed.append(f"{rel} ({_classify(exc)})")
+                logger.warning("data sync could not push %s: %s", rel, _classify(exc))
+        return saved, failed
 
     def _prune_remote(self, payload: Dict[str, bytes]) -> List[str]:
         """Delete mirrored containers the vault no longer holds.

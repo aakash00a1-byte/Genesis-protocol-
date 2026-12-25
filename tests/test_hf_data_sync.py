@@ -527,3 +527,45 @@ def test_a_refused_push_never_claims_a_save(monkeypatch):
     mirror._thread.join(timeout=5)
     assert mirror.last_push is None, "a failed push must not look like a save"
     assert mirror.status()["last_ok"] is False
+
+
+def test_a_batch_refusal_falls_back_to_one_file_at_a_time():
+    """An opaque batch 400 must not cost the whole backup."""
+    from genesis_protocol.persistence.hf_data_sync import DataSync
+
+    class PickyTransport:
+        def __init__(self):
+            self.calls = []
+
+        def commit(self, files, summary):
+            self.calls.append(sorted(files))
+            if len(files) > 1:
+                raise RuntimeError("http 400: Invalid payload")
+            if "bad.json" in files:
+                raise RuntimeError("http 400: Invalid payload")
+            return {"success": True}
+
+    transport = PickyTransport()
+    sync = DataSync(transport, repo="x/y", root=".")
+    sync._status.enabled = True
+    sync.snapshot = lambda: {"genesis.db": b"a", "bad.json": b"b", "data/gluten_memory.db": b"c"}
+    result = sync.push()
+    assert result["ok"] is True, "the good files must still be backed up"
+    assert "genesis.db" in transport.calls[-1] or ["genesis.db"] in transport.calls
+    assert any("bad.json" in item for item in result["skipped"]), result["skipped"]
+    assert result["last_push_files"] == 2
+
+
+def test_every_file_refused_is_still_a_failure():
+    from genesis_protocol.persistence.hf_data_sync import DataSync
+
+    class DeadTransport:
+        def commit(self, files, summary):
+            raise RuntimeError("http 400: Invalid payload")
+
+    sync = DataSync(DeadTransport(), repo="x/y", root=".")
+    sync._status.enabled = True
+    sync.snapshot = lambda: {"genesis.db": b"a"}
+    result = sync.push()
+    assert result["ok"] is False
+    assert result["last_push"] is None
