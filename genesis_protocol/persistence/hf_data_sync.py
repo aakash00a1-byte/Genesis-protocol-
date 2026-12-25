@@ -36,6 +36,39 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
+# huggingface.co answers 413 Payload Too Large above roughly 10 MB for a single
+# commit, and the request base64-encodes the payload (~4/3). Verified against the
+# live dataset: 8 MB commits succeed, 12 MB does not. These caps were 64/96 MB,
+# so every push from a grown Space failed with 413 - and the audit log grows on
+# every tick, so it failed permanently.
+DEFAULT_MAX_FILE_BYTES = 8 * 1024 * 1024
+DEFAULT_MAX_TOTAL_BYTES = 7 * 1024 * 1024
+
+# Most important first: without these a restart loses who can log in and what
+# the loop had built. The audit log is last because it is append-only history.
+PRIORITY: Tuple[str, ...] = (
+    "genesis.db",
+    "data/gluten_memory.db",
+    "data/genesis_graph.db",
+    "data/genesis_projects.db",
+    "data/gluten_tasks.json",
+    "data/gluten_agents.json",
+    "data/gluten_agent_credentials.json",
+    "data/backups/index.jsonl",
+    "data/gluten_audit.jsonl",
+)
+
+# Files that may be trimmed to their tail when the payload is too large.
+TAIL_FILES = ("data/gluten_audit.jsonl",)
+TAIL_LINES = 20000
+
+
+def _tail(blob: bytes, lines: int) -> bytes:
+    """The last ``lines`` lines of a text file, byte-safe enough for audit JSONL."""
+    parts = blob.splitlines(keepends=True)
+    return b"".join(parts[-lines:])
+
+
 DEFAULT_FILES: Tuple[str, ...] = (
     "genesis.db",
     "data/gluten_memory.db",
@@ -145,11 +178,17 @@ class HFTransport:
         return headers
 
     def _request(self, url: str, data: Optional[bytes] = None, headers: Optional[Dict[str, str]] = None):
+        import urllib.error
         import urllib.request
 
         req = urllib.request.Request(url, data=data, headers=self._headers(headers))
-        with urllib.request.urlopen(req, timeout=self._timeout) as resp:
-            return resp.status, resp.read()
+        try:
+            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+                return resp.status, resp.read()
+        except urllib.error.HTTPError as exc:
+            # "http 400" alone cannot be acted on: carry the body the API sent.
+            detail = exc.read()[:400].decode("utf-8", errors="replace")
+            raise RuntimeError(f"http {exc.code}: {detail}") from exc
 
     def commit(self, files: Dict[str, bytes], summary: str) -> Dict:
         lines = [json.dumps({"key": "header", "value": {"summary": summary}})]
@@ -197,8 +236,8 @@ class DataSync:
         repo: str = "",
         root: str = ".",
         files: Tuple[str, ...] = DEFAULT_FILES,
-        max_file_bytes: int = 64 * 1024 * 1024,
-        max_total_bytes: int = 96 * 1024 * 1024,
+        max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
+        max_total_bytes: int = DEFAULT_MAX_TOTAL_BYTES,
     ):
         self._transport = transport
         self._root = Path(root)
@@ -284,16 +323,25 @@ class DataSync:
         payload: Dict[str, bytes] = {}
         skipped: List[str] = []
         total = 0
-        for rel in self._expand(self._status.files):
+        # Priority order, not config order: the audit log grows without bound and
+        # would otherwise crowd out the databases that a restart actually needs.
+        expanded = self._expand(self._status.files)
+        ordered = sorted(expanded, key=lambda rel: (PRIORITY.index(rel) if rel in PRIORITY
+                                                    else len(PRIORITY), rel))
+        for rel in ordered:
             path = self._root / rel
             if not path.is_file():
                 continue
             try:
                 size = path.stat().st_size
                 if size > self._max_file:
-                    skipped.append(f"{rel} (too large: {size} bytes)")
-                    continue
-                data = self._snapshot_bytes(path)
+                    if rel in TAIL_FILES:
+                        data = _tail(path.read_bytes(), TAIL_LINES)
+                    else:
+                        skipped.append(f"{rel} (too large: {size} bytes)")
+                        continue
+                else:
+                    data = self._snapshot_bytes(path)
             except Exception as exc:  # a locked or half-written file must not stop the rest
                 skipped.append(f"{rel} (unreadable)")
                 continue
