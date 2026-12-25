@@ -27,15 +27,17 @@ jobs:
           set -euo pipefail
           code=$(curl -sS -o /tmp/graph.json -w '%{http_code}' -H "X-Genesis-Secret: ${SECRET}" --max-time 60 "${SPACE_URL}/api/knowledge/graph/export")
           echo "export -> HTTP ${code}"
+          # A skip must skip the publish too: an earlier version exited 0 here,
+          # and the next step then committed Flask's 404 page as the snapshot.
           if [ "${code}" != "200" ]; then
-            echo "::warning::export refused (HTTP ${code}); a 401 means the shared secret differs between the Space and this repo"
-            exit 0
+            echo "::error::export refused (HTTP ${code}); a 401 means the shared secret differs between the Space and this repo"
+            exit 1
           fi
           nodes=$(python3 -c "import json;print(len(json.load(open('/tmp/graph.json')).get('nodes') or []))")
           echo "nodes=${nodes}"
           if [ "${nodes}" = "0" ]; then
             echo "::warning::empty graph - refusing to overwrite a good snapshot with nothing"
-            exit 0
+            exit 1
           fi
 
       - name: Publish to the graph-snapshot branch
