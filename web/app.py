@@ -4950,9 +4950,10 @@ def infinity_page():
     return render_template('infinity.html', username=session.get('username'))
 
 
+@app.route('/roadmap')
 @app.route('/infinity/roadmap')
 def roadmap_page():
-    """Evolution roadmap page."""
+    """Evolution roadmap page, at the short path people actually type."""
     if 'user_id' not in session:
         return redirect(url_for('login'))
     return render_template('roadmap.html', username=session.get('username'))
