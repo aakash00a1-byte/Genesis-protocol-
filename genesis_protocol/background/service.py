@@ -120,6 +120,13 @@ def status() -> Dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 - a broken project store must not break the page
         payload["projects"] = {"projects": [], "open_tasks": 0, "error": type(exc).__name__}
 
+    try:
+        from genesis_protocol.background.progress_mirror import get_progress_mirror
+
+        payload["mirror"] = get_progress_mirror().status()
+    except Exception as exc:  # noqa: BLE001
+        payload["mirror"] = {"error": type(exc).__name__}
+
     if enabled():
         try:
             runner = get_runner()

@@ -7,6 +7,7 @@
     <span class="live-strip__item"><b id="stripSkills">–</b> skills runnable</span>
     <span class="live-strip__item"><b id="stripMission">–</b> mission planned</span>
     <span class="live-strip__item"><b id="stripProject">–</b> project tasks done</span>
+    <span class="live-strip__item" id="stripMirrorWrap">state saved <b id="stripMirror">–</b></span>
     <a class="live-strip__link" href="/dashboard">control room →</a>
 </section>
 <script>
@@ -28,6 +29,11 @@
                 set('stripProject', (project.done || 0) + '/' + (project.tasks || 0));
                 set('stripSkills', (d.skills && d.skills.runnable) || 0);
                 set('stripMission', (d.missions || []).length);
+                var mirror = d.mirror || {};
+                var saved = mirror.last_push
+                    ? Math.round((Date.now() / 1000 - mirror.last_push) / 60) + ' min ago'
+                    : (mirror.error ? 'unavailable' : 'not yet');
+                set('stripMirror', saved);
                 var pulse = document.getElementById('stripPulse');
                 if (pulse) {
                     pulse.className = 'live-pulse' + (runner.running ? ' is-live' : ' is-idle');
