@@ -3729,3 +3729,56 @@ defines.
 Pages are guarded by two tests: `test_every_routed_page_answers` (a sidebar link
 that 404s is the "empty page" a user reports - `/roadmap` was exactly that) and
 `test_every_page_carries_the_live_strip`.
+
+## State backup: the limits that broke it (2026-11-24)
+
+The private dataset mirror (`GenesisNo/genesis-data`) had been **dead for days**
+and the only signal was `"reason": "push failed: http 400"`. Four separate faults
+stacked up; all are fixed, and each one is easy to reintroduce:
+
+1. **huggingface.co refuses a commit much over ~10 MB** (`413 Payload Too Large`).
+   Measured against the live dataset: an 8 MB commit succeeds, 12 MB does not,
+   and the request base64-encodes the payload (~4/3). `DataSync` capped at
+   `max_file_bytes=64 MB` / `max_total_bytes=96 MB`, i.e. far above what the API
+   takes. Caps are now **8 MB / 7 MB**.
+2. **Config order is not priority order.** The audit log grows on every tick, so
+   reading files in `DEFAULT_FILES` order let it crowd out the databases. Files
+   are now read in `PRIORITY` order (login db, memory, graph, projects, tasks,
+   agents, credentials, backups, audit last). When the audit log alone exceeds
+   the per-file cap it is mirrored as its **last 20000 lines** — losing the old
+   end of history beats losing all of it.
+3. **`_classify()` only understood `urllib.error.HTTPError`.** A wrapper raising
+   plain `RuntimeError` returned "unexpected error", which is as unactionable as
+   the body-less "http 400". Transport failures now raise `_TransportError`,
+   which **keeps the `.code` as data**, so the owner-facing status can say
+   `push failed: http 413` while the response body stays in the log (CodeQL
+   `py/stack-trace-exposure` is why the text must not be exposed).
+4. **One refused file cost the whole backup.** `push()` now retries **file by
+   file** when the batch is refused, saves what the API accepts, and names the
+   rest in `skipped` as `<file> (http 400)`. Only a total refusal is a failure.
+   Live result: `ok: true, 11 files, 6.7 MB`, with one file named — the batch
+   refusal is not reproducible against the same bytes from another host, so it
+   looks like a concurrent-commit rejection rather than the file itself.
+
+**A failed push is not a save.** `ProgressMirror` sets `last_push` only on
+success and reports `last_ok`; the status carries `last_attempt` separately, so
+the strip cannot print "state saved 0 min ago" after a failure. Do not set
+`last_push` before the outcome is known.
+
+**The mirror repo id is `GenesisNo/genesis-data`.** Creating a repo with
+`POST /api/repos/create` and an `organization` key returns 200 and a fake id but
+creates nothing; the org/user is taken from the token. List with
+`GET /api/datasets?author=<name>` before trusting a create.
+
+**Saving happens on progress, not only on the timer.** `BackgroundRunner` calls
+an `observer` after every successful tick; `background/progress_mirror.py` pushes
+only when a cheap fingerprint changed (graph nodes/edges, project done/total),
+debounced (`GLUTEN_PROGRESS_MIRROR_SECONDS`, default 120). Off with
+`GLUTEN_PROGRESS_MIRROR=0`. The 300s interval push is the backstop.
+
+**Skills: the image is not a workstation.** `cron` and `gh` were added to
+`Dockerfile.hf` so `crontab`/`github_pr_management` resolve (24/33 runnable).
+`docker`, `kubectl`, `aws`/`gcloud`/`az`, `terraform`, `pdflatex` and `browser`
+stay out deliberately — a binary with no daemon, cluster or credentials would
+move the number without adding a capability, and pdflatex/Chromium are too large
+for a free Space. `/api/skills` names the missing tool per skill.
