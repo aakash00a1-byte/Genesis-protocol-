@@ -601,3 +601,16 @@ def test_the_system_memory_is_readable_and_separate(monkeypatch, data_dir, tmp_p
         mine = client.get("/api/memory").get_json()
     assert system["count"] == 1 and system["memories"][0]["content"] == "a system observation"
     assert mine["count"] == 1 and mine["memories"][0]["content"] == "a user note"
+
+
+def test_every_routed_page_answers():
+    """A page in the sidebar that 404s is the "empty spot" a user reports."""
+    from web import app as appmod
+
+    appmod.app.config["TESTING"] = True
+    with appmod.app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess["user_id"] = 1
+        for page in ("/dashboard", "/knowledge", "/memory", "/tools", "/agents",
+                     "/files", "/voice", "/roles", "/roadmap"):
+            assert client.get(page).status_code == 200, page
