@@ -52,7 +52,9 @@ jobs:
           set -euo pipefail
           api="https://api.github.com/repos/${REPO}/contents/data/graph_snapshot.json"
           sha=$(curl -sS -H "Authorization: Bearer ${GH_TOKEN}" "${api}?ref=graph-snapshot" | jq -r '.sha // ""')
-          jq -n --arg m "chore(graph): snapshot from the live Space" --arg c "$(base64 -w0 /tmp/graph.json)" --arg b graph-snapshot --arg s "$sha" '{message:$m, content:$c, branch:$b} + (if $s == "" then {} else {sha:$s} end)' > /tmp/body.json
+          # Not `jq --arg c "$(base64 ...)"`: the encoded graph exceeds one argv
+          # entry and that died with "Argument list too long" (exit 126).
+          SNAPSHOT_SHA="${sha}" python3 scripts/make_snapshot_body.py /tmp/graph.json /tmp/body.json
           code=$(curl -sS -o /tmp/put.json -w '%{http_code}' -X PUT -H "Authorization: Bearer ${GH_TOKEN}" -H "Content-Type: application/json" --data @/tmp/body.json "${api}")
           echo "commit -> HTTP ${code}"
           [ "${code}" = "200" ] || [ "${code}" = "201" ] || { cat /tmp/put.json; exit 1; }
