@@ -108,21 +108,30 @@ def test_the_client_can_never_merge_or_deploy():
     assert status["can_deploy"] is False
 
 
-def test_the_entity_says_the_truth_when_a_dispatch_fails(monkeypatch):
-    """The old reply claimed OpenHands would work on it no matter what."""
+def test_owner_voice_order_uses_tracked_actions_queue_not_direct_dispatch(monkeypatch):
+    """Voice work orders must use the same result-tracked queue as Telegram /do."""
     import web.app as app_module
     from genesis_protocol.integrations.voice_commands import Intent
 
-    monkeypatch.setattr(app_module, "_append_task", lambda row: None)
-    monkeypatch.setattr(openhands_client, "dispatch",
-                        lambda text, timeout=30: {"ok": False, "reason": "unreachable from this host"})
+    queued = []
+    direct_dispatches = []
+    monkeypatch.setattr(app_module, "_append_task", lambda row: queued.append(row))
+    monkeypatch.setattr(
+        openhands_client, "dispatch",
+        lambda text, timeout=30: direct_dispatches.append(text) or
+        {"ok": False, "reason": "direct dispatch must not be used"},
+    )
 
-    reply = app_module._voice_execute(Intent(kind="work_order", arg="fix the mirror cap"),
-                                      is_owner=True)
+    reply = app_module._voice_execute(
+        Intent(kind="work_order", arg="fix the mirror cap"), is_owner=True
+    )
 
-    assert "queue me park ho gaya" in reply
-    assert "unreachable from this host" in reply, "the reason must be named"
-    assert "kaam karega" not in reply, "never claim work that did not start"
+    assert len(queued) == 1
+    assert queued[0]["state"] == "queued"
+    assert queued[0]["instruction"] == "fix the mirror cap"
+    assert direct_dispatches == [], "voice orders must not create an untracked conversation"
+    assert "GitHub Actions worker" in reply
+    assert "/tasks" in reply
     assert "/approve" in reply
 
 
