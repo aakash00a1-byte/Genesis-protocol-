@@ -1365,7 +1365,7 @@ def _voice_pending_clear(user_id):
         _VOICE_PENDING.pop(user_id, None)
 
 
-def _voice_execute(intent):
+def _voice_execute(intent, is_owner=False):
     """Carry out a confirmed command and say what actually happened."""
     from genesis_protocol.updates import WorkOrder
 
@@ -1383,9 +1383,24 @@ def _voice_execute(intent):
         except Exception as exc:
             logger.warning(f"Voice work order store failed: {exc}")
             return "Order save nahi hua. Thodi der baad phir bolo."
+        # The order is parked either way, so nothing is lost. Asked of the owner,
+        # hand it to OpenHands now instead of waiting for the Actions loop.
+        if is_owner:
+            from genesis_protocol.integrations import openhands_client
+
+            sent = openhands_client.dispatch(order.instruction)
+            if sent.get("ok"):
+                return (
+                    f"OpenHands par kaam shuru ho gaya (task {str(sent.get('task_id'))[:8]}). "
+                    f"Patch PR ban kar aayega; merge aapke /approve ke baad hi hoga."
+                )
+            return (
+                f"Order {order_id} queue me park ho gaya - {sent.get('reason')}. "
+                f"Actions loop isse uthayega. Merge aapke /approve ke baad hi hoga."
+            )
         return (
-            f"Bhej diya, order {order_id}. OpenHands ispe kaam karega aur PR kholega. "
-            f"Merge aapke approve ke baad hi hoga."
+            f"Order {order_id} queue me park ho gaya. Owner ke approve aur Actions loop "
+            f"ke baad hi khulega; merge aapke approve ke baad hi hoga."
         )
 
     verb = 'approve' if intent.kind == voice_commands.APPROVE else 'reject'
@@ -1438,7 +1453,7 @@ def api_voice_command():
             if voice_commands.needs_number(intent):
                 return answer(voice_commands.number_prompt(intent), intent.kind, True)
             _voice_pending_clear(user_id)
-            return answer(_voice_execute(intent), intent.kind)
+            return answer(_voice_execute(intent, is_owner), intent.kind)
         # A bare number answers "PR number bolo".
         if voice_commands.needs_number(intent):
             number = voice_commands._number(text)
@@ -1472,7 +1487,7 @@ def api_voice_command():
     if intent.needs_confirmation:
         _voice_pending_set(user_id, intent)
         return answer(voice_commands.readback(intent), intent.kind, True)
-    return answer(_voice_execute(intent), intent.kind)
+    return answer(_voice_execute(intent, is_owner), intent.kind)
 
 
 _SONG_CACHE = {}

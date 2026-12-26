@@ -3873,3 +3873,33 @@ the direct call, never says "documentation", and leaves an unrelated question
 **Asymmetry to keep straight:** the OpenHands *agent* can call GLUTEN's HTTP API
 (that is how these live checks run); GLUTEN cannot call the agent back. Do not
 "fix" GLUTEN by giving it a network tool - the asymmetry is the security model.
+
+## GLUTEN can hand work to OpenHands itself (2026-12-26)
+
+The old asymmetry was real: the OpenHands agent could call GLUTEN's HTTP API,
+GLUTEN could only park a work order and wait for the Actions loop - and it told
+the user "OpenHands ispe kaam karega" whether or not anything would pick it up.
+`genesis_protocol/integrations/openhands_client.py` closes that **without**
+handing the entity an HTTP client.
+
+- **Narrow on purpose.** One allowlisted endpoint (`POST /api/v1/app-conversations`)
+  on one allowlisted repo/branch (`GENESIS_REPO`, `GENESIS_WORK_BRANCH`). It is
+  *not* registered as `api.call` (still forbidden) - it is a single-purpose
+  client whose name says what it does.
+- **Bounded.** Owner only (`_voice_execute(..., is_owner)`), `MIN_INSTRUCTION_CHARS = 8`
+  (a one-word "test" starts a sandbox and spends credit for nothing - that is how
+  this was found), `MAX_INSTRUCTION_CHARS = 2000`, `HOURLY_LIMIT = 5`.
+- **Never merges or deploys.** An instruction is not an approval: the conversation
+  returns a pull request, and only `/approve` merges. `status()` reports
+  `can_merge: False, can_deploy: False`.
+- **Honest when it cannot.** No key, a rejected key, an unreachable host or the
+  hourly cap all come back as a named reason that reaches the user; the order is
+  parked anyway, so nothing is lost, and the reply says the order is queued rather
+  than claiming work started. The response body and the key never appear in that
+  reason (401/403 becomes "rotate OPENHANDS_API_KEY").
+
+**Requires two Space settings to be live:** `OPENHANDS_API_KEY` (otherwise the
+tool reports "not configured") and the owner in `GLUTEN_OWNER_IDS` (otherwise
+`is_owner` is false for everyone and the capability stays inert, which is the
+fail-closed default). Tests: `tests/test_openhands_dispatch.py` (9, no network -
+`urlopen` is always replaced).
