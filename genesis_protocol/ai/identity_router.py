@@ -423,16 +423,20 @@ class IdentityRouter:
     def _what_handoff(self) -> str:
         """Answer how work actually reaches OpenHands, from the real mechanism."""
         return (
+            # "Mere paas us tak koi tool nahi hai" was true until the dispatch
+            # client landed, and then the answer contradicted the code. What is
+            # still true is narrower: there is no two-way channel - no address to
+            # call me back on - and the one tool there is only sends work.
             "OpenHands ek coding agent harness hai jo is repo par kaam karta hai. "
-            "Usse seedha call main nahi kar sakta - mere paas us tak koi tool nahi "
-            "hai aur meri policy bina ijaazat API call ban karti hai, isliye 'nahi' "
-            "bolna theek hai. Par kaam bhej sakta hoon: yahan ya Telegram par likho "
-            "'OpenHands ko do ki <kaam>' ya '/do <kaam>' - wo work order ban jaata "
-            "hai. Agar OPENHANDS_API_KEY set hai to main use khud OpenHands par "
-            "bhej deta hoon (owner ke kehne par), warna order queue me park hota "
-            "hai aur GitHub Actions ka loop usse uthata hai. Dono soorat me patch "
-            "PR ban kar aata hai, aur merge tabhi hota hai jab aap /approve karo - "
-            "bhejna approve karna nahi hai."
+            "Usse baat-cheet main nahi kar sakta: mera koi pata nahi jahan wo call "
+            "kar sake, aur do-tarfa channel nahi hai. Jo ek tool hai wo sirf kaam "
+            "bhejne ka hai - owner ke kehne par main aapka kaam OpenHands par "
+            "dispatch karta hoon (ek hi endpoint, sirf is repo par, ghante me paanch "
+            "tak, aur merge nahi). Yahan ya Telegram par likho 'OpenHands ko do ki "
+            "<kaam>' ya '/do <kaam>'. Agar OPENHANDS_API_KEY set na ho to wahi kaam "
+            "order ban ke queue me park hota hai aur GitHub Actions ka loop usse "
+            "uthata hai. Dono soorat me patch PR ban kar aata hai, aur merge tabhi "
+            "hota hai jab aap /approve karo - bhejna approve karna nahi hai."
         )
 
     def _what_github(self) -> str:
