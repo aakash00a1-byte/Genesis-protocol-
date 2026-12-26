@@ -8,8 +8,13 @@ both suites run is ever undone.
 """
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
 import tomllib
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -65,3 +70,43 @@ def test_shared_runner_runs_the_full_suite() -> None:
     primary = script.split("unavailable; running tests/ only")[0]
     assert "pytest -q" in primary
     assert "pytest tests/ -q" not in primary
+
+
+def test_shared_runner_does_not_drop_the_kernel_suite_from_a_nested_checkout(tmp_path) -> None:
+    """A checkout under /workspace must run both suites, wherever it sits.
+
+    The decision is about the layout, so measure it instead of reading the
+    script: a checkout at /workspace/project/<name> (how the dev container lays
+    out the repo) used to fall through to the tests/-only fallback and silently
+    skip the V6 kernel suite while the static text still looked correct.
+    """
+    workspace = Path("/workspace")
+    if not os.access(workspace, os.W_OK):
+        pytest.skip("needs a writable /workspace for the layout probe")
+
+    workdir = workspace / f"verify-all-probe-{os.getpid()}"
+    workdir.mkdir()
+    try:
+        log = workdir / "argv.log"
+        bindir = workdir / "bin"
+        bindir.mkdir()
+        shim = bindir / "python3"
+        shim.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{log}"\n', encoding="utf-8")
+        shim.chmod(0o755)
+
+        env = dict(os.environ, PATH=f"{bindir}:{os.environ.get('PATH', '')}")
+        proc = subprocess.run(
+            ["bash", str(ROOT / "scripts" / "verify_all.sh")],
+            cwd=workdir, env=env, capture_output=True, text=True, timeout=120,
+        )
+
+        assert proc.returncode == 0, proc.stderr
+        assert "running tests/ only" not in proc.stdout, (
+            "the runner fell back to tests/ although the checkout is under "
+            "/workspace; the V6 kernel suite would not run"
+        )
+        assert log.read_text(encoding="utf-8").strip() == "-m pytest -q", (
+            "the runner must invoke a bare pytest (both suites), not a pinned path"
+        )
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
