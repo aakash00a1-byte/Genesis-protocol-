@@ -5,6 +5,7 @@ Fallback: Best scored → 2nd best → 3rd → Groq (final)
 """
 
 import logging
+import os
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Optional, List, Dict, Any
@@ -188,6 +189,10 @@ class ProviderChain:
                 attempts=0,
                 failure_kind=FAILURE_UNAVAILABLE,
             )
+
+        # A deployment-level first choice beats scoring: the scoring engine ranks
+        # static model quality and cannot know which free tier answers today.
+        preferred_provider = preferred_provider or self._primary_override(available)
 
         # Determine model and provider using scoring
         if preferred_provider and preferred_provider in available:
@@ -465,6 +470,17 @@ class ProviderChain:
         """Get request log for analysis."""
         return self._request_log
     
+    def _primary_override(self, available: List[str]) -> Optional[str]:
+        """GENESIS_PRIMARY_PROVIDER: the owner's first choice, if it is usable."""
+        wanted = (os.environ.get("GENESIS_PRIMARY_PROVIDER") or "").strip().lower()
+        if not wanted:
+            return None
+        if wanted in available:
+            logger.info("GENESIS_PRIMARY_PROVIDER=%s takes priority over scoring", wanted)
+            return wanted
+        logger.warning("GENESIS_PRIMARY_PROVIDER=%s is not available (%s)", wanted, available)
+        return None
+
     def get_available_providers(self) -> List[str]:
         """Configured providers, in fallback priority.
 

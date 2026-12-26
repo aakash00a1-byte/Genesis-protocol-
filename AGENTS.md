@@ -3814,3 +3814,31 @@ observed behaviour). Regression risk: any of these three is a one-line
 that record their name in `generate()`, wrap `socket.socket.connect` to prove
 nothing reaches the network, then read `result.provider_used` and
 `chain.get_request_log()`. Reading the code would not have shown any of the three.
+
+## Rate limits and the provider that actually answers (2026-12-26)
+
+The owner's experience is the design constraint: when Genesis was built, Groq was
+the only free tier that kept answering while Gemini/OpenAI returned limits. Two
+things made the code fight that reality.
+
+- **A 429 only counted as one ordinary failure.** `record_failure()` needed five
+  failures and set a 60s cooldown, so a provider whose daily quota was gone was
+  retried on every single request - wasting the quota that was left and adding a
+  round trip per call. `BaseProvider.record_rate_limit()` now opens the circuit
+  immediately with `RATE_LIMIT_COOLDOWN = 300` (free-tier quotas do not reset in
+  a minute). All three 429 sites (groq, openai, gemini) use it.
+- **`GENESIS_PRIMARY_PROVIDER` pins the first choice.** The scoring engine ranks
+  static model quality; it cannot know that gemini scores 0.95 while returning
+  429 on this deployment. Set `GENESIS_PRIMARY_PROVIDER=groq` to put the owner's
+  choice ahead of scoring. If that provider has no key the override is ignored
+  with a warning, never silently swapped for a fake success.
+
+Related: the chain no longer forces groq to the end of every fallback chain (see
+the section above), so "groq is the reliable free tier" is finally expressible -
+either by the pin or by scoring. Regression tests:
+`tests/test_provider_wiring_batch.py` (rate limit opens at once, env pin wins,
+env pin ignored when unusable).
+
+**Honest limit of this fix:** the breaker is in-process and resets when the Space
+restarts, and it learns only from failures it saw. It does not read a provider's
+quota headers, so the first request after a restart still costs one 429.

@@ -410,3 +410,36 @@ def test_a_newly_registered_provider_is_available():
 
     assert "mynewllm" in available, "registration must be enough; _base_order is only priority"
     assert available[0] == "openai", "known providers keep their priority"
+
+
+def test_a_rate_limit_opens_the_circuit_at_once(monkeypatch):
+    """5 failures and a 60s retry let a dead free tier be hit on every request."""
+    from genesis_protocol.ai.providers.groq_provider import GroqProvider
+
+    provider = GroqProvider()
+    provider.record_rate_limit("Groq rate limit exceeded (429)")
+
+    assert provider.should_use() is False, "a rate-limited provider must be skipped"
+    assert provider._recovery_timeout == provider.RATE_LIMIT_COOLDOWN
+    assert provider.RATE_LIMIT_COOLDOWN >= 300, "free-tier quotas do not reset in a minute"
+
+
+def test_the_env_pins_the_first_choice(monkeypatch):
+    import asyncio
+
+    monkeypatch.setenv("GENESIS_PRIMARY_PROVIDER", "groq")
+    chain = _chain({n: _Fake(n) for n in ("openai", "gemini", "groq")})
+    result = asyncio.run(chain.call([{"role": "user", "content": "hi"}], user_input="hi"))
+
+    assert result.provider_used == "groq", "the owner's choice must beat static scoring"
+
+
+def test_the_env_is_ignored_when_that_provider_cannot_run(monkeypatch):
+    import asyncio
+
+    monkeypatch.setenv("GENESIS_PRIMARY_PROVIDER", "groq")
+    chain = _chain({"openai": _Fake("openai"), "groq": _Fake("groq", configured=False)})
+    result = asyncio.run(chain.call([{"role": "user", "content": "hi"}], user_input="hi"))
+
+    assert result.success is True
+    assert result.provider_used == "openai"
