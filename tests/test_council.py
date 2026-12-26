@@ -424,3 +424,32 @@ def test_synthesis_with_a_failed_member_keeps_the_failure_and_claims_no_consensu
     failed = [m for m in result.members if m.provider == "a"][0]
     assert not failed.ok and "down" in failed.error
     assert result.independence["is_evidence"] is False
+
+
+def test_vote_with_two_failed_members_does_not_claim_agreement():
+    """One survivor is not a consensus, whatever the reconciliation strategy."""
+    providers = {
+        "a": FakeProvider("a", "", fail=True),
+        "b": FakeProvider("b", "", fail=True),
+        "c": FakeProvider("c", "the capital of France is Paris"),
+    }
+    result = run(_council(providers).deliberate(
+        [{"role": "user", "content": "capital of France?"}], strategy=CouncilStrategy.VOTE, size=3))
+    assert result.success
+    assert result.independence["agreement"] == 0.0
+    assert result.independence["correlated_risk"] == "unknown"
+    assert "genuine signal" not in " ".join(result.independence["reasons"])
+
+
+def test_synthesis_with_two_failed_members_does_not_claim_agreement():
+    providers = {
+        "a": FakeProvider("a", "", fail=True),
+        "b": FakeProvider("b", "", fail=True),
+        "c": FakeProvider("c", "the only answer"),
+    }
+    result = run(_council(providers).deliberate(
+        [{"role": "user", "content": "hi"}], strategy=CouncilStrategy.SYNTHESIS, size=3))
+    assert result.success
+    assert result.answer == "the only answer"
+    assert result.independence["agreement"] == 0.0
+    assert result.independence["correlated_risk"] == "unknown"

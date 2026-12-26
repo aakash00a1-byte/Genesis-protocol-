@@ -135,6 +135,23 @@ def assess(members: Sequence, threshold: float = 0.6) -> ConsensusAssessment:
             correlated_risk="unknown",
         )
 
+    # One survivor agreeing with itself is not agreement. Clustering it would
+    # report 100% agreement and "low" risk, which is the same overclaim
+    # ``LLMCouncil._consensus_for`` already refuses for a lone survivor.
+    if len(usable) == 1:
+        only = usable[0]
+        return ConsensusAssessment(
+            members=1,
+            agreement=0.0,
+            largest_cluster=1,
+            independence=0.0,
+            distinct_families=1,
+            correlated_risk="unknown",
+            requires_independent_check=True,
+            reasons=[f"only {getattr(only, 'provider', 'one member')} answered; "
+                     "a single member is not agreement and needs an independent check"],
+        )
+
     # Greedy clustering: each member joins the first cluster it resembles.
     clusters: list[list] = []
     for m in usable:
