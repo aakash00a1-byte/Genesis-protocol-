@@ -428,10 +428,11 @@ class IdentityRouter:
             "hai aur meri policy bina ijaazat API call ban karti hai, isliye 'nahi' "
             "bolna theek hai. Par kaam bhej sakta hoon: yahan ya Telegram par likho "
             "'OpenHands ko do ki <kaam>' ya '/do <kaam>' - wo work order ban jaata "
-            "hai, GitHub Actions ka loop usse OpenHands par conversation chala kar "
-            "patch ko PR me daal deta hai, aur merge tabhi hota hai jab aap "
-            "/approve karo. Yani main order park karta hoon, khud call nahi karta; "
-            "agar wo loop band ho to order queue me pada rehta hai."
+            "hai. Agar OPENHANDS_API_KEY set hai to main use khud OpenHands par "
+            "bhej deta hoon (owner ke kehne par), warna order queue me park hota "
+            "hai aur GitHub Actions ka loop usse uthata hai. Dono soorat me patch "
+            "PR ban kar aata hai, aur merge tabhi hota hai jab aap /approve karo - "
+            "bhejna approve karna nahi hai."
         )
 
     def _what_github(self) -> str:
