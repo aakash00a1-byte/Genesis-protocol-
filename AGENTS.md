@@ -3924,3 +3924,30 @@ Rules learned:
   after a secret change means "read `runtime.errorMessage`", not "the app broke".
 - Secrets are injected only on a **fresh start**: after changing one, restart the
   Space before concluding the value is wrong.
+
+## A repo secret can be set *and* dead — prefer GITHUB_TOKEN (2026-12-26)
+
+`self-improve.yml` failed on every run from 2026-12-24 to 2026-12-26, and the
+failure had nothing to do with the agent: **step 2, Checkout**.
+
+```
+fatal: could not read Username for 'https://github.com': terminal prompts disabled
+```
+
+The workflow used `${{ secrets.AGENT_GH_TOKEN || secrets.GITHUB_TOKEN }}`. The
+`||` fallback only helps when the first secret is **unset** - and `AGENT_GH_TOKEN`
+is still set, holding the fine-grained PAT that lost its repository grants. A token
+GitHub rejects reads as "no credentials", so git asks for a username, and Actions
+has no terminal.
+
+- Precedence flipped to `${{ secrets.GITHUB_TOKEN || secrets.AGENT_GH_TOKEN }}`.
+  `GITHUB_TOKEN` always exists for a workflow, so the dead PAT is now unreachable
+  while the PAT fallback stays for a read-only repo.
+- The secret itself cannot be removed from here: `DELETE /repos/{o}/{r}/actions/secrets/{name}`
+  returns **403** for the injected App token (it has no `secrets` permission), and
+  `GET .../actions/secrets` is 403 too. Fixing the workflow is the only lever. To
+  retire the secret, delete it in the repo settings by hand - until then the
+  `Check required secrets` step logs that it is set but ignored.
+- Diagnosis order for a red workflow: read the **failing step name** first. Here
+  `Checkout` failing while every later step is `skipped` says "credentials", not
+  "the loop is broken". The other five workflows were green the whole time.

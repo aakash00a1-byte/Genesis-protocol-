@@ -55,11 +55,11 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          token: ${{ secrets.AGENT_GH_TOKEN || secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN || secrets.AGENT_GH_TOKEN }}
 
       - name: Configure git
         env:
-          GH_TOKEN_FOR_PUSH: ${{ secrets.AGENT_GH_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_TOKEN_FOR_PUSH: ${{ secrets.GITHUB_TOKEN || secrets.AGENT_GH_TOKEN }}
         run: |
           git config user.name "openhands"
           git config user.email "openhands@all-hands.dev"
@@ -74,8 +74,11 @@ jobs:
             echo "::error::OPENHANDS_API_KEY secret is not set; cannot start the agent."
             exit 1
           fi
-          if [ -z "$AGENT_GH_TOKEN" ]; then
-            echo "::notice::AGENT_GH_TOKEN not set; using the default GITHUB_TOKEN. That is fine: this workflow grants contents/pull-requests/actions write, which covers push, PR and the merge (/approve)."
+          # GITHUB_TOKEN is preferred on purpose: AGENT_GH_TOKEN can be set but
+          # dead (a fine-grained PAT with no repository grants), and preferring it
+          # failed Checkout with "could not read Username" on every run.
+          if [ -n "$AGENT_GH_TOKEN" ]; then
+            echo "::notice::AGENT_GH_TOKEN is set but ignored; this workflow uses GITHUB_TOKEN, which grants contents/pull-requests/actions write."
           fi
 
       - name: Install verification dependencies
@@ -91,11 +94,11 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
           OPENHANDS_API_KEY: ${{ secrets.OPENHANDS_API_KEY }}
-          GITHUB_TOKEN: ${{ secrets.AGENT_GH_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN || secrets.AGENT_GH_TOKEN }}
           # Approval (merge) uses the same token as push. The default
           # GITHUB_TOKEN is enough when the repo allows write for Actions; a
           # PAT (AGENT_GH_TOKEN) is only needed if the repo is read-only.
-          GH_MERGE_TOKEN: ${{ secrets.AGENT_GH_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_MERGE_TOKEN: ${{ secrets.GITHUB_TOKEN || secrets.AGENT_GH_TOKEN }}
           HF_SPACE_URL: https://genesisno-genesis-automaton.hf.space
           TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
           SELF_IMPROVE_REPO: ${{ github.repository }}
