@@ -423,20 +423,18 @@ class IdentityRouter:
     def _what_handoff(self) -> str:
         """Answer how work actually reaches OpenHands, from the real mechanism."""
         return (
-            # "Mere paas us tak koi tool nahi hai" was true until the dispatch
-            # client landed, and then the answer contradicted the code. What is
-            # still true is narrower: there is no two-way channel - no address to
-            # call me back on - and the one tool there is only sends work.
-            "OpenHands ek coding agent harness hai jo is repo par kaam karta hai. "
-            "Usse baat-cheet main nahi kar sakta: mera koi pata nahi jahan wo call "
-            "kar sake, aur do-tarfa channel nahi hai. Jo ek tool hai wo sirf kaam "
-            "bhejne ka hai - owner ke kehne par main aapka kaam OpenHands par "
-            "dispatch karta hoon (ek hi endpoint, sirf is repo par, ghante me paanch "
-            "tak, aur merge nahi). Yahan ya Telegram par likho 'OpenHands ko do ki "
-            "<kaam>' ya '/do <kaam>'. Agar OPENHANDS_API_KEY set na ho to wahi kaam "
-            "order ban ke queue me park hota hai aur GitHub Actions ka loop usse "
-            "uthata hai. Dono soorat me patch PR ban kar aata hai, aur merge tabhi "
-            "hota hai jab aap /approve karo - bhejna approve karna nahi hai."
+            # OpenHands does not call the Space directly. The Actions harness is
+            # the return bridge: it polls the conversation, verifies the patch,
+            # opens a PR, then PATCHes state + PR URL into the Space work queue.
+            # GLUTEN reads that same queue via _what_work_orders().
+            "OpenHands is repo par coding agent hai. Direct live baat-cheet ya "
+            "callback endpoint nahi hai; beech me GitHub Actions return bridge "
+            "kaam karta hai. Owner ka /do order queue hota hai, Actions OpenHands "
+            "ko chalata hai, patch verify karke PR banata hai, phir PR link aur "
+            "status Hugging Face ki work-order queue me wapas likhta hai. Ab GLUTEN "
+            "usi queue ko 'my work orders' ya /tasks se padh sakta hai. Agar task "
+            "fail ho to failed status/note bhi wapas aata hai. Merge/deploy nahi: "
+            "PR ko aap review karke /approve karoge tabhi merge hoga."
         )
 
     def _what_github(self) -> str:
@@ -462,7 +460,13 @@ class IdentityRouter:
         import json
         import os
 
-        path = os.environ.get("GLUTEN_WORK_ORDER_QUEUE", "/tmp/telegram_task_queue.json")
+        # Match web/app.py exactly: it stores the queue as
+        # <TELEGRAM_QUEUE_DIR>/telegram_task_queue.json. The old default missed
+        # the "telegram_" prefix, so GLUTEN always reported an empty queue even
+        # after the Actions harness had written the PR result back to the Space.
+        explicit_path = os.environ.get("GLUTEN_WORK_ORDER_QUEUE", "").strip()
+        queue_dir = os.environ.get("TELEGRAM_QUEUE_DIR", "/tmp").strip() or "/tmp"
+        path = explicit_path or os.path.join(queue_dir, "telegram_task_queue.json")
         try:
             if not os.path.exists(path):
                 return "Koi work order nahi hai. Naya order Telegram se: /do <instruction>"
