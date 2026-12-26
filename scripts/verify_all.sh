@@ -4,7 +4,7 @@
 # The V6 kernel suite is container-first: its sandbox root and default tool cwd
 # are /workspace, several tests read /workspace/..., and the sandbox resolves
 # relative paths (realpath) against the process cwd. So the suite only runs when
-# the checkout is placed at /workspace/project and pytest runs from there.
+# the checkout lives *under* /workspace and pytest runs from there.
 #
 # CI and the self-improve gate have neither; both have passwordless sudo. We
 # COPY (never bind-mount — a mount over the path is hard to clean up and, in the
@@ -20,14 +20,21 @@ run_both() {
   ( cd "$1" && python3 -m pytest -q )
 }
 
-# Already at the sandbox path (the dev container): nothing to set up.
-if [ "$ROOT" = "$SANDBOX" ]; then
-  run_both "$ROOT"
-  exit $?
-fi
+# Already inside the kernel's sandbox root: run both suites where we are. The
+# V6 suite needs the checkout to live under /workspace, not at that exact path,
+# so requiring /workspace/project sent every nested checkout (the dev container
+# puts the repo at /workspace/project/<name>) to the tests/-only fallback and
+# silently dropped the kernel suite.
+case "$ROOT/" in
+  /workspace/*)
+    run_both "$ROOT"
+    exit $?
+    ;;
+esac
 
-# Only ever populate an absent sandbox path, and only with sudo. If it exists
-# and is not us, leave it alone and fall back rather than clobber anything.
+# Elsewhere: only ever populate an absent sandbox path, and only with sudo. If
+# it exists and is not us, leave it alone and fall back rather than clobber
+# anything.
 if [ ! -e "$SANDBOX" ] && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
   if sudo mkdir -p /workspace && sudo cp -a "$ROOT" "$SANDBOX" 2>/dev/null; then
     sudo chmod -R a+rwX "$SANDBOX" 2>/dev/null || true
