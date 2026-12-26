@@ -93,7 +93,7 @@ class GeminiProvider(BaseProvider):
             )
             
             if response.status_code == 429:
-                self.record_failure("Gemini rate limit exceeded (429)")
+                self.record_rate_limit("Gemini rate limit exceeded (429)")
                 raise Exception("Gemini rate limit exceeded")
 
             if response.status_code != 200:

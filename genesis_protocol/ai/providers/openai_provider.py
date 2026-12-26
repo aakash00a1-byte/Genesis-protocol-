@@ -90,7 +90,7 @@ class OpenAIProvider(BaseProvider):
             response = await self._get_client().post("/chat/completions", json=payload)
             
             if response.status_code == 429:
-                self.record_failure()
+                self.record_rate_limit("OpenAI rate limit exceeded (429)")
                 raise Exception("OpenAI rate limit exceeded")
             
             if response.status_code != 200:

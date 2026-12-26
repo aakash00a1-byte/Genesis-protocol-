@@ -265,6 +265,20 @@ class BaseProvider(ABC):
             self._circuit_state = CircuitState.CLOSED
             logger.info(f"{self.name} circuit CLOSED after recovery")
     
+    # A 429 is not a hiccup: the free tier is out of quota for a while. Retrying
+    # it is what wastes the quota that is left, so it trips the breaker at once.
+    RATE_LIMIT_COOLDOWN = 300
+
+    def record_rate_limit(self, detail: Optional[str] = None):
+        """Trip the breaker immediately on a 429, with a longer cooldown."""
+        self._failures = max(self._failures + 1, self._failure_threshold)
+        self._last_failure_time = datetime.utcnow()
+        self._last_error = sanitize_error(detail or "rate limit exceeded")
+        self._recovery_timeout = self.RATE_LIMIT_COOLDOWN
+        self._circuit_state = CircuitState.OPEN
+        logger.warning("%s rate limited; circuit OPEN for %ss",
+                       self.name, self._recovery_timeout)
+
     def record_failure(self, error: Optional[str] = None):
         """Record failed call.
 
