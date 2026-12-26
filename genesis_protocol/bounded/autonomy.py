@@ -35,6 +35,12 @@ def _utcnow() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# The gate order is data, not prose, so a test can assert that a refusal names
+# the earliest failing gate. Each entry can refuse on its own and can only do so
+# after every earlier gate has allowed the action.
+GATE_ORDER = ("kill_switch", "governor", "rate_limit", "runaway", "budget", "record")
+
+
 @dataclass
 class AutonomyDecision:
     allowed: bool
@@ -42,6 +48,7 @@ class AutonomyDecision:
     scope: str
     action: str
     mode: str = "normal"
+    gate: str = ""
     runaway: Optional[Dict[str, Any]] = None
     remaining: Dict[str, Any] = field(default_factory=dict)
     at: str = field(default_factory=_utcnow)
@@ -116,7 +123,7 @@ class BoundedAutonomy:
         # Only an explicit False means the emergency stop is clear. None,
         # malformed values, and truthy values all deny work.
         if engaged is not False:
-            return AutonomyDecision(False, "kill switch engaged", scope, action)
+            return AutonomyDecision(False, "kill switch engaged", scope, action, gate="kill_switch")
 
         # 2. resource governor - like the kill switch, an unreadable state must
         #    deny work rather than crash the gate or let it through.
@@ -124,10 +131,11 @@ class BoundedAutonomy:
             state = self.governor.evaluate()
             permitted = self.governor.permits(state.mode, work)
         except Exception:
-            return AutonomyDecision(False, "resource mode unavailable", scope, action)
+            return AutonomyDecision(False, "resource mode unavailable", scope, action,
+                                    gate="governor")
         if not permitted:
             return AutonomyDecision(False, f"resource mode '{state.mode}' blocks '{work}' work",
-                                    scope, action, mode=state.mode)
+                                    scope, action, mode=state.mode, gate="governor")
 
         # 3. rate limit (checked, not consumed - a refused action costs nothing).
         #    Like the gates above, an unreadable limiter denies work.
@@ -136,9 +144,10 @@ class BoundedAutonomy:
             rate_allowed, rate_reason = rate.allowed, rate.reason
         except Exception:
             return AutonomyDecision(False, "rate limiter unavailable", scope, action,
-                                    mode=state.mode)
+                                    mode=state.mode, gate="rate_limit")
         if not rate_allowed:
-            return AutonomyDecision(False, rate_reason, scope, action, mode=state.mode)
+            return AutonomyDecision(False, rate_reason, scope, action, mode=state.mode,
+                                    gate="rate_limit")
 
         # 4. runaway guard (records the attempt stream, so a loop of denied
         #    attempts is still detected)
@@ -146,7 +155,7 @@ class BoundedAutonomy:
             finding = self.guard_for(scope).record(action, signature, progress)
         except Exception:
             return AutonomyDecision(False, "runaway guard unavailable", scope, action,
-                                    mode=state.mode)
+                                    mode=state.mode, gate="runaway")
         if finding is not None:
             # A guard that returns something that cannot be read is as unusable
             # as one that raises: refuse, do not let the formatting raise past
@@ -156,9 +165,9 @@ class BoundedAutonomy:
                 detail = finding.to_dict()
             except Exception:
                 return AutonomyDecision(False, "runaway guard unavailable", scope, action,
-                                        mode=state.mode)
+                                        mode=state.mode, gate="runaway")
             return AutonomyDecision(False, reason, scope, action, mode=state.mode,
-                                    runaway=detail)
+                                    gate="runaway", runaway=detail)
 
         # 5. budget - an unreadable ledger denies work rather than raising past
         #    the gate, and nothing is consumed on a refusal.
@@ -168,18 +177,21 @@ class BoundedAutonomy:
             check_allowed, check_reason, check_remaining = (
                 check.allowed, check.reason, check.remaining)
         except Exception:
-            return AutonomyDecision(False, "budget unavailable", scope, action, mode=state.mode)
+            return AutonomyDecision(False, "budget unavailable", scope, action, mode=state.mode,
+                                    gate="budget")
         if not check_allowed:
             return AutonomyDecision(False, check_reason, scope, action, mode=state.mode,
-                                    remaining=check_remaining)
+                                    gate="budget", remaining=check_remaining)
         try:
             budget.consume(cost_usd=cost_usd, tokens=tokens, tool_calls=tool_calls)
         except BudgetExceeded as exc:  # race between check and consume
-            return AutonomyDecision(False, str(exc), scope, action, mode=state.mode)
+            return AutonomyDecision(False, str(exc), scope, action, mode=state.mode,
+                                    gate="budget")
         except Exception:
             # The ledger could be checked but not written (e.g. a disk error).
             # Refuse rather than raise past the gate; the cost stays charged.
-            return AutonomyDecision(False, "budget unavailable", scope, action, mode=state.mode)
+            return AutonomyDecision(False, "budget unavailable", scope, action, mode=state.mode,
+                                    gate="budget")
 
         # All gates passed: record the rate hit and the cost. If the hit cannot
         # be recorded the action is uncounted, so refuse it.
@@ -187,14 +199,15 @@ class BoundedAutonomy:
             hit = self.limiter.allow(scope, consume=True)
         except Exception:
             return AutonomyDecision(False, "rate limiter unavailable", scope, action,
-                                    mode=state.mode)
+                                    mode=state.mode, gate="record")
         # The limiter re-checks before it records, so another caller may have
         # taken the last slot since step 3. An unrecorded hit means uncounted
         # work, so a limiter that answers not-allowed (or nothing readable)
         # must refuse rather than let the action through.
         if getattr(hit, "allowed", False) is not True:
             reason = getattr(hit, "reason", "") or "rate limit reached"
-            return AutonomyDecision(False, reason, scope, action, mode=state.mode)
+            return AutonomyDecision(False, reason, scope, action, mode=state.mode,
+                                    gate="record")
         if cost_usd > 0:
             try:
                 self.cost_tracker.track("bounded", tokens, cost_usd, model=action)
