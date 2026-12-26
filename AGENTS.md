@@ -3782,3 +3782,35 @@ debounced (`GLUTEN_PROGRESS_MIRROR_SECONDS`, default 120). Off with
 stay out deliberately — a binary with no daemon, cluster or credentials would
 move the number without adding a capability, and pdflatex/Chromium are too large
 for a free Space. `/api/skills` names the missing tool per skill.
+
+## Provider selection traps, found by driving the chain (2026-12-26)
+
+Reverse-engineering `provider_chain.py` with fake providers (not by reading it)
+turned up three faults that no unit test covered, because all of them are silent:
+the call succeeds and the answer is simply from someone else.
+
+- **`preferred_provider` alone did nothing.** The branch was
+  `if model and preferred_provider:`, so `preferred_provider="groq"` without a
+  model fell through to scoring. Asked for groq, answered by gemini, no warning.
+  An explicit preference now wins on its own; a preference that is registered but
+  unusable (no key, circuit open) or not registered is recorded as
+  `preferred provider ignored: <name> (not available)` instead of being dropped.
+- **Groq was forced to the end of every chain.** `_get_fallback_chain()` did
+  `chain.remove("groq"); chain.append("groq")`, so the primary could never be
+  groq - including a primary that scoring had just chosen, since groq is the
+  default model in production. Groq is still the final safety net, but only
+  behind someone else (`chain[0] != "groq"` guards the move).
+- **`get_available_providers()` filtered a hardcoded `_base_order`.** A provider
+  added to `_providers` was invisible until someone also edited that list. It now
+  derives availability from `_providers`; `_base_order` decides priority only,
+  and unknown names sort last.
+
+Verify with `tests/test_provider_wiring_batch.py` (6 tests, written from the
+observed behaviour). Regression risk: any of these three is a one-line
+"optimisation" that silently reroutes production traffic, so the tests assert
+*which provider actually answered*, not just `success is True`.
+
+**How to run this kind of check yourself:** replace `chain._providers` with fakes
+that record their name in `generate()`, wrap `socket.socket.connect` to prove
+nothing reaches the network, then read `result.provider_used` and
+`chain.get_request_log()`. Reading the code would not have shown any of the three.

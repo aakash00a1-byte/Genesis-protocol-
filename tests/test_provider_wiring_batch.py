@@ -301,3 +301,112 @@ def test_a_rejected_huggingface_key_is_reported_as_rejected(monkeypatch):
     report = provider_probe.probe("huggingface")
     assert report["ok"] is False
     assert "rejected" in report["reason"]
+
+
+# ------------------------------------------------- provider selection (RE 2026-12-26)
+# Reverse-engineering the live chain showed two silent traps: an explicit
+# preference was ignored unless `model` was also given, and groq was forced to
+# the end of every chain, so the primary could never be groq.
+
+class _Fake:
+    def __init__(self, name, fail=False, configured=True):
+        self.name, self.fail, self._configured = name, fail, configured
+        self.calls = 0
+
+    def is_configured(self):
+        return self._configured
+
+    def should_use(self):
+        return True
+
+    def supports_model(self, model):
+        return True
+
+    def get_default_model(self):
+        return f"{self.name}-default"
+
+    def get_model_for(self, *args, **kwargs):
+        return f"{self.name}-default"
+
+    async def generate(self, request):
+        self.calls += 1
+        if self.fail:
+            raise RuntimeError(f"{self.name} down")
+        from genesis_protocol.ai.providers.base_provider import AIResponse
+
+        return AIResponse(content=f"from {self.name}", provider=self.name,
+                          model="m", tokens_used=1, latency_ms=1)
+
+
+def _chain(providers):
+    from genesis_protocol.ai.provider_chain import ProviderChain
+
+    chain = ProviderChain()
+    chain._providers = providers
+    return chain
+
+
+def test_a_preferred_provider_is_honoured_without_a_model():
+    import asyncio
+
+    chain = _chain({n: _Fake(n) for n in ("openai", "gemini", "groq")})
+    result = asyncio.run(chain.call([{"role": "user", "content": "hi"}],
+                                    user_input="hi", preferred_provider="groq"))
+
+    assert result.success is True
+    assert result.provider_used == "groq", "the caller asked for groq and did not get it"
+
+
+def test_an_unusable_preference_is_reported_not_faked():
+    import asyncio
+
+    chain = _chain({"openai": _Fake("openai"), "groq": _Fake("groq", configured=False)})
+    result = asyncio.run(chain.call([{"role": "user", "content": "hi"}],
+                                    user_input="hi", preferred_provider="groq"))
+
+    assert result.success is True, "a refused preference must still answer"
+    assert result.provider_used == "openai"
+    note = chain.get_request_log()[-1]["errors"][0]
+    assert "preferred provider ignored: groq" in note
+
+
+def test_an_unregistered_preference_is_reported():
+    import asyncio
+
+    chain = _chain({"openai": _Fake("openai"), "gemini": _Fake("gemini")})
+    result = asyncio.run(chain.call([{"role": "user", "content": "hi"}],
+                                    user_input="hi", preferred_provider="claude"))
+
+    assert result.success is True
+    assert "preferred provider ignored: claude" in chain.get_request_log()[-1]["errors"][0]
+
+
+def test_groq_stays_last_without_displacing_the_primary():
+    chain = _chain({n: _Fake(n) for n in ("openai", "gemini", "groq")})
+
+    assert chain._get_fallback_chain("openai", ["openai", "gemini", "groq"]) == \
+        ["openai", "gemini", "groq"], "groq is the final safety net"
+    assert chain._get_fallback_chain("groq", ["openai", "gemini", "groq"])[0] == "groq", \
+        "groq must not be demoted below providers nobody chose"
+
+
+def test_fallback_still_works_when_the_chosen_provider_dies():
+    import asyncio
+
+    chain = _chain({"openai": _Fake("openai"), "gemini": _Fake("gemini"),
+                    "groq": _Fake("groq", fail=True)})
+    result = asyncio.run(chain.call([{"role": "user", "content": "hi"}],
+                                    user_input="hi", preferred_provider="groq"))
+
+    assert result.success is True
+    assert result.provider_used == "openai"
+    assert chain._providers["groq"].calls == 1
+
+
+def test_a_newly_registered_provider_is_available():
+    chain = _chain({"openai": _Fake("openai"), "mynewllm": _Fake("mynewllm")})
+
+    available = chain.get_available_providers()
+
+    assert "mynewllm" in available, "registration must be enough; _base_order is only priority"
+    assert available[0] == "openai", "known providers keep their priority"
