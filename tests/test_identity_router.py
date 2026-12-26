@@ -157,3 +157,14 @@ def test_a_normal_question_is_not_hijacked_by_the_handoff():
     from genesis_protocol.ai.identity_router import route_identity
 
     assert route_identity("what is a database index?") is None
+
+
+def test_the_handoff_answer_does_not_deny_the_dispatch_tool():
+    """It used to say "no tool at all" after the client had already landed."""
+    from genesis_protocol.ai.identity_router import route_identity
+
+    answer = route_identity("kya tum OpenHands se baat kar sakte ho?")["response"]
+
+    assert "koi tool nahi" not in answer, "the dispatch client exists; do not deny it"
+    assert "dispatch" in answer, "say what the one tool actually does"
+    assert "do-tarfa channel nahi" in answer, "the real limit is no two-way channel"
