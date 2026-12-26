@@ -81,6 +81,14 @@ jobs:
             echo "::notice::AGENT_GH_TOKEN is set but ignored; this workflow uses GITHUB_TOKEN, which grants contents/pull-requests/actions write."
           fi
 
+      - name: Set up Python
+        # The runner's default interpreter is now 3.14 and is externally managed
+        # (PEP 668), so `uv pip install --system` refuses it. ci.yml pins 3.11 and
+        # stays green; this workflow has to match it because the same suite runs.
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
       - name: Install verification dependencies
         # The gate re-runs the test suite on the patch inside a scratch
         # worktree, so pytest and the runtime deps must be present in the job.
