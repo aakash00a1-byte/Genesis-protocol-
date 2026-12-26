@@ -332,3 +332,35 @@ def test_a_windowed_budget_refills_and_a_plain_one_does_not():
     plain.consume()
     now[0] = 10_000.0
     assert plain.check().allowed is False, "without a window the cap is for the lifetime"
+
+
+def test_the_wall_clock_ceiling_trips_inside_a_windowed_budget():
+    """A refilling window must not hide the wall-clock ceiling.
+
+    The loop's scope is windowed, so the ceiling that actually stops a run
+    that has been alive too long has to be exercised with a window set: the
+    window refills counters, it does not erase elapsed time. A refusal is
+    free, so the refused action must not be charged to the budget.
+    """
+    from genesis_protocol.bounded.autonomy import BoundedAutonomy
+    from genesis_protocol.bounded.budget import BudgetLedger, BudgetLimits
+    from genesis_protocol.bounded.ratelimit import RateLimiter
+
+    now = [0.0]
+    ledger = BudgetLedger(
+        default_limits=BudgetLimits(requests=100, tool_calls=100, wall_seconds=10,
+                                    window_seconds=600),
+        clock=lambda: now[0],
+    )
+    gate = BoundedAutonomy(budgets=ledger, limiter=RateLimiter(rate=1000))
+    # Distinct actions: repetition is the runaway guard's signal, not this test's.
+    assert gate.authorize("loop", "tick-1").allowed is True
+
+    now[0] = 11.0
+    denied = gate.authorize("loop", "tick-2")
+    assert denied.allowed is False
+    assert "wall_seconds" in denied.reason, "the ceiling must name itself"
+    assert ledger.for_scope("loop").requests == 1, "the refused action was free"
+
+    now[0] = 601.0
+    assert gate.authorize("loop", "tick-3").allowed is True, "a new window refills it"
