@@ -5,8 +5,16 @@ instead of nothing. Providers are tried in order and each is independent, so a
 host blocked from one deployment does not stop the others:
 
 1. DuckDuckGo HTML endpoint (general web results).
-2. Google News RSS (headlines for news-shaped queries).
-3. Wikipedia search API (encyclopaedic facts).
+2. DuckDuckGo Instant Answer API (same provider, different endpoint).
+3. Google News RSS (headlines for news-shaped queries).
+4. Wikipedia search API (encyclopaedic facts).
+5. Bing HTML results page (general web results).
+
+DuckDuckGo answers a datacenter IP with HTTP 202 and an anti-bot landing page
+instead of results, which is why it cannot be the only general provider: on
+2026-12-26 every general query failed with "duckduckgo: HTTP 202; wikipedia:
+HTTP 429". The Instant Answer endpoint was still open, and Bing still served
+real organic results, so each of those is a fallback rather than a duplicate.
 
 This is a best-effort reader, not a guaranteed index. It never invents a
 result: if every provider fails it returns an error, and the caller reports the
@@ -42,6 +50,26 @@ def _strip_tags(text: str) -> str:
     return html.unescape(re.sub(r"<[^>]+>", "", text or "")).strip()
 
 
+def _ddg_topics(topics: list[dict]) -> list[dict]:
+    """Flatten the Instant Answer ``RelatedTopics`` tree into search results."""
+    flat: list[dict] = []
+    for topic in topics or []:
+        if topic.get("Topics"):
+            flat.extend(_ddg_topics(topic["Topics"]))
+            continue
+        text = (topic.get("Text") or "").strip()
+        url = topic.get("FirstURL") or ""
+        if not text or not url:
+            continue
+        head, _, rest = text.partition(" - ")
+        flat.append({
+            "title": (head if rest else text)[:160],
+            "url": url,
+            "content": text,
+        })
+    return flat
+
+
 def _decode_ddg_url(href: str) -> str:
     """DuckDuckGo wraps links as /l/?uddg=<encoded>. Unwrap them."""
     if href.startswith("//"):
@@ -75,7 +103,9 @@ class KeyFreeSearch:
                          ("duckduckgo", self._search_duckduckgo)]
         else:
             providers = [("duckduckgo", self._search_duckduckgo)]
+        providers.append(("duckduckgo_api", self._search_duckduckgo_api))
         providers.append(("wikipedia", self._search_wikipedia))
+        providers.append(("bing", self._search_bing))
 
         for name, provider in providers:
             try:
@@ -96,6 +126,10 @@ class KeyFreeSearch:
         response = await self._client.post(
             "https://html.duckduckgo.com/html/", data={"q": query}
         )
+        if response.status_code == 202:
+            # A challenge page, not results: DuckDuckGo serves this to
+            # datacenter IPs. Fall through to the next provider.
+            raise RuntimeError("HTTP 202 (anti-bot challenge)")
         if response.status_code != 200:
             raise RuntimeError(f"HTTP {response.status_code}")
 
@@ -163,6 +197,76 @@ class KeyFreeSearch:
                 entry["publisher_url"] = src_m.group(1).strip()
             entry["content"] = f"Published {entry['published']}"
             results.append(entry)
+        return results
+
+    async def _search_duckduckgo_api(self, query: str, max_results: int) -> list[dict]:
+        """DuckDuckGo's Instant Answer API.
+
+        The endpoint that stays open when the HTML page returns a 202
+        challenge: it answers entity/factual queries with an abstract plus
+        related topics. It has nothing for many general queries, which is why
+        it is one fallback and not the only one.
+        """
+        response = await self._client.get(
+            "https://api.duckduckgo.com/",
+            params={"q": query, "format": "json", "no_html": "1",
+                    "skip_disambig": "1"},
+        )
+        if response.status_code != 200:
+            raise RuntimeError(f"HTTP {response.status_code}")
+
+        data = response.json()
+        results: list[dict] = []
+        abstract = (data.get("AbstractText") or "").strip()
+        if abstract:
+            results.append({
+                "title": (data.get("Heading") or query).strip(),
+                "url": data.get("AbstractURL") or "",
+                "content": abstract,
+                "publisher": data.get("AbstractSource") or "",
+            })
+        for entry in _ddg_topics(data.get("RelatedTopics") or []):
+            if len(results) >= max_results:
+                break
+            results.append(entry)
+        return results[:max_results]
+
+    async def _search_bing(self, query: str, max_results: int) -> list[dict]:
+        """Bing's HTML results page, the general-search backstop.
+
+        DuckDuckGo challenges this host, so a general query needs a provider
+        that still returns organic results. Bing's ``href`` is an opaque
+        redirect, but ``<cite>`` shows the real destination, which is carried
+        as ``publisher_url`` so the credibility labelling attributes the item
+        to the publisher rather than to bing.com.
+        """
+        response = await self._client.get(
+            "https://www.bing.com/search", params={"q": query}
+        )
+        if response.status_code != 200:
+            raise RuntimeError(f"HTTP {response.status_code}")
+
+        results = []
+        for block in re.findall(r'<li class="b_algo".*?</li>', response.text, re.S):
+            link = re.search(
+                r'<h2>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', block, re.S
+            )
+            if not link:
+                continue
+            snippet = re.search(r'<p[^>]*>(.*?)</p>', block, re.S)
+            cite = re.search(r'<cite[^>]*>(.*?)</cite>', block, re.S)
+            entry = {
+                "title": _strip_tags(link.group(2)),
+                "url": html.unescape(link.group(1)),
+                "content": _strip_tags(snippet.group(1)) if snippet else "",
+            }
+            if cite:
+                shown = _strip_tags(cite.group(1)).split("›")[0].strip()
+                if shown.startswith("http"):
+                    entry["publisher_url"] = shown
+            results.append(entry)
+            if len(results) >= max_results:
+                break
         return results
 
     async def _search_wikipedia(self, query: str, max_results: int) -> List[Dict]:
