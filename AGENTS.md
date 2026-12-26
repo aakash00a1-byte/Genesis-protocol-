@@ -3951,3 +3951,32 @@ has no terminal.
 - Diagnosis order for a red workflow: read the **failing step name** first. Here
   `Checkout` failing while every later step is `skipped` says "credentials", not
   "the loop is broken". The other five workflows were green the whole time.
+
+## Three red workflows, three different bugs (2026-12-26)
+
+The owner's daily health check reported `self-improve.yml` failing. It was three
+unrelated faults, and each hid the next:
+
+1. **Checkout failed** — `${{ secrets.AGENT_GH_TOKEN || secrets.GITHUB_TOKEN }}`.
+   The `||` only helps when the first secret is *unset*; `AGENT_GH_TOKEN` is set
+   and dead, and a rejected token reads as "no credentials"
+   (`could not read Username ... terminal prompts disabled`). Precedence flipped to
+   `GITHUB_TOKEN` first. The secret itself cannot be deleted from a session: the
+   injected App token gets 403 on `/actions/secrets`.
+2. **Install dependencies failed** — the runner default is now **Python 3.14**,
+   which is externally managed (PEP 668), so `uv pip install --system` exits 2.
+   `ci.yml` pins 3.11 via `actions/setup-python@v5` and stays green; this workflow
+   now does the same.
+3. **graph-snapshot failed** — `jq --arg c "$(base64 -w0 graph.json)"` put the
+   whole encoded graph in one argv entry and died with *"Argument list too long"*
+   (exit 126) once the graph passed ~250 nodes. The body is now written by
+   `scripts/make_snapshot_body.py`.
+
+Two habits that would have saved the hour: read the **failing step name** before
+the logs (a red `Checkout` with every later step `skipped` is credentials, not
+code), and re-dispatch the workflow after each fix — each one uncovered the next.
+`health-check.yml` failing right after is expected: it exits non-zero while any
+workflow is red.
+
+Verify a workflow fix cheaply with `workflow_dispatch` and a no-op input
+(`self-improve.yml` has `approvals_only: true`, which never starts an agent).
