@@ -161,6 +161,7 @@ class ProviderChain:
         start_time = datetime.utcnow()
         attempts = 0
         errors = []
+        preferred_ignored: Optional[str] = None
         
         # Get available providers
         available = self.get_available_providers()
@@ -189,9 +190,24 @@ class ProviderChain:
             )
 
         # Determine model and provider using scoring
-        if model and preferred_provider:
+        if preferred_provider and preferred_provider in available:
+            # An explicit choice wins on its own. It used to require `model` too,
+            # so preferred_provider="groq" was silently ignored and scoring
+            # answered from another provider.
             target_provider = preferred_provider
-            target_model = model
+            target_model = model or self._providers[preferred_provider].get_default_model()
+        elif preferred_provider and preferred_provider in self._providers:
+            # Registered but unusable (no key or circuit open): say so instead of
+            # implying the request was honoured.
+            logger.warning("preferred provider %s is not available", preferred_provider)
+            preferred_ignored = preferred_provider
+            target_provider, target_model, _, _ = self._scoring.select_model(
+                user_input or "", available)
+        elif preferred_provider:
+            logger.warning("preferred provider %s is not registered", preferred_provider)
+            preferred_ignored = preferred_provider
+            target_provider, target_model, _, _ = self._scoring.select_model(
+                user_input or "", available)
         elif not bypass_scoring and user_input:
             target_provider, target_model, score, intent = self._scoring.select_model(
                 user_input, available
@@ -202,6 +218,11 @@ class ProviderChain:
             target_model = model or self._providers[target_provider].get_default_model()
         
         # Build provider order: target → fallbacks
+        if preferred_ignored:
+            # Recorded in the request log and, if the call fails, in the summary:
+            # a caller that asked for one provider and got another must be able
+            # to see that from the result.
+            errors.append(f"preferred provider ignored: {preferred_ignored} (not available)")
         providers_to_try = self._get_fallback_chain(target_provider, available)
         
         # A message that cannot fit any window is a size problem, not a provider
@@ -283,7 +304,8 @@ class ProviderChain:
                 total_latency = int((datetime.utcnow() - start_time).total_seconds() * 1000)
                 
                 # Log successful request
-                self._log_request(user_input or "", provider_name, model_to_use, "success", total_latency)
+                self._log_request(user_input or "", provider_name, model_to_use, "success",
+                                  total_latency, errors=errors or None)
                 
                 return AICallResult(
                     success=True,
@@ -411,9 +433,13 @@ class ProviderChain:
             if prov in available and prov != primary and prov not in chain:
                 chain.append(prov)
         
+        # Groq stays the final safety net - but only behind someone else. Moving
+        # it to the end unconditionally demoted preferred_provider="groq" and any
+        # scoring decision that picked groq, so the request was answered by a
+        # provider nobody asked for.
         if "groq" not in chain:
             chain.append("groq")
-        elif chain[-1] != "groq":
+        elif chain[0] != "groq" and chain[-1] != "groq":
             chain.remove("groq")
             chain.append("groq")
         
@@ -440,13 +466,18 @@ class ProviderChain:
         return self._request_log
     
     def get_available_providers(self) -> List[str]:
-        """Get list of configured and available providers."""
-        return [
-            name for name in self._base_order
-            if name in self._providers 
-            and self._providers[name] 
-            and self._providers[name].is_configured()
-        ]
+        """Configured providers, in fallback priority.
+
+        Any provider present in ``_providers`` is considered. The old version
+        filtered a hardcoded ``_base_order``, so a newly registered provider was
+        invisible until someone remembered to edit that list too. ``_base_order``
+        still decides priority; names it does not mention come last, sorted.
+        """
+        registered = [name for name, provider in self._providers.items()
+                      if provider and provider.is_configured()]
+        known = [name for name in self._base_order if name in registered]
+        extra = sorted(name for name in registered if name not in self._base_order)
+        return known + extra
     
     def get_status(self) -> Dict[str, Any]:
         """Get status of all providers."""
