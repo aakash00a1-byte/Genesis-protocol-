@@ -1383,24 +1383,15 @@ def _voice_execute(intent, is_owner=False):
         except Exception as exc:
             logger.warning(f"Voice work order store failed: {exc}")
             return "Order save nahi hua. Thodi der baad phir bolo."
-        # The order is parked either way, so nothing is lost. Asked of the owner,
-        # hand it to OpenHands now instead of waiting for the Actions loop.
-        if is_owner:
-            from genesis_protocol.integrations import openhands_client
-
-            sent = openhands_client.dispatch(order.instruction)
-            if sent.get("ok"):
-                return (
-                    f"OpenHands par kaam shuru ho gaya (task {str(sent.get('task_id'))[:8]}). "
-                    f"Patch PR ban kar aayega; merge aapke /approve ke baad hi hoga."
-                )
-            return (
-                f"Order {order_id} queue me park ho gaya - {sent.get('reason')}. "
-                f"Actions loop isse uthayega. Merge aapke /approve ke baad hi hoga."
-            )
+        # Use the same queue -> Actions -> OpenHands -> PR -> queue path as
+        # Telegram /do. Directly dispatching a separate OpenHands conversation
+        # here returned only a task id and left this order permanently "queued",
+        # so GLUTEN could never report its eventual PR/result.
         return (
-            f"Order {order_id} queue me park ho gaya. Owner ke approve aur Actions loop "
-            f"ke baad hi khulega; merge aapke approve ke baad hi hoga."
+            f"Order {order_id} queue me park ho gaya. GitHub Actions worker ise "
+            f"OpenHands ko bhejega, patch verify karke PR banayega aur status + PR "
+            f"link isi queue me wapas likhega. Aap /tasks ya 'my work orders' se "
+            f"result dekh sakte hain. Merge sirf aapke /approve ke baad hoga."
         )
 
     verb = 'approve' if intent.kind == voice_commands.APPROVE else 'reject'

@@ -165,6 +165,54 @@ def test_the_handoff_answer_does_not_deny_the_dispatch_tool():
 
     answer = route_identity("kya tum OpenHands se baat kar sakte ho?")["response"]
 
-    assert "koi tool nahi" not in answer, "the dispatch client exists; do not deny it"
-    assert "dispatch" in answer, "say what the one tool actually does"
-    assert "do-tarfa channel nahi" in answer, "the real limit is no two-way channel"
+    assert "callback endpoint nahi" in answer
+    assert "GitHub Actions return bridge" in answer
+    assert "work-order queue" in answer
+    assert "/tasks" in answer
+    assert "/approve" in answer
+
+
+
+def test_work_order_result_is_visible_from_the_same_configured_queue(tmp_path, monkeypatch):
+    """GLUTEN must read the queue path used by web/app.py and the Actions harness.
+
+    A completed order's PR URL is the return payload. The old default filename
+    was /tmp/telegram_task_queue.json (without the leading 'telegram_'), so
+    GLUTEN silently reported an empty queue even when the harness had updated it.
+    """
+    import json
+
+    monkeypatch.delenv("GLUTEN_WORK_ORDER_QUEUE", raising=False)
+    monkeypatch.setenv("TELEGRAM_QUEUE_DIR", str(tmp_path))
+    queue = tmp_path / "telegram_task_queue.json"
+    queue.write_text(json.dumps([
+        {
+            "id": "421",
+            "instruction": "Fix the result callback",
+            "state": "done",
+            "pr": "https://github.com/aakash00a1-byte/Genesis-protocol-/pull/421",
+            "note": "",
+        }
+    ]), encoding="utf-8")
+
+    result = route_identity("my work orders")
+    assert result and result.get("is_identity")
+    assert "[done]" in result["response"]
+    assert "pull/421" in result["response"]
+
+
+def test_explicit_work_order_queue_path_overrides_shared_queue_dir(tmp_path, monkeypatch):
+    """An operator override remains supported for nonstandard deployments."""
+    import json
+
+    custom = tmp_path / "custom-orders.json"
+    custom.write_text(json.dumps([
+        {"id": "9", "instruction": "custom queue", "state": "failed",
+         "pr": "", "note": "agent did not finish"}
+    ]), encoding="utf-8")
+    monkeypatch.setenv("GLUTEN_WORK_ORDER_QUEUE", str(custom))
+    monkeypatch.setenv("TELEGRAM_QUEUE_DIR", str(tmp_path / "ignored"))
+
+    result = route_identity("my work orders")
+    assert result and "[failed]" in result["response"]
+    assert "agent did not finish" in result["response"]
