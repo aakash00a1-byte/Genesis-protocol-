@@ -129,3 +129,31 @@ def test_work_order_status_question_answers_from_the_queue() -> None:
     assert result and result.get("is_identity")
     # No queue file in a clean test run means an honest "none", never a guess.
     assert "work order" in result["response"].lower()
+
+
+# GLUTEN used to deny its own handoff feature and point the user at "official
+# documentation" - the same class of bug as fabricating live facts.
+
+def test_openhands_question_names_the_real_handoff():
+    from genesis_protocol.ai.identity_router import route_identity
+
+    answer = route_identity("kya tum OpenHands se baat kar sakte ho?")["response"]
+
+    assert "nahi" in answer.lower(), "a direct call must be refused"
+    assert "OpenHands ko do" in answer, "the work-order handoff must be offered"
+    assert "documentation" not in answer.lower(), "that advice was fabricated"
+
+
+def test_how_to_give_work_names_the_command():
+    from genesis_protocol.ai.identity_router import route_identity
+
+    answer = route_identity("OpenHands ko kaam kaise du?")["response"]
+
+    assert "/do" in answer
+    assert "/approve" in answer, "nothing merges without owner approval"
+
+
+def test_a_normal_question_is_not_hijacked_by_the_handoff():
+    from genesis_protocol.ai.identity_router import route_identity
+
+    assert route_identity("what is a database index?") is None

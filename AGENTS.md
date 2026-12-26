@@ -3842,3 +3842,34 @@ env pin ignored when unusable).
 **Honest limit of this fix:** the breaker is in-process and resets when the Space
 restarts, and it learns only from failures it saw. It does not read a provider's
 quota headers, so the first request after a restart still costs one 429.
+
+## GLUTEN must not deny its own handoff (2026-12-26)
+
+Asked "kya tum OpenHands se baat kar sakte ho?", GLUTEN answered *"Nahi, main
+OpenHands se directly baat nahi kar sakta"* - true but half the story - and to
+"OpenHands ko kaam kaise du?" it invented advice: *"uski platform/API ya Telegram
+bot ka use karein ... official documentation dekhein"*. Both answers hid a feature
+the repo already ships, the same class of bug as fabricating live facts.
+
+What is actually true, and what `identity_router._what_handoff()` now says:
+
+- GLUTEN has **no tool** to call OpenHands, and the authority gate forbids
+  arbitrary API calls (`api.call` is in the forbidden set). "No direct call" is
+  correct and must stay.
+- Work still reaches OpenHands: web chat (`web/app.py` `voice_commands.WORK_ORDER`)
+  and Telegram both parse **"OpenHands ko do ki <kaam>"** / **`/do <kaam>`** into a
+  work order on the task queue; the Actions self-improve loop turns it into an
+  OpenHands conversation, lands the patch as a PR, and merges only on `/approve`.
+- If that loop is not running the order simply sits in the queue - say so instead
+  of implying it is in progress.
+
+`HANDOFF_KEYWORDS` is registered in **both** `is_identity_question()` and
+`_get_identity_response()`: the gate runs first, so a keyword added only to the
+dispatch is dead code (that was the first version of this fix, and the tests
+caught it). Tests: `tests/test_identity_router.py` - names the handoff, refuses
+the direct call, never says "documentation", and leaves an unrelated question
+(`what is a database index?`) to the provider.
+
+**Asymmetry to keep straight:** the OpenHands *agent* can call GLUTEN's HTTP API
+(that is how these live checks run); GLUTEN cannot call the agent back. Do not
+"fix" GLUTEN by giving it a network tool - the asymmetry is the security model.

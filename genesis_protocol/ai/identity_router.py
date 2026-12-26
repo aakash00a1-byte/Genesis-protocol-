@@ -99,6 +99,17 @@ class IdentityRouter:
         "kya kaam chal raha", "kaam chal raha",
     ]
     
+    # The OpenHands handoff. GLUTEN has no tool to call OpenHands and its policy
+    # forbids arbitrary API calls, so "no direct call" is correct - but it *can*
+    # park a work order (web chat and Telegram both parse it), and it used to
+    # deny that too and point the user at "official documentation".
+    HANDOFF_KEYWORDS = [
+        "openhands", "open hands", "open hand", "openhands se baat",
+        "openhands ko", "openhands se", "kaam kaise du", "kaam kaise de",
+        "work order kaise", "task kaise du", "kaam kaise bheju",
+        "how do i give you work", "how can i assign", "agent ko kaam",
+    ]
+
     def __init__(self):
         """Initialize identity router."""
         self.logger = None
@@ -142,6 +153,9 @@ class IdentityRouter:
             if keyword in query_lower:
                 return True
         for keyword in self.WORK_KEYWORDS:
+            if keyword in query_lower:
+                return True
+        for keyword in self.HANDOFF_KEYWORDS:
             if keyword in query_lower:
                 return True
         
@@ -201,6 +215,9 @@ class IdentityRouter:
         elif any(k in query_lower for k in ["layer", "gluten_os", "presence", "legacy", "autonomous", "active"]):
             return self._what_layers(gluten)
         
+        elif any(k in query_lower for k in self.HANDOFF_KEYWORDS):
+            return self._what_handoff()
+
         elif any(k in query_lower for k in ["capability", "skill", "power", "feature", "can you do", "what can you"]):
             return self._what_capabilities()
 
@@ -402,6 +419,20 @@ class IdentityRouter:
             for skill in get_skill_registry().list_all_skills()
             if tools_for_skill(skill.name)
         ]
+
+    def _what_handoff(self) -> str:
+        """Answer how work actually reaches OpenHands, from the real mechanism."""
+        return (
+            "OpenHands ek coding agent harness hai jo is repo par kaam karta hai. "
+            "Usse seedha call main nahi kar sakta - mere paas us tak koi tool nahi "
+            "hai aur meri policy bina ijaazat API call ban karti hai, isliye 'nahi' "
+            "bolna theek hai. Par kaam bhej sakta hoon: yahan ya Telegram par likho "
+            "'OpenHands ko do ki <kaam>' ya '/do <kaam>' - wo work order ban jaata "
+            "hai, GitHub Actions ka loop usse OpenHands par conversation chala kar "
+            "patch ko PR me daal deta hai, aur merge tabhi hota hai jab aap "
+            "/approve karo. Yani main order park karta hoon, khud call nahi karta; "
+            "agar wo loop band ho to order queue me pada rehta hai."
+        )
 
     def _what_github(self) -> str:
         """Report the live, read-only GitHub connection status.
