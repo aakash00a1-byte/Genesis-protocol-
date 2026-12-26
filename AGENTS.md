@@ -3903,3 +3903,24 @@ tool reports "not configured") and the owner in `GLUTEN_OWNER_IDS` (otherwise
 `is_owner` is false for everyone and the capability stays inert, which is the
 fail-closed default). Tests: `tests/test_openhands_dispatch.py` (9, no network -
 `urlopen` is always replaced).
+
+## HF Space: a secret and a variable cannot share a name (2026-12-26)
+
+Setting `OPENHANDS_API_KEY` and `GLUTEN_OWNER_IDS` as Space secrets took the Space
+to **`CONFIG_ERROR` / "Collision on variables and secrets names"** and every route
+answered 503. `GLUTEN_OWNER_IDS` was already defined as a **variable** (value `1`),
+and HF refuses a secret with the same key.
+
+Rules learned:
+
+- `GET /api/spaces/{id}/variables` and `GET /api/spaces/{id}/secrets` both list
+  **names** (never values) - check both before adding anything.
+- Delete a secret with `DELETE /api/spaces/{id}/secrets` and a JSON body
+  `{"key": ...}`. `DELETE /secrets/{key}` is a 404 route, which looks like a
+  permissions problem and is not.
+- Owner ids are not secret: keep them in the **variable** (`1,51` - admin plus the
+  account actually used). Only the API key belongs in a secret.
+- A `CONFIG_ERROR` Space returns 503 everywhere, so a failing health check right
+  after a secret change means "read `runtime.errorMessage`", not "the app broke".
+- Secrets are injected only on a **fresh start**: after changing one, restart the
+  Space before concluding the value is wrong.
