@@ -3980,3 +3980,25 @@ workflow is red.
 
 Verify a workflow fix cheaply with `workflow_dispatch` and a no-op input
 (`self-improve.yml` has `approvals_only: true`, which never starts an agent).
+
+## Two endpoints must not disagree about a provider key (2026-12-26)
+
+`/api/diagnostics` reported `deepseek_configured: false` while `/api/identity` and
+`/api/capabilities` listed `deepseek` as available **and the chain was serving
+from it**. Both were "reading the environment"; only one was right.
+
+- `/api/identity` asks the chain (`provider.is_configured()`), which accepts
+  `DEEPSEEK_API_KEY` **or** `DEEPSEEKAI_API_KEY` - the deployment secret uses the
+  second name.
+- `/api/diagnostics` read `PROVIDER_ENV_VARS`, one env name per provider, so the
+  alias was invisible and the answer was "no key" for a working provider.
+
+`_provider_configured_report()` now asks the chain first and falls back to the
+(now alias-aware) map only for a provider the chain does not know. Rule: one
+source of truth per fact - a static map duplicates the provider's own knowledge
+and drifts. Tests: `tests/test_diagnostics_provider_parity.py`.
+
+**The deployment lesson:** a secret under an unexpected name is indistinguishable
+from a missing key unless something asks the component that actually uses it.
+When "provider X is not configured" appears, compare `/api/diagnostics` with
+`/api/identity` before re-issuing a key.
