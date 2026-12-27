@@ -13,6 +13,12 @@ def test_a_second_accepted_env_name_counts(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("DEEPSEEKAI_API_KEY", "value-is-irrelevant")
 
+    # The chain is a module-level singleton; without a reset it keeps the key it
+    # read at import time and reports the environment as it was then.
+    import genesis_protocol.ai.provider_chain as pc
+
+    monkeypatch.setattr(pc, "_provider_chain", None)
+
     report = app_module._provider_configured_report()
 
     if "deepseek" in app_module.PROVIDER_ENV_VARS:
