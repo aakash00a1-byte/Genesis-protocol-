@@ -200,6 +200,10 @@ logger = logging.getLogger(__name__)
 
 # Provider name -> env var holding its API key. Diagnostics reports each as a
 # boolean; the key itself is never read into a response.
+# Fallback only: a provider that is registered in the chain reports for itself.
+# The map named one env var per provider, so deepseek was reported
+# "not configured" while the chain was serving from it - the deployment secret
+# is DEEPSEEKAI_API_KEY and that provider accepts both names.
 PROVIDER_ENV_VARS = {
     'groq': 'GROQ_API_KEY',
     'openai': 'OPENAI_API_KEY',
@@ -208,6 +212,45 @@ PROVIDER_ENV_VARS = {
     'deepseek': 'DEEPSEEK_API_KEY',
     'mistral': 'MISTRAL_API_KEY',
 }
+
+PROVIDER_ENV_ALIASES = {
+    'deepseek': ('DEEPSEEK_API_KEY', 'DEEPSEEKAI_API_KEY'),
+    'gemini': ('GEMINI_API_KEY', 'GOOGLE_API_KEY'),
+}
+
+
+def _provider_configured_report():
+    """Ask the provider chain first, so the two endpoints cannot disagree.
+
+    /api/identity and /api/capabilities read the chain; this endpoint read a
+    static map. A key set under a second accepted name (DEEPSEEKAI_API_KEY) was
+    therefore invisible here, which reads as "no key" instead of "working".
+    """
+    report = {}
+    try:
+        from genesis_protocol.ai.provider_chain import get_provider_chain
+
+        chain = get_provider_chain()
+        registered = list((chain._providers or {}).items())
+        available = set(chain.get_available_providers())
+        for name, provider in registered:
+            configured = name in available
+            if not configured and provider is not None:
+                try:
+                    configured = bool(provider.is_configured())
+                except Exception:
+                    configured = False
+            report[f'{name}_configured'] = bool(configured)
+    except Exception:
+        pass
+
+    for provider_name, env_var in PROVIDER_ENV_VARS.items():
+        key = f'{provider_name}_configured'
+        if key in report:
+            continue
+        names = PROVIDER_ENV_ALIASES.get(provider_name, (env_var,))
+        report[key] = any(bool(os.environ.get(n, '')) for n in names)
+    return report
 
 
 def _optional_dependency_status(module_name, label):
@@ -4050,8 +4093,7 @@ def api_diagnostics():
         },
         'metrics': metrics,
         'environment': {
-            **{f'{p}_configured': bool(os.environ.get(env_var, ''))
-               for p, env_var in PROVIDER_ENV_VARS.items()},
+            **_provider_configured_report(),
             'port': os.environ.get('PORT', '5000')
         },
         'timestamp': datetime.now().isoformat()
