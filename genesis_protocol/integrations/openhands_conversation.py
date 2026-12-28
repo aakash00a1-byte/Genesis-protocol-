@@ -54,6 +54,72 @@ def _cloud_headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {API_KEY}"}
 
 
+
+def start_conversation(initial_message: str, *, repository: str | None = None,
+                      branch: str | None = None, title: str = "Genesis conversation",
+                      timeout: int = 90, poll_interval: float = 2.0) -> dict:
+    """Create a new OpenHands conversation only when explicitly requested.
+
+    OpenHands Cloud conversation startup may provision a sandbox. This method
+    waits for the asynchronous start-task and returns the real app conversation
+    ID, never the temporary start-task ID.
+    """
+    text = (initial_message or "").strip()
+    if not text:
+        raise OpenHandsBridgeError("initial_message is empty")
+    if len(text) > MAX_MESSAGE_CHARS:
+        raise OpenHandsBridgeError(f"message exceeds {MAX_MESSAGE_CHARS} characters")
+    payload = {
+        "initial_message": {
+            "role": "user",
+            "content": [{"type": "text", "text": text}],
+            "run": True,
+        },
+        "title": str(title or "Genesis conversation")[:120],
+    }
+    if repository:
+        payload["selected_repository"] = repository
+    if branch:
+        payload["selected_branch"] = branch
+    start = _request(
+        f"{BASE_URL}/api/v1/app-conversations",
+        method="POST",
+        payload=payload,
+        headers=_cloud_headers(),
+        timeout=max(30, timeout),
+    )
+    if not isinstance(start, dict):
+        raise OpenHandsBridgeError("OpenHands returned an invalid start-task")
+    conversation_id = start.get("app_conversation_id")
+    if conversation_id:
+        return {"ok": True, "conversation_id": str(conversation_id),
+                "start_task_id": start.get("id")}
+    task_id = start.get("id")
+    if not task_id:
+        raise OpenHandsBridgeError("OpenHands start response omitted task ID")
+    import time
+    deadline = time.monotonic() + max(1, timeout)
+    while time.monotonic() < deadline:
+        tasks = _request(
+            f"{BASE_URL}/api/v1/app-conversations/start-tasks?"
+            f"{urllib.parse.urlencode({'ids': str(task_id)})}",
+            headers=_cloud_headers(),
+        )
+        rows = tasks if isinstance(tasks, list) else (
+            tasks.get("items", []) if isinstance(tasks, dict) else []
+        )
+        task = next((row for row in rows if isinstance(row, dict)), {})
+        status = str(task.get("status") or "").upper()
+        conversation_id = task.get("app_conversation_id")
+        if status == "READY" and conversation_id:
+            return {"ok": True, "conversation_id": str(conversation_id),
+                    "start_task_id": str(task_id), "sandbox_id": task.get("sandbox_id")}
+        if status in {"ERROR", "FAILED", "CANCELLED"}:
+            raise OpenHandsBridgeError(f"OpenHands conversation startup {status.lower()}")
+        time.sleep(max(0.2, poll_interval))
+    raise OpenHandsBridgeError("OpenHands conversation startup timed out")
+
+
 def get_conversation(conversation_id: str) -> dict:
     """Fetch the Cloud conversation record and validate its identifier."""
     cid = str(conversation_id or "").strip()
