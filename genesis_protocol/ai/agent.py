@@ -643,7 +643,7 @@ class GenesisAgent:
             text,
         )
         action_first = re.search(
-            r"\b" + action + r"(?:\s+\w+){0,2}\s+open\s*hands\b",
+            r"\b" + action + r"(?:\s+\w+){0,4}\s+open\s*hands\b",
             text,
         )
         owner_forward = re.search(
