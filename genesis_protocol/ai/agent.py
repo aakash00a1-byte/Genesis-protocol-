@@ -626,7 +626,7 @@ class GenesisAgent:
         comparison, or status query is not consent to provision a sandbox.
         """
         text = (query or "").casefold()
-        target = re.search(r"open\\s*hands", text)
+        target = re.search(r"open\s*hands", text)
         if not target:
             return False
 
@@ -634,14 +634,14 @@ class GenesisAgent:
         # constructions. These are semantic cue families, not a command menu:
         # the task payload itself is free-form and is never enumerated here.
         cues = (
-            r"\\b(?:ask|tell|send|message|instruct|assign|delegate|have|make|"
-            r"get|request|start|begin|let)\\b",
-            r"\\b(?:karwao|karva[o]?|karne\\s+ko\\s+kaho|"
-            r"kaam\\s+do|task\\s+do|bhej(?:o|na)?|"
-            r"bolo|kaho|keh\\s+do|baat\\s+shuru|"
-            r"meri\\s+taraf\\s+se)\\b",
-            r"\\b(?:hazlo|pidele|demande|envoyez|envoyer|"
-            r"confie|ordonne|bitte|beauftrage|schicke)\\b",
+            r"\b(?:ask|tell|send|message|instruct|assign|delegate|have|make|"
+            r"get|request|start|begin|let)\b",
+            r"\b(?:karwao|karva[o]?|karne\s+ko\s+kaho|"
+            r"kaam\s+do|task\s+do|bhej(?:o|na)?|"
+            r"bolo|kaho|keh\s+do|baat\s+shuru|"
+            r"meri\s+taraf\s+se)\b",
+            r"\b(?:hazlo|pidele|demande|envoyez|envoyer|"
+            r"confie|ordonne|bitte|beauftrage|schicke)\b",
         )
         has_action = any(re.search(pattern, text) for pattern in cues)
         if not has_action:
@@ -649,11 +649,11 @@ class GenesisAgent:
 
         # A negated or informational mention is not a delegation.
         non_action = (
-            r"\\b(?:what|who|why|how|where|kya|kaun|kyun|kaise|"
-            r"batao|samjhao|explain|describe|about)\\b"
+            r"\b(?:what|who|why|how|where|kya|kaun|kyun|kaise|"
+            r"batao|samjhao|explain|describe|about)\b"
         )
         if re.search(non_action, text) and not re.search(
-            r"\\b(?:ask|tell|send|assign|delegate|karwao|bhejo|bolo|kaho)\\b",
+            r"\b(?:ask|tell|send|assign|delegate|karwao|bhejo|bolo|kaho)\b",
             text,
         ):
             return False
@@ -664,21 +664,29 @@ class GenesisAgent:
         """Remove the delegation wrapper while preserving the owner's task."""
         text = (query or "").strip()
         patterns = (
-            r"(?is)open\\s*hands\\s+(?:ko|se)\\s+"
-            r"(?:meri\\s+taraf\\s+se\\s+)?"
-            r"(?:bolo|kaho|keh\\s+do|bhejo|message\\s+karo|"
-            r"baat\\s+shuru\\s+karo)\\s*(?:ki\\s+)?(.+)$",
-            r"(?is)(?:please\\s+)?(?:ask|tell|send|instruct|assign|delegate)\\s+"
-            r"open\\s*hands\\s+(?:to\\s+)?(.+)$",
-            r"(?is)(?:please\\s+)?(?:start|begin)\\s+(?:a\\s+)?"
-            r"conversation\\s+with\\s+open\\s*hands\\s+"
-            r"(?:and\\s+)?(?:say|tell\\s+them)\\s+(.+)$",
+            r"(?is)open\s*hands\s+(?:ko|se)\s+"
+            r"(?:meri\s+taraf\s+se\s+)?"
+            r"(?:bolo|kaho|keh\s+do|bhejo|message\s+karo|"
+            r"baat\s+shuru\s+karo)\s*(?:ki\s+)?(.+)$",
+            r"(?is)meri\s+taraf\s+se\s+open\s*hands\s+ko\s+"
+            r"(.+?)\s+(?:keh\s+dena|bol\s+dena|bhej\s+dena)$",
+            r"(?is)(?:please\s+)?(?:ask|tell|send|instruct|assign|delegate)\s+"
+            r"open\s*hands\s+(?:to\s+)?(.+)$",
+            r"(?is)(?:please\s+)?(?:start|begin)\s+(?:a\s+)?"
+            r"conversation\s+with\s+open\s*hands\s+"
+            r"(?:and\s+)?(?:say|tell\s+them)\s+(.+)$",
         )
         for pattern in patterns:
             match = re.search(pattern, text)
             if match and match.group(1).strip():
                 payload = match.group(1).strip().rstrip(".!?")
-                if re.fullmatch(r"(?:hello|hi|hey|namaste|salaam)(?:\\s+(?:msg|message))?", payload, re.I):
+                if re.fullmatch(
+                    r"(?:hello|hi|hey|namaste|salaam)(?:\s+(?:msg|message))?"
+                    r"(?:\s+(?:on\s+my\s+behalf|for\s+me))?",
+                    payload, re.I,
+                ):
+                    return "Hello"
+                if re.fullmatch(r"(?:aur\s+)?(?:hello|hi|hey)\s+bolna", payload, re.I):
                     return "Hello"
                 return payload
         # For other clear constructions, preserve the full user instruction
