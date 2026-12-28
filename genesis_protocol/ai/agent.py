@@ -606,6 +606,17 @@ class GenesisAgent:
         tools = []
         query_lower = query.lower()
         
+        # OpenHands startup provisions a Cloud sandbox, so only explicit
+        # delegation language can trigger it; ordinary mentions never do.
+        openhands_start_markers = (
+            "ask openhands", "tell openhands", "send to openhands",
+            "openhands ko", "openhands se baat", "openhands se kaho",
+            "open hands ko", "open hands se baat", "start openhands",
+            "start an openhands", "genesis se openhands ko",
+        )
+        if any(marker in query_lower for marker in openhands_start_markers):
+            tools.append("openhands_start_conversation")
+
         # Live lookups only. The date and weekday are already in the system
         # prompt, so a bare "time"/"day"/"year" is not a reason to search: as
         # substrings they matched "Monday" and "sometimes" and pulled live
@@ -750,6 +761,7 @@ class GenesisAgent:
             "get_weather": "safe",
             "get_exchange_rate": "safe",
             "get_crypto_price": "safe",
+            "openhands_start_conversation": "restricted",
         }
         try:
             from genesis_protocol.tools.tool_registry import get_tool_registry
@@ -979,6 +991,9 @@ class GenesisAgent:
     def _build_tool_params(self, tool_name: str, query: str,
                            user_id: int = 0) -> Dict:
         """Extract the parameters each tool needs from a free-text query."""
+        if tool_name == "openhands_start_conversation":
+            return {"initial_message": query.strip()}
+
         if tool_name == "web_search":
             return {"query": query}
 
