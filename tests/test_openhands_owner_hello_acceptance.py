@@ -1,27 +1,33 @@
-"""Acceptance contract for owner-directed OpenHands hello commands.
+"""Natural-language acceptance contract for owner-directed OpenHands requests.
 
-These tests intentionally describe the user-facing behavior, not just the
-lower-level mocked HTTP bridge. The implementation must route this command
-before generic greeting handling and must send the extracted message, not the
-whole instruction, to OpenHands.
+Examples here are test coverage, not a fixed command menu. The intent router
+must understand equivalent Hindi/Hinglish/English phrasing and preserve the
+actual task/message the owner wants sent.
 """
+import pytest
+
 from genesis_protocol.ai.agent import GenesisAgent
 
 
-def test_owner_hello_command_is_routed_to_openhands_before_greeting():
+@pytest.mark.parametrize("query", [
+    "OpenHands ko meri taraf se hello msg bhejo",
+    "Meri taraf se OpenHands ko hello keh dena",
+    "OpenHands se meri taraf se baat shuru karo aur hello bolna",
+    "Can you tell OpenHands hello on my behalf?",
+    "Please start a conversation with OpenHands and say hello for me",
+])
+def test_equivalent_natural_language_hello_requests_are_routed(query):
     agent = GenesisAgent.__new__(GenesisAgent)
-
-    query = "OpenHands ko meri taraf se hello msg bhejo"
 
     assert "openhands_start_conversation" in agent._detect_tool_needs(query)
     params = agent._build_tool_params("openhands_start_conversation", query, user_id=1)
     assert params["initial_message"] == "Hello"
 
 
-def test_english_owner_hello_command_extracts_only_the_message():
+def test_arbitrary_owner_task_is_preserved_not_replaced_with_a_fixed_option():
     agent = GenesisAgent.__new__(GenesisAgent)
+    query = "OpenHands ko bolo PR 329 ka security audit kare aur findings mujhe bheje"
 
-    query = "Send OpenHands a hello message on my behalf"
-
+    assert "openhands_start_conversation" in agent._detect_tool_needs(query)
     params = agent._build_tool_params("openhands_start_conversation", query, user_id=1)
-    assert params["initial_message"] == "Hello"
+    assert "PR 329 ka security audit" in params["initial_message"]
