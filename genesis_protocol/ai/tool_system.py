@@ -192,7 +192,9 @@ class ToolSystem:
             parameters={
                 "initial_message": {"type": "string", "description": "First message to OpenHands", "required": True},
                 "repository": {"type": "string", "description": "Optional owner/repository allowlisted in OpenHands"},
-                "branch": {"type": "string", "description": "Optional repository branch"}
+                "branch": {"type": "string", "description": "Optional repository branch"},
+                "user_id": {"type": "int", "description": "Authenticated Genesis user ID for durable session ownership", "required": True},
+                "genesis_session_id": {"type": "string", "description": "Optional Genesis conversation/session identifier"}
             },
             handler=self._tool_openhands_start_conversation
         ))
