@@ -396,6 +396,20 @@ class ScoringEngine:
             "speed_tier": 2,
             "data_source": "openrouter",
         },
+        # Verified live 2026-12-28: listed on integrate.api.nvidia.com/v1/models
+        # (context_window 1048576, model_type vlm) and answered a real call
+        # (17*23 -> 391). Free-tier NIM; a thinking model, so it answers in
+        # reasoning_content and took ~50s for one short reply.
+        "qwen/qwen4-35b-a3b": {
+            "provider": "nvidia",
+            "capabilities": ["reasoning", "coding", "vision", "long_context"],
+            "strengths": ["reasoning", "long_context", "vision"],
+            "weaknesses": ["speed", "creative_writing"],
+            "context_window": 1048576,
+            "cost_tier": 1,
+            "speed_tier": 3,
+            "max_tokens": 8192,
+        },
 
         # Free.ai
         "qwen7b": {
@@ -471,6 +485,7 @@ class ScoringEngine:
         "reasoning": {
             "gemini-4-helium": 0.88, "ministral-14b-latest": 0.84,
             "gemini-3.8-flash": 0.90, "gpt-4o": 0.90,
+            "qwen/qwen4-35b-a3b": 0.72,
             "claude-3-5-sonnet-20241022": 0.88, "claude-sonnet-4-20250514": 0.92,
             "gemini-flash-latest": 0.85, "openai/gpt-oss-120b": 0.75,
         },
