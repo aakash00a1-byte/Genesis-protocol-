@@ -6,6 +6,7 @@ from genesis_protocol.ai.tool_system import ToolSystem
 
 def test_openhands_send_and_read_tools_are_registered():
     system = ToolSystem()
+    assert "openhands_start_conversation" in system.tools
     assert "openhands_send_message" in system.tools
     assert "openhands_read_replies" in system.tools
     assert "conversation_id" in system.tools["openhands_send_message"].parameters
