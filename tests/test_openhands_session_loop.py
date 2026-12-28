@@ -69,3 +69,14 @@ def test_failed_delivery_is_retryable_but_bounded(tmp_path, monkeypatch):
     for _ in range(4):
         asyncio.run(bridge.process_pending_replies("conv-2", agent=FakeAgent(), store=store))
     assert attempts["count"] == 3
+
+
+def test_session_daily_turn_cap_stops_open_ended_ping_pong(tmp_path):
+    store = bridge.ConversationSessionStore(str(tmp_path / "sessions.sqlite3"))
+    store.register("conv-cap", "genesis-session-cap", 9)
+    with store._connect() as db:
+        db.executemany(
+            "INSERT INTO openhands_events(conversation_id,event_id,status) VALUES (?,?,'done')",
+            [("conv-cap", f"done-{index}") for index in range(20)],
+        )
+    assert store.claim_event("conv-cap", "event-21") is False
