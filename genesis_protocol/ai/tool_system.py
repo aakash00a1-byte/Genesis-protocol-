@@ -217,6 +217,15 @@ class ToolSystem:
             handler=self._tool_openhands_read_replies
         ))
 
+        self.register_tool(Tool(
+            name="openhands_process_replies",
+            description="Process new OpenHands messages for a registered Genesis conversation using the Genesis agent, then send the result back into that same OpenHands conversation. Does not create a sandbox.",
+            parameters={
+                "conversation_id": {"type": "string", "description": "Registered OpenHands conversation ID", "required": True}
+            },
+            handler=self._tool_openhands_process_replies
+        ))
+
         self.logger.info(f"Registered {len(self.tools)} tools")
     
     def register_tool(self, tool: Tool):
@@ -558,6 +567,19 @@ class ToolSystem:
                 repository=params.get("repository") or None,
                 branch=params.get("branch") or None,
             )
+            user_id = int(params.get("user_id") or 0)
+            if user_id > 0:
+                from genesis_protocol.integrations.openhands_conversation import ConversationSessionStore
+                genesis_session_id = str(params.get("genesis_session_id") or f"openhands:{result['conversation_id']}")
+                await asyncio.to_thread(
+                    ConversationSessionStore().register,
+                    result["conversation_id"], genesis_session_id, user_id,
+                )
+                result["registered"] = True
+                result["genesis_session_id"] = genesis_session_id
+            else:
+                result["registered"] = False
+                result["registration_required"] = "Call with the authenticated user_id to enable durable mission processing."
             return ToolResult(True, data=result)
         except Exception as exc:
             return ToolResult(False, error=str(exc))
@@ -590,6 +612,22 @@ class ToolSystem:
                 read_replies, conversation_id, known_event_ids=set(known)
             )
             return ToolResult(True, data={"conversation_id": conversation_id, "replies": replies})
+        except Exception as exc:
+            return ToolResult(False, error=str(exc))
+
+
+    async def _tool_openhands_process_replies(self, params: Dict) -> ToolResult:
+        """Run pending OpenHands turns through the registered Genesis agent."""
+        conversation_id = str(params.get("conversation_id") or "").strip()
+        if not conversation_id:
+            return ToolResult(False, error="conversation_id is required")
+        try:
+            from genesis_protocol.ai.agent import get_genesis_agent
+            from genesis_protocol.integrations.openhands_conversation import process_pending_replies
+            result = await process_pending_replies(
+                conversation_id, agent=get_genesis_agent()
+            )
+            return ToolResult(True, data=result)
         except Exception as exc:
             return ToolResult(False, error=str(exc))
 
