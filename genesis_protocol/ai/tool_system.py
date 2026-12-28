@@ -185,6 +185,17 @@ class ToolSystem:
             handler=self._tool_task_manager
         ))
 
+        # Starting provisions a Cloud sandbox; only invoke on explicit user request.
+        self.register_tool(Tool(
+            name="openhands_start_conversation",
+            description="Start an OpenHands session only when the user explicitly asks. This provisions a Cloud sandbox and may consume OpenHands quota. Returns the real conversation_id for later send/read calls.",
+            parameters={
+                "initial_message": {"type": "string", "description": "First message to OpenHands", "required": True},
+                "repository": {"type": "string", "description": "Optional owner/repository allowlisted in OpenHands"},
+                "branch": {"type": "string", "description": "Optional repository branch"}
+            },
+            handler=self._tool_openhands_start_conversation
+        ))
         # OpenHands bridge: continue an existing conversation and read its replies.
         # Conversation IDs are explicit inputs; the tool never creates a sandbox.
         self.register_tool(Tool(
@@ -533,6 +544,23 @@ class ToolSystem:
             return ToolResult(True, data=result)
         return ToolResult(False, error=result.get("error", "task_manager failed"))
 
+
+    async def _tool_openhands_start_conversation(self, params: Dict) -> ToolResult:
+        """Start a new OpenHands session after an explicit user request."""
+        initial_message = str(params.get("initial_message") or "")
+        if not initial_message.strip():
+            return ToolResult(False, error="initial_message is required")
+        try:
+            from genesis_protocol.integrations.openhands_conversation import start_conversation
+            result = await asyncio.to_thread(
+                start_conversation,
+                initial_message,
+                repository=params.get("repository") or None,
+                branch=params.get("branch") or None,
+            )
+            return ToolResult(True, data=result)
+        except Exception as exc:
+            return ToolResult(False, error=str(exc))
 
     async def _tool_openhands_send_message(self, params: Dict) -> ToolResult:
         """Send a Genesis turn to an existing OpenHands conversation."""
