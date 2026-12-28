@@ -193,8 +193,7 @@ class ToolSystem:
                 "initial_message": {"type": "string", "description": "First message to OpenHands", "required": True},
                 "repository": {"type": "string", "description": "Optional owner/repository allowlisted in OpenHands"},
                 "branch": {"type": "string", "description": "Optional repository branch"},
-                "user_id": {"type": "int", "description": "Authenticated Genesis user ID for durable session ownership", "required": True},
-                "genesis_session_id": {"type": "string", "description": "Optional Genesis conversation/session identifier"}
+                # Ownership is resolved from trusted server configuration, never LLM arguments.
             },
             handler=self._tool_openhands_start_conversation
         ))
@@ -569,10 +568,12 @@ class ToolSystem:
                 repository=params.get("repository") or None,
                 branch=params.get("branch") or None,
             )
-            user_id = int(params.get("user_id") or 0)
+            # The model can choose tool arguments; it cannot choose session ownership.
+            # Bind collaboration to a server-configured owner identity instead.
+            user_id = int(os.environ.get("GENESIS_OPENHANDS_OWNER_USER_ID", "0") or 0)
             if user_id > 0:
                 from genesis_protocol.integrations.openhands_conversation import ConversationSessionStore
-                genesis_session_id = str(params.get("genesis_session_id") or f"openhands:{result['conversation_id']}")
+                genesis_session_id = f"openhands:{result['conversation_id']}"
                 await asyncio.to_thread(
                     ConversationSessionStore().register,
                     result["conversation_id"], genesis_session_id, user_id,
@@ -581,7 +582,7 @@ class ToolSystem:
                 result["genesis_session_id"] = genesis_session_id
             else:
                 result["registered"] = False
-                result["registration_required"] = "Call with the authenticated user_id to enable durable mission processing."
+                result["registration_required"] = "Set GENESIS_OPENHANDS_OWNER_USER_ID in trusted server configuration to enable durable mission processing."
             return ToolResult(True, data=result)
         except Exception as exc:
             return ToolResult(False, error=str(exc))
