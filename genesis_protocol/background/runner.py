@@ -215,6 +215,10 @@ class BackgroundRunner:
         if item is None:
             with self._status_lock:
                 self.status_data.idle += 1
+            # Collaboration is an independent inbox poll. It must still run
+            # on idle maintenance ticks; otherwise an empty diagnostics queue
+            # silently starves every registered OpenHands conversation.
+            self._collaborate()
             return self._save({"ok": True, "idle": True, "reason": "no work"})
 
         # 2. the bounded gate decides whether this action may run at all.
