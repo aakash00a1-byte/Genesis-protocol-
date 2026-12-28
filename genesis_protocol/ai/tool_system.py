@@ -11,6 +11,7 @@ AI Agent tools for autonomous operation:
 import asyncio
 import json
 import logging
+import os
 import subprocess
 import re
 from typing import Dict, List, Optional, Any, Callable
