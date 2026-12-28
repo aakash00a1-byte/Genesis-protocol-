@@ -620,44 +620,32 @@ class GenesisAgent:
 
     @staticmethod
     def _detect_openhands_delegation(query: str) -> bool:
-        """Return true only when the user clearly delegates an action to OpenHands.
-
-        This is deliberately a conservative local gate: a bare mention, question,
-        comparison, or status query is not consent to provision a sandbox.
-        """
+        """Detect an explicit action addressed to OpenHands, not a mere mention."""
         text = (query or "").casefold()
-        target = re.search(r"open\s*hands", text)
-        if not target:
+        if not re.search(r"open\s*hands", text):
             return False
 
-        # Action/delegation cues across common English, Hindi and Hinglish
-        # constructions. These are semantic cue families, not a command menu:
-        # the task payload itself is free-form and is never enumerated here.
-        cues = (
-            r"\b(?:ask|tell|send|message|instruct|assign|delegate|have|make|"
-            r"get|request|start|begin|let)\b",
-            r"\b(?:karwao|karva[o]?|karne\s+ko\s+kaho|"
-            r"kaam\s+do|task\s+do|bhej(?:o|na)?|"
-            r"bolo|kaho|keh\s+do|baat\s+shuru|"
-            r"meri\s+taraf\s+se)\b",
-            r"\b(?:hazlo|pidele|demande|envoyez|envoyer|"
-            r"confie|ordonne|bitte|beauftrage|schicke)\b",
+        action = (
+            r"(?:ask|tell|send|message|instruct|assign|delegate|"
+            r"request|start|begin|karwao|karvao|bhejo|bolo|kaho|"
+            r"keh\s+do|baat\s+shuru|hazlo|pidele|demande|envoyez|"
+            r"envoyer|confie|ordonne|beauftrage|schicke)"
         )
-        has_action = any(re.search(pattern, text) for pattern in cues)
-        if not has_action:
-            return False
-
-        # A negated or informational mention is not a delegation.
-        non_action = (
-            r"\b(?:what|who|why|how|where|kya|kaun|kyun|kaise|"
-            r"batao|samjhao|explain|describe|about)\b"
-        )
-        if re.search(non_action, text) and not re.search(
-            r"\b(?:ask|tell|send|assign|delegate|karwao|bhejo|bolo|kaho)\b",
+        # Target-first forms: "OpenHands ko ... task bhejo", "OpenHands se
+        # ... kaam karwao". Reverse forms: "ask OpenHands to ...".
+        target_first = re.search(
+            r"open\s*hands.{0,100}\b(?:ko|se|to)\b.{0,80}\b" + action + r"\b",
             text,
-        ):
-            return False
-        return True
+        )
+        action_first = re.search(
+            r"\b" + action + r"(?:\s+\w+){0,2}\s+open\s*hands\b",
+            text,
+        )
+        owner_forward = re.search(
+            r"\bmeri\s+taraf\s+se\s+open\s*hands\s+ko\b",
+            text,
+        )
+        return bool(target_first or action_first or owner_forward)
 
     @staticmethod
     def _extract_openhands_message(query: str) -> str:
