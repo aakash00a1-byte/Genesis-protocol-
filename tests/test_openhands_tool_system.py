@@ -46,3 +46,43 @@ def test_openhands_start_tool_does_not_accept_model_controlled_owner_identity():
     params = system.tools["openhands_start_conversation"].parameters
     assert "user_id" not in params
     assert "genesis_session_id" not in params
+
+
+def test_openhands_send_rejects_conversation_owned_by_another_user(tmp_path, monkeypatch):
+    from genesis_protocol.integrations.openhands_conversation import ConversationSessionStore
+
+    monkeypatch.setenv("GENESIS_OPENHANDS_OWNER_USER_ID", "42")
+    monkeypatch.setenv("GENESIS_OPENHANDS_DB", str(tmp_path / "sessions.sqlite3"))
+    ConversationSessionStore().register("private-conv", "session-1", 7)
+
+    system = ToolSystem()
+    result = asyncio.run(system._tool_openhands_send_message({
+        "conversation_id": "private-conv", "message": "hello"
+    }))
+    assert result.success is False
+    assert "not available to this owner" in result.error
+
+
+def test_openhands_read_rejects_conversation_owned_by_another_user(tmp_path, monkeypatch):
+    from genesis_protocol.integrations.openhands_conversation import ConversationSessionStore
+
+    monkeypatch.setenv("GENESIS_OPENHANDS_OWNER_USER_ID", "42")
+    monkeypatch.setenv("GENESIS_OPENHANDS_DB", str(tmp_path / "sessions.sqlite3"))
+    ConversationSessionStore().register("private-conv", "session-1", 7)
+
+    system = ToolSystem()
+    result = asyncio.run(system._tool_openhands_read_replies({
+        "conversation_id": "private-conv"
+    }))
+    assert result.success is False
+    assert "not available to this owner" in result.error
+
+
+def test_openhands_start_fails_before_sandbox_when_owner_missing(monkeypatch):
+    monkeypatch.delenv("GENESIS_OPENHANDS_OWNER_USER_ID", raising=False)
+    system = ToolSystem()
+    result = asyncio.run(system._tool_openhands_start_conversation({
+        "initial_message": "hello"
+    }))
+    assert result.success is False
+    assert "owner is not configured" in result.error
