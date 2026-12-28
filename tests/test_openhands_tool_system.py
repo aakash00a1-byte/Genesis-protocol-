@@ -155,3 +155,15 @@ def test_openhands_delegation_uses_the_original_user_instruction():
     assert agent._build_tool_params(
         "openhands_start_conversation", query, user_id=42
     ) == {"initial_message": query}
+
+
+def test_openhands_start_fails_closed_when_authorization_policy_is_unavailable():
+    from genesis_protocol.ai.agent import GenesisAgent
+
+    agent = GenesisAgent.__new__(GenesisAgent)
+    decision = agent._authorize_chat_tool(
+        None, "openhands_start_conversation", user_id=42
+    )
+    assert decision is not None
+    assert decision.allowed is False
+    assert "policy unavailable" in decision.reason

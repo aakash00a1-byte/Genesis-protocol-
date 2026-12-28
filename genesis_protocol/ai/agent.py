@@ -752,6 +752,13 @@ class GenesisAgent:
         to the tool system (returns ``None`` meaning "no opinion").
         """
         if policy is None:
+            if tool_name == "openhands_start_conversation":
+                from types import SimpleNamespace
+
+                return SimpleNamespace(
+                    allowed=False,
+                    reason="authorization policy unavailable; OpenHands startup refused",
+                )
             return None
         # Chat tool names that are not canonical registry entries, mapped to the
         # permission level their implementation carries.
