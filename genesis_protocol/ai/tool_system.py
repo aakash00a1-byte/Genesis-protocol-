@@ -556,12 +556,21 @@ class ToolSystem:
         return ToolResult(False, error=result.get("error", "task_manager failed"))
 
 
+    @staticmethod
+    def _trusted_openhands_owner_id() -> int:
+        """Resolve the sole trusted OpenHands owner from server configuration."""
+        owner_id = int(os.environ.get("GENESIS_OPENHANDS_OWNER_USER_ID", "0") or 0)
+        if owner_id <= 0:
+            raise ValueError("OpenHands owner is not configured on the server")
+        return owner_id
+
     async def _tool_openhands_start_conversation(self, params: Dict) -> ToolResult:
         """Start a new OpenHands session after an explicit user request."""
         initial_message = str(params.get("initial_message") or "")
         if not initial_message.strip():
             return ToolResult(False, error="initial_message is required")
         try:
+            user_id = self._trusted_openhands_owner_id()
             from genesis_protocol.integrations.openhands_conversation import start_conversation
             result = await asyncio.to_thread(
                 start_conversation,
@@ -570,20 +579,15 @@ class ToolSystem:
                 branch=params.get("branch") or None,
             )
             # The model can choose tool arguments; it cannot choose session ownership.
-            # Bind collaboration to a server-configured owner identity instead.
-            user_id = int(os.environ.get("GENESIS_OPENHANDS_OWNER_USER_ID", "0") or 0)
-            if user_id > 0:
-                from genesis_protocol.integrations.openhands_conversation import ConversationSessionStore
-                genesis_session_id = f"openhands:{result['conversation_id']}"
-                await asyncio.to_thread(
-                    ConversationSessionStore().register,
-                    result["conversation_id"], genesis_session_id, user_id,
-                )
-                result["registered"] = True
-                result["genesis_session_id"] = genesis_session_id
-            else:
-                result["registered"] = False
-                result["registration_required"] = "Set GENESIS_OPENHANDS_OWNER_USER_ID in trusted server configuration to enable durable mission processing."
+            # Fail before starting a Cloud sandbox unless the trusted owner is configured.
+            from genesis_protocol.integrations.openhands_conversation import ConversationSessionStore
+            genesis_session_id = f"openhands:{result['conversation_id']}"
+            await asyncio.to_thread(
+                ConversationSessionStore().register,
+                result["conversation_id"], genesis_session_id, user_id,
+            )
+            result["registered"] = True
+            result["genesis_session_id"] = genesis_session_id
             return ToolResult(True, data=result)
         except Exception as exc:
             return ToolResult(False, error=str(exc))
@@ -595,7 +599,9 @@ class ToolSystem:
         if not conversation_id or not message.strip():
             return ToolResult(False, error="conversation_id and message are required")
         try:
-            from genesis_protocol.integrations.openhands_conversation import send_message
+            from genesis_protocol.integrations.openhands_conversation import ConversationSessionStore, send_message
+            owner_id = self._trusted_openhands_owner_id()
+            await asyncio.to_thread(ConversationSessionStore().require_owner, conversation_id, owner_id)
             result = await asyncio.to_thread(send_message, conversation_id, message)
             return ToolResult(True, data=result)
         except Exception as exc:
@@ -611,7 +617,9 @@ class ToolSystem:
             return ToolResult(False, error="known_event_ids must be a comma-separated string")
         known = [item.strip() for item in known_raw.split(",") if item.strip()]
         try:
-            from genesis_protocol.integrations.openhands_conversation import read_replies
+            from genesis_protocol.integrations.openhands_conversation import ConversationSessionStore, read_replies
+            owner_id = self._trusted_openhands_owner_id()
+            await asyncio.to_thread(ConversationSessionStore().require_owner, conversation_id, owner_id)
             replies = await asyncio.to_thread(
                 read_replies, conversation_id, known_event_ids=set(known)
             )
@@ -627,7 +635,9 @@ class ToolSystem:
             return ToolResult(False, error="conversation_id is required")
         try:
             from genesis_protocol.ai.agent import get_genesis_agent
-            from genesis_protocol.integrations.openhands_conversation import process_pending_replies
+            from genesis_protocol.integrations.openhands_conversation import ConversationSessionStore, process_pending_replies
+            owner_id = self._trusted_openhands_owner_id()
+            await asyncio.to_thread(ConversationSessionStore().require_owner, conversation_id, owner_id)
             result = await process_pending_replies(
                 conversation_id, agent=get_genesis_agent()
             )
