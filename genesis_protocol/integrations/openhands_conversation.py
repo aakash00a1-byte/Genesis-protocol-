@@ -357,7 +357,8 @@ class ConversationSessionStore:
 
 
 async def process_pending_replies(
-    conversation_id: str, *, agent: Any, store: ConversationSessionStore | None = None
+    conversation_id: str, *, agent: Any, store: ConversationSessionStore | None = None,
+    max_events: int = 1,
 ) -> dict:
     """Execute newly received OpenHands turns through the real Genesis agent.
 
