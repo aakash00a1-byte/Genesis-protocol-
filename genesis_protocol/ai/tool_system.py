@@ -262,16 +262,39 @@ class ToolSystem:
             schemas.append(schema)
         return schemas
     
-    async def execute_tool(self, tool_name: str, parameters: Dict) -> ToolResult:
-        """Execute a tool by name with parameters."""
+    async def execute_tool(
+        self, tool_name: str, parameters: Dict, *, trusted_user_id: int | None = None
+    ) -> ToolResult:
+        """Execute a tool, carrying authenticated caller identity out-of-band.
+
+        OpenHands ownership is never accepted from model-controlled parameters.
+        The chat entry point supplies trusted_user_id from its authenticated
+        request context; direct/untrusted calls fail closed.
+        """
         tool = self.tools.get(tool_name)
         if not tool:
             return ToolResult(False, error=f"Unknown tool: {tool_name}")
-        
+
+        safe_parameters = dict(parameters or {})
+        if tool_name in {
+            "openhands_start_conversation",
+            "openhands_send_message",
+            "openhands_read_replies",
+            "openhands_process_replies",
+        }:
+            safe_parameters.pop("_trusted_user_id", None)
+            safe_parameters.pop("user_id", None)
+            safe_parameters["_trusted_user_id"] = int(trusted_user_id or 0)
+
         try:
-            self.logger.info(f"Executing tool: {tool_name} with params: {parameters}")
-            result = await tool.handler(parameters)
-            return result
+            logged_parameters = {
+                key: value for key, value in safe_parameters.items()
+                if key != "_trusted_user_id"
+            }
+            self.logger.info(
+                f"Executing tool: {tool_name} with params: {logged_parameters}"
+            )
+            return await tool.handler(safe_parameters)
         except Exception as e:
             self.logger.error(f"Tool execution error: {tool_name} - {e}")
             return ToolResult(False, error=str(e))
@@ -557,11 +580,11 @@ class ToolSystem:
 
 
     @staticmethod
-    def _trusted_openhands_owner_id() -> int:
-        """Resolve the sole trusted OpenHands owner from server configuration."""
-        owner_id = int(os.environ.get("GENESIS_OPENHANDS_OWNER_USER_ID", "0") or 0)
+    def _trusted_openhands_owner_id(params: Dict) -> int:
+        """Read the authenticated caller ID injected outside model arguments."""
+        owner_id = int(params.get("_trusted_user_id") or 0)
         if owner_id <= 0:
-            raise ValueError("OpenHands owner is not configured on the server")
+            raise ValueError("authenticated Genesis user is required")
         return owner_id
 
     async def _tool_openhands_start_conversation(self, params: Dict) -> ToolResult:
@@ -570,7 +593,7 @@ class ToolSystem:
         if not initial_message.strip():
             return ToolResult(False, error="initial_message is required")
         try:
-            user_id = self._trusted_openhands_owner_id()
+            user_id = self._trusted_openhands_owner_id(params)
             from genesis_protocol.integrations.openhands_conversation import start_conversation
             result = await asyncio.to_thread(
                 start_conversation,
@@ -600,7 +623,7 @@ class ToolSystem:
             return ToolResult(False, error="conversation_id and message are required")
         try:
             from genesis_protocol.integrations.openhands_conversation import ConversationSessionStore, send_message
-            owner_id = self._trusted_openhands_owner_id()
+            owner_id = self._trusted_openhands_owner_id(params)
             await asyncio.to_thread(ConversationSessionStore().require_owner, conversation_id, owner_id)
             result = await asyncio.to_thread(send_message, conversation_id, message)
             return ToolResult(True, data=result)
