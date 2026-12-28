@@ -383,7 +383,7 @@ class ConversationSessionStore:
                   AND updated_at < datetime('now', '-10 minutes')
             """, (conversation_id,))
             row = db.execute(
-                "SELECT status, attempts FROM openhands_events WHERE conversation_id=? AND event_id=?",
+                "SELECT status, attempts, updated_at FROM openhands_events WHERE conversation_id=? AND event_id=?",
                 (conversation_id, event_id),
             ).fetchone()
             if row is None:
