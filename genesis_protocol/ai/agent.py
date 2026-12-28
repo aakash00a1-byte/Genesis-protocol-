@@ -660,6 +660,8 @@ class GenesisAgent:
             r"(.+?)\s+(?:bhejo|bol\s+do|keh\s+do)$",
             r"(?is)meri\s+taraf\s+se\s+open\s*hands\s+ko\s+"
             r"(.+?)\s+(?:keh\s+dena|bol\s+dena|bhej\s+dena)$",
+            r"(?is)(?:can\s+you\s+)?(?:please\s+)?(?:ask|tell|send)\s+"
+            r"open\s*hands\s+(.+?)(?:\s+on\s+my\s+behalf)?$",
             r"(?is)(?:please\s+)?(?:ask|tell|send|instruct|assign|delegate)\s+"
             r"open\s*hands\s+(?:to\s+)?(.+)$",
             r"(?is)(?:please\s+)?(?:start|begin)\s+(?:a\s+)?"
