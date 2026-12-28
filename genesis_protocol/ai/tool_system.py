@@ -201,7 +201,7 @@ class ToolSystem:
             description="Read assistant replies from an existing OpenHands conversation. Pass known_event_ids to avoid processing replies twice.",
             parameters={
                 "conversation_id": {"type": "string", "description": "Existing OpenHands app conversation ID", "required": True},
-                "known_event_ids": {"type": "array", "description": "Previously processed OpenHands event IDs"}
+                "known_event_ids": {"type": "string", "description": "Comma-separated previously processed OpenHands event IDs"}
             },
             handler=self._tool_openhands_read_replies
         ))
@@ -552,9 +552,10 @@ class ToolSystem:
         conversation_id = str(params.get("conversation_id") or "").strip()
         if not conversation_id:
             return ToolResult(False, error="conversation_id is required")
-        known = params.get("known_event_ids") or []
-        if not isinstance(known, list) or any(not isinstance(item, str) for item in known):
-            return ToolResult(False, error="known_event_ids must be a list of strings")
+        known_raw = params.get("known_event_ids") or ""
+        if not isinstance(known_raw, str):
+            return ToolResult(False, error="known_event_ids must be a comma-separated string")
+        known = [item.strip() for item in known_raw.split(",") if item.strip()]
         try:
             from genesis_protocol.integrations.openhands_conversation import read_replies
             replies = await asyncio.to_thread(
