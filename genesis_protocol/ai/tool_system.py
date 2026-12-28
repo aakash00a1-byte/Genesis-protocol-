@@ -628,9 +628,12 @@ class ToolSystem:
             deadline = asyncio.get_running_loop().time() + 30.0
             assistant_reply = None
             while asyncio.get_running_loop().time() < deadline:
-                replies = await asyncio.to_thread(
-                    read_replies, result["conversation_id"]
-                )
+                try:
+                    replies = await asyncio.to_thread(
+                        read_replies, result["conversation_id"]
+                    )
+                except Exception:
+                    replies = []
                 if replies:
                     assistant_reply = replies[-1]
                     break
