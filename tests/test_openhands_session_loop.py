@@ -18,6 +18,7 @@ class FakeAgent:
 
 
 def test_session_and_processed_events_survive_store_restart(tmp_path, monkeypatch):
+    monkeypatch.setenv("GLUTEN_TURN_DB", str(tmp_path / "turns.json"))
     db_path = str(tmp_path / "sessions.sqlite3")
     store = bridge.ConversationSessionStore(db_path)
     store.register("conv-1", "genesis-session-1", 42)
@@ -53,6 +54,7 @@ def test_unregistered_conversation_fails_closed(tmp_path):
 
 
 def test_failed_delivery_is_retryable_but_bounded(tmp_path, monkeypatch):
+    monkeypatch.setenv("GLUTEN_TURN_DB", str(tmp_path / "turns.json"))
     store = bridge.ConversationSessionStore(str(tmp_path / "sessions.sqlite3"))
     store.register("conv-2", "genesis-session-2", 7)
     monkeypatch.setattr(
