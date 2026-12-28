@@ -1165,6 +1165,21 @@ class GenesisAgent:
 
     def _format_tool_data(self, tool_name: str, data) -> str:
         """Render tool data as text the model can cite without guessing."""
+        if tool_name == "openhands_start_conversation" and isinstance(data, dict):
+            reply = data.get("assistant_reply")
+            lines = [
+                "OpenHands conversation started and registered.",
+                f"conversation_id: {data.get('conversation_id', 'unknown')}",
+            ]
+            if isinstance(reply, dict) and reply.get("text"):
+                lines.append("Actual OpenHands assistant reply: " + str(reply["text"]))
+            else:
+                lines.append(
+                    "OpenHands assistant reply is still pending; do not claim "
+                    "that OpenHands has answered."
+                )
+            return "\\n".join(lines)
+
         if tool_name == "web_search" and isinstance(data, dict):
             from genesis_protocol.integrations.source_credibility import (
                 format_for_model, group_by_label, overall,
