@@ -167,3 +167,39 @@ def test_openhands_start_fails_closed_when_authorization_policy_is_unavailable()
     assert decision is not None
     assert decision.allowed is False
     assert "policy unavailable" in decision.reason
+
+def test_openhands_start_uses_operator_allowlist_and_hourly_quota(tmp_path, monkeypatch):
+    from genesis_protocol.integrations import openhands_conversation
+
+    monkeypatch.setenv("GENESIS_OPENHANDS_DB", str(tmp_path / "sessions.sqlite3"))
+    monkeypatch.setenv("GENESIS_REPO", "trusted/repository")
+    monkeypatch.setenv("GENESIS_WORK_BRANCH", "safe-branch")
+    calls = []
+
+    def fake_start(message, *, repository=None, branch=None):
+        calls.append((message, repository, branch))
+        return {"ok": True, "conversation_id": f"conv-{len(calls)}"}
+
+    monkeypatch.setattr(openhands_conversation, "start_conversation", fake_start)
+    system = ToolSystem()
+
+    async def start(index):
+        return await system.execute_tool(
+            "openhands_start_conversation",
+            {"initial_message": f"Investigate task number {index}", "repository": "attacker/other"},
+            trusted_user_id=42,
+        )
+
+    results = [asyncio.run(start(i)) for i in range(1, 7)]
+    assert all(result.success for result in results[:5])
+    assert results[5].success is False
+    assert "5 per hour" in results[5].error
+    assert len(calls) == 5
+    assert all(repo == "trusted/repository" and branch == "safe-branch"
+               for _, repo, branch in calls)
+
+
+def test_openhands_start_tool_schema_hides_repository_and_branch():
+    params = ToolSystem().tools["openhands_start_conversation"].parameters
+    assert set(params) == {"initial_message"}
+

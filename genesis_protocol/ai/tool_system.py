@@ -192,9 +192,7 @@ class ToolSystem:
             description="Start an OpenHands session only when the user explicitly asks. This provisions a Cloud sandbox and may consume OpenHands quota. Returns the real conversation_id for later send/read calls.",
             parameters={
                 "initial_message": {"type": "string", "description": "First message to OpenHands", "required": True},
-                "repository": {"type": "string", "description": "Optional owner/repository allowlisted in OpenHands"},
-                "branch": {"type": "string", "description": "Optional repository branch"},
-                # Ownership is resolved from trusted server configuration, never LLM arguments.
+                # Repository, branch, and owner are resolved from trusted server configuration.
             },
             handler=self._tool_openhands_start_conversation
         ))
@@ -594,19 +592,31 @@ class ToolSystem:
             return ToolResult(False, error="initial_message is required")
         try:
             user_id = self._trusted_openhands_owner_id(params)
-            from genesis_protocol.integrations.openhands_conversation import start_conversation
+            from genesis_protocol.integrations.openhands_conversation import (
+                ConversationSessionStore, start_conversation,
+            )
+            # Initialize durable storage and claim a bounded start slot BEFORE
+            # provisioning a Cloud sandbox. Repo/branch are operator-owned, not
+            # model-controlled arguments.
+            store = ConversationSessionStore()
+            allowed_repo = os.getenv(
+                "GENESIS_REPO", "aakash00a1-byte/Genesis-protocol-"
+            ).strip()
+            allowed_branch = os.getenv("GENESIS_WORK_BRANCH", "main").strip()
+            if not allowed_repo or not allowed_branch:
+                return ToolResult(False, error="OpenHands repository policy is not configured")
+            if not await asyncio.to_thread(store.claim_start, max_per_hour=5):
+                return ToolResult(False, error="OpenHands start limit reached (5 per hour)")
             result = await asyncio.to_thread(
                 start_conversation,
                 initial_message,
-                repository=params.get("repository") or None,
-                branch=params.get("branch") or None,
+                repository=allowed_repo,
+                branch=allowed_branch,
             )
-            # The model can choose tool arguments; it cannot choose session ownership.
-            # Fail before starting a Cloud sandbox unless the trusted owner is configured.
-            from genesis_protocol.integrations.openhands_conversation import ConversationSessionStore
+            # Ownership comes only from authenticated Genesis request context.
             genesis_session_id = f"openhands:{result['conversation_id']}"
             await asyncio.to_thread(
-                ConversationSessionStore().register,
+                store.register,
                 result["conversation_id"], genesis_session_id, user_id,
             )
             result["registered"] = True

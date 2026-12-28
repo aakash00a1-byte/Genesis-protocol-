@@ -275,12 +275,40 @@ class ConversationSessionStore:
                     PRIMARY KEY (conversation_id, event_id)
                 )
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS openhands_start_attempts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
 
     def _connect(self):
         db = self._sqlite3.connect(self.path, timeout=10)
         db.row_factory = self._sqlite3.Row
         db.execute("PRAGMA journal_mode=WAL")
         return db
+
+    def claim_start(self, max_per_hour: int = 5) -> bool:
+        """Atomically reserve one sandbox start within the hourly quota.
+
+        Failed starts count too: this prevents retries from turning an outage
+        into unbounded sandbox provisioning attempts.
+        """
+        limit = max(1, min(5, int(max_per_hour)))
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                "DELETE FROM openhands_start_attempts "
+                "WHERE created_at <= datetime('now', '-1 hour')"
+            )
+            count = db.execute(
+                "SELECT COUNT(*) FROM openhands_start_attempts "
+                "WHERE created_at > datetime('now', '-1 hour')"
+            ).fetchone()[0]
+            if count >= limit:
+                return False
+            db.execute("INSERT INTO openhands_start_attempts DEFAULT VALUES")
+            return True
 
     def register(self, conversation_id: str, genesis_session_id: str, user_id: int) -> None:
         if not conversation_id or not genesis_session_id or int(user_id) <= 0:
