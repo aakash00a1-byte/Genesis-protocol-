@@ -304,6 +304,16 @@ class ConversationSessionStore:
             ).fetchone()
         return dict(row) if row else None
 
+    def list_active(self, limit: int = 2) -> list[dict]:
+        """Return a bounded set of registered active conversations."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM openhands_sessions WHERE status='active' "
+                "ORDER BY updated_at ASC LIMIT ?",
+                (max(1, min(10, int(limit))),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def claim_event(self, conversation_id: str, event_id: str, max_attempts: int = 3) -> bool:
         """Atomically claim an event; duplicate workers cannot process it twice."""
         with self._connect() as db:
@@ -390,3 +400,37 @@ async def process_pending_replies(
         finally:
             registry.finish_event(conversation_id, event_id, success=ok)
     return {"ok": True, "conversation_id": conversation_id, "processed": processed}
+
+
+
+class OpenHandsCollaborationWorker:
+    """One bounded polling tick over a small number of registered sessions."""
+
+    def __init__(self, *, store: ConversationSessionStore | None = None,
+                 max_sessions: int = 2, max_events_per_session: int = 1):
+        self.store = store or ConversationSessionStore()
+        self.max_sessions = max(1, min(5, int(max_sessions)))
+        self.max_events_per_session = max(1, min(2, int(max_events_per_session)))
+
+    def tick(self) -> dict:
+        """Process at most a few new turns; never creates Cloud sandboxes."""
+        from genesis_protocol.ai.agent import get_genesis_agent
+
+        agent = get_genesis_agent()
+        results = []
+        for row in self.store.list_active(self.max_sessions):
+            try:
+                result = __import__("asyncio").run(process_pending_replies(
+                    row["conversation_id"],
+                    agent=agent,
+                    store=self.store,
+                    max_events=self.max_events_per_session,
+                ))
+                results.append(result)
+            except Exception as exc:
+                results.append({
+                    "conversation_id": row["conversation_id"],
+                    "ok": False,
+                    "error": type(exc).__name__,
+                })
+        return {"ok": True, "sessions_checked": len(results), "results": results}
