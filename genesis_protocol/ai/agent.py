@@ -624,6 +624,11 @@ class GenesisAgent:
         text = (query or "").casefold()
         if not re.search(r"open\s*hands", text):
             return False
+        if re.search(
+            r"\b(?:tell|ask)\s+me\s+(?:about|what|who|why|how)\b",
+            text,
+        ):
+            return False
 
         action = (
             r"(?:ask|tell|send|message|instruct|assign|delegate|"
