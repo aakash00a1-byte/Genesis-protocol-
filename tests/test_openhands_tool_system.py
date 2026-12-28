@@ -134,3 +134,24 @@ def test_openhands_registered_owner_can_read(monkeypatch, tmp_path):
         trusted_user_id=42,
     ))
     assert result.success is True
+
+def test_openhands_explicit_delegation_is_detected_but_plain_mention_is_not():
+    from genesis_protocol.ai.agent import GenesisAgent
+
+    agent = GenesisAgent.__new__(GenesisAgent)
+    assert "openhands_start_conversation" in agent._detect_tool_needs(
+        "OpenHands ko meri taraf se hello bolo"
+    )
+    assert "openhands_start_conversation" not in agent._detect_tool_needs(
+        "What is OpenHands?"
+    )
+
+
+def test_openhands_delegation_uses_the_original_user_instruction():
+    from genesis_protocol.ai.agent import GenesisAgent
+
+    agent = GenesisAgent.__new__(GenesisAgent)
+    query = "OpenHands ko meri taraf se Genesis ka two-way loop audit karne ko bolo"
+    assert agent._build_tool_params(
+        "openhands_start_conversation", query, user_id=42
+    ) == {"initial_message": query}
