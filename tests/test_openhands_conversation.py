@@ -137,3 +137,14 @@ def test_start_conversation_resolves_start_task_to_real_conversation_id(monkeypa
     assert result["conversation_id"] == "conversation-real-9"
     assert result["start_task_id"] == "start-task-9"
     assert len(calls) == 2
+
+def test_register_cannot_reassign_conversation_to_another_user(tmp_path):
+    store = bridge.ConversationSessionStore(str(tmp_path / "sessions.sqlite3"))
+    store.register("shared-conv", "session-owner-1", 11)
+    try:
+        store.register("shared-conv", "session-owner-2", 22)
+    except bridge.OpenHandsBridgeError as exc:
+        assert "different Genesis owner" in str(exc)
+    else:
+        raise AssertionError("conversation ownership must be immutable")
+    assert store.get("shared-conv")["user_id"] == 11
