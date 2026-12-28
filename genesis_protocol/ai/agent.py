@@ -804,7 +804,9 @@ class GenesisAgent:
                     continue
 
                 params = self._build_tool_params(tool_name, query, user_id)
-                result = await self.tool_system.execute_tool(tool_name, params)
+                result = await self.tool_system.execute_tool(
+                    tool_name, params, trusted_user_id=user_id
+                )
 
                 # ToolResult carries ``data`` (and ``error``); it has no
                 # ``response`` attribute. Reading ``result.response`` raised
