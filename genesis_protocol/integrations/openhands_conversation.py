@@ -304,6 +304,16 @@ class ConversationSessionStore:
             ).fetchone()
         return dict(row) if row else None
 
+    def require_owner(self, conversation_id: str, user_id: int) -> dict:
+        """Return an active session only when it belongs to the trusted caller."""
+        if int(user_id or 0) <= 0:
+            raise OpenHandsBridgeError("trusted OpenHands owner is not configured")
+        row = self.get(conversation_id)
+        if not row or int(row["user_id"]) != int(user_id):
+            # Do not reveal whether another user's conversation exists.
+            raise OpenHandsBridgeError("conversation is not available to this owner")
+        return row
+
     def list_active(self, limit: int = 2) -> list[dict]:
         """Return a bounded set of registered active conversations."""
         with self._connect() as db:
