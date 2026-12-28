@@ -663,6 +663,8 @@ class GenesisAgent:
             r"baat\s+shuru\s+karo)\s*(?:ki\s+)?(.+)$",
             r"(?is)open\s*hands\s+ko\s+meri\s+taraf\s+se\s+"
             r"(.+?)\s+(?:bhejo|bol\s+do|keh\s+do)$",
+            r"(?is)open\s*hands\s+ko\s+meri\s+taraf\s+se\s+"
+            r"(.+?)\s+karne\s+ko\s+(?:bolo|kaho)$",
             r"(?is)meri\s+taraf\s+se\s+open\s*hands\s+ko\s+"
             r"(.+?)\s+(?:keh\s+dena|bol\s+dena|bhej\s+dena)$",
             r"(?is)(?:can\s+you\s+)?(?:please\s+)?(?:ask|tell|send)\s+"
