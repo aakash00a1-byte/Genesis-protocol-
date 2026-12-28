@@ -185,6 +185,27 @@ class ToolSystem:
             handler=self._tool_task_manager
         ))
 
+        # OpenHands bridge: continue an existing conversation and read its replies.
+        # Conversation IDs are explicit inputs; the tool never creates a sandbox.
+        self.register_tool(Tool(
+            name="openhands_send_message",
+            description="Send a message to an existing OpenHands conversation. Requires its conversation_id; does not create a sandbox.",
+            parameters={
+                "conversation_id": {"type": "string", "description": "Existing OpenHands app conversation ID", "required": True},
+                "message": {"type": "string", "description": "Message Genesis wants to send to OpenHands", "required": True}
+            },
+            handler=self._tool_openhands_send_message
+        ))
+        self.register_tool(Tool(
+            name="openhands_read_replies",
+            description="Read assistant replies from an existing OpenHands conversation. Pass known_event_ids to avoid processing replies twice.",
+            parameters={
+                "conversation_id": {"type": "string", "description": "Existing OpenHands app conversation ID", "required": True},
+                "known_event_ids": {"type": "array", "description": "Previously processed OpenHands event IDs"}
+            },
+            handler=self._tool_openhands_read_replies
+        ))
+
         self.logger.info(f"Registered {len(self.tools)} tools")
     
     def register_tool(self, tool: Tool):
@@ -511,6 +532,37 @@ class ToolSystem:
         if result.get("success"):
             return ToolResult(True, data=result)
         return ToolResult(False, error=result.get("error", "task_manager failed"))
+
+
+    async def _tool_openhands_send_message(self, params: Dict) -> ToolResult:
+        """Send a Genesis turn to an existing OpenHands conversation."""
+        conversation_id = str(params.get("conversation_id") or "").strip()
+        message = str(params.get("message") or "")
+        if not conversation_id or not message.strip():
+            return ToolResult(False, error="conversation_id and message are required")
+        try:
+            from genesis_protocol.integrations.openhands_conversation import send_message
+            result = await asyncio.to_thread(send_message, conversation_id, message)
+            return ToolResult(True, data=result)
+        except Exception as exc:
+            return ToolResult(False, error=str(exc))
+
+    async def _tool_openhands_read_replies(self, params: Dict) -> ToolResult:
+        """Read new assistant messages from OpenHands, excluding already seen IDs."""
+        conversation_id = str(params.get("conversation_id") or "").strip()
+        if not conversation_id:
+            return ToolResult(False, error="conversation_id is required")
+        known = params.get("known_event_ids") or []
+        if not isinstance(known, list) or any(not isinstance(item, str) for item in known):
+            return ToolResult(False, error="known_event_ids must be a list of strings")
+        try:
+            from genesis_protocol.integrations.openhands_conversation import read_replies
+            replies = await asyncio.to_thread(
+                read_replies, conversation_id, known_event_ids=set(known)
+            )
+            return ToolResult(True, data={"conversation_id": conversation_id, "replies": replies})
+        except Exception as exc:
+            return ToolResult(False, error=str(exc))
 
 
 # Singleton
