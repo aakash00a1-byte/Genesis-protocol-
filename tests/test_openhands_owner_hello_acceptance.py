@@ -31,3 +31,43 @@ def test_arbitrary_owner_task_is_preserved_not_replaced_with_a_fixed_option():
     assert "openhands_start_conversation" in agent._detect_tool_needs(query)
     params = agent._build_tool_params("openhands_start_conversation", query, user_id=1)
     assert "PR 329 ka security audit" in params["initial_message"]
+
+
+@pytest.mark.parametrize("query", [
+    "OpenHands kya hai?",
+    "Tell me about OpenHands and its architecture",
+    "I use OpenHands; how does it work?",
+    "What can OpenHands do?",
+])
+def test_ordinary_openhands_mentions_stay_in_genesis_chat(query):
+    agent = GenesisAgent.__new__(GenesisAgent)
+
+    assert not agent._detect_openhands_delegation(query)
+    assert "openhands_start_conversation" not in agent._detect_tool_needs(query)
+
+
+@pytest.mark.parametrize("query, expected", [
+    ("OpenHands ko meri taraf se hello msg bhejo", "Hello"),
+    ("Meri taraf se OpenHands ko hello keh dena", "Hello"),
+    ("OpenHands se meri taraf se baat shuru karo aur hello bolna", "Hello"),
+    ("Can you tell OpenHands hello on my behalf?", "Hello"),
+    ("Please start a conversation with OpenHands and say hello for me", "Hello"),
+])
+def test_hello_request_extracts_only_the_message(query, expected):
+    agent = GenesisAgent.__new__(GenesisAgent)
+
+    assert agent._detect_openhands_delegation(query)
+    assert agent._build_tool_params(
+        "openhands_start_conversation", query, user_id=1
+    )["initial_message"] == expected
+
+
+def test_free_form_delegated_task_is_preserved():
+    agent = GenesisAgent.__new__(GenesisAgent)
+    query = "OpenHands ko bolo PR 329 ka security audit kare aur findings mujhe bheje"
+
+    assert agent._detect_openhands_delegation(query)
+    payload = agent._build_tool_params(
+        "openhands_start_conversation", query, user_id=1
+    )["initial_message"]
+    assert payload == "PR 329 ka security audit kare aur findings mujhe bheje"
