@@ -1,0 +1,40 @@
+"""Genesis tool registration for the OpenHands two-way bridge."""
+import asyncio
+
+from genesis_protocol.ai.tool_system import ToolSystem
+
+
+def test_openhands_send_and_read_tools_are_registered():
+    system = ToolSystem()
+    assert "openhands_send_message" in system.tools
+    assert "openhands_read_replies" in system.tools
+    assert "conversation_id" in system.tools["openhands_send_message"].parameters
+    assert "conversation_id" in system.tools["openhands_read_replies"].parameters
+
+
+def test_openhands_tools_reject_missing_conversation_id():
+    system = ToolSystem()
+    sent = asyncio.run(system._tool_openhands_send_message({"message": "hello"}))
+    read = asyncio.run(system._tool_openhands_read_replies({}))
+    assert sent.success is False
+    assert read.success is False
+    assert "conversation_id" in sent.error
+    assert "conversation_id" in read.error
+
+
+def test_openhands_read_tool_passes_seen_event_ids(monkeypatch):
+    from genesis_protocol.integrations import openhands_conversation
+
+    def fake_read(conversation_id, known_event_ids=None):
+        assert conversation_id == "conv-1"
+        assert known_event_ids == {"event-1", "event-2"}
+        return [{"event_id": "event-3", "text": "reply"}]
+
+    monkeypatch.setattr(openhands_conversation, "read_replies", fake_read)
+    system = ToolSystem()
+    result = asyncio.run(system._tool_openhands_read_replies({
+        "conversation_id": "conv-1",
+        "known_event_ids": "event-1,event-2",
+    }))
+    assert result.success is True
+    assert result.data["replies"][0]["event_id"] == "event-3"
