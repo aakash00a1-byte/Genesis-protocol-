@@ -290,11 +290,26 @@ class ConversationSessionStore:
                 INSERT INTO openhands_sessions
                     (conversation_id, genesis_session_id, user_id)
                 VALUES (?, ?, ?)
-                ON CONFLICT(conversation_id) DO UPDATE SET
-                    genesis_session_id=excluded.genesis_session_id,
-                    user_id=excluded.user_id, status='active',
-                    updated_at=CURRENT_TIMESTAMP
+                ON CONFLICT(conversation_id) DO NOTHING
             """, (conversation_id, genesis_session_id, int(user_id)))
+            row = db.execute(
+                "SELECT genesis_session_id, user_id FROM openhands_sessions "
+                "WHERE conversation_id=?",
+                (conversation_id,),
+            ).fetchone()
+            if (
+                row is None
+                or int(row["user_id"]) != int(user_id)
+                or row["genesis_session_id"] != genesis_session_id
+            ):
+                raise OpenHandsBridgeError(
+                    "conversation is already registered to a different Genesis owner"
+                )
+            db.execute(
+                "UPDATE openhands_sessions SET status='active', updated_at=CURRENT_TIMESTAMP "
+                "WHERE conversation_id=? AND user_id=? AND genesis_session_id=?",
+                (conversation_id, int(user_id), genesis_session_id),
+            )
 
     def get(self, conversation_id: str) -> dict | None:
         with self._connect() as db:
