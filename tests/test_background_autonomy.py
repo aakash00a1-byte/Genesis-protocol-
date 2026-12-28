@@ -112,11 +112,7 @@ def test_collaboration_worker_runs_even_when_maintenance_queue_is_idle():
     assert outcome["idle"] is True
     assert worker.calls == 1
     assert runner.status()["last_collaboration"]["sessions_checked"] == 1
-    assert [call["action"] for call in gate.calls] == [
-        "openhands_collaboration"
-    ] if len(gate.calls) == 1 else [call["action"] for call in gate.calls] == [
-        "openhands_collaboration"
-    ]
+    assert [call["action"] for call in gate.calls] == ["openhands_collaboration"]
 
 
 def test_the_gate_is_asked_for_standard_maintenance_work():
