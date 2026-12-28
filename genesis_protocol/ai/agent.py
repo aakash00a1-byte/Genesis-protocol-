@@ -284,7 +284,24 @@ class GenesisAgent:
             
             turns = build_turns(history)
 
-            # In NORMAL mode: Simple direct response
+            # Explicit owner-directed OpenHands delegation is available in
+            # NORMAL chat too. Ordinary messages remain local; the detector
+            # requires both an OpenHands target and a delegation/action cue.
+            if not is_autonomous and self._detect_openhands_delegation(query):
+                tool_results, failures = await self._execute_tools(
+                    ["openhands_start_conversation"], query, user_id
+                )
+                memory_context = (
+                    f"{memory_context}\n\nOpenHands delegation result:\n{tool_results}"
+                )
+                if failures:
+                    memory_context += (
+                        "\nOpenHands delegation did not complete: "
+                        + "; ".join(failures)
+                    )
+
+            # In NORMAL mode: Simple direct response unless an explicit
+            # OpenHands delegation above supplied tool evidence.
             if not is_autonomous:
                 response = await self._process_normal(
                     query, memory_context, turns=turns, language=language,
@@ -601,20 +618,82 @@ class GenesisAgent:
             return base_context
         return f"{base_context}\n\n{block}" if base_context else block
 
+    @staticmethod
+    def _detect_openhands_delegation(query: str) -> bool:
+        """Return true only when the user clearly delegates an action to OpenHands.
+
+        This is deliberately a conservative local gate: a bare mention, question,
+        comparison, or status query is not consent to provision a sandbox.
+        """
+        text = (query or "").casefold()
+        target = re.search(r"open\\s*hands", text)
+        if not target:
+            return False
+
+        # Action/delegation cues across common English, Hindi and Hinglish
+        # constructions. These are semantic cue families, not a command menu:
+        # the task payload itself is free-form and is never enumerated here.
+        cues = (
+            r"\\b(?:ask|tell|send|message|instruct|assign|delegate|have|make|"
+            r"get|request|start|begin|let)\\b",
+            r"\\b(?:karwao|karva[o]?|karne\\s+ko\\s+kaho|"
+            r"kaam\\s+do|task\\s+do|bhej(?:o|na)?|"
+            r"bolo|kaho|keh\\s+do|baat\\s+shuru|"
+            r"meri\\s+taraf\\s+se)\\b",
+            r"\\b(?:hazlo|pidele|demande|envoyez|envoyer|"
+            r"confie|ordonne|bitte|beauftrage|schicke)\\b",
+        )
+        has_action = any(re.search(pattern, text) for pattern in cues)
+        if not has_action:
+            return False
+
+        # A negated or informational mention is not a delegation.
+        non_action = (
+            r"\\b(?:what|who|why|how|where|kya|kaun|kyun|kaise|"
+            r"batao|samjhao|explain|describe|about)\\b"
+        )
+        if re.search(non_action, text) and not re.search(
+            r"\\b(?:ask|tell|send|assign|delegate|karwao|bhejo|bolo|kaho)\\b",
+            text,
+        ):
+            return False
+        return True
+
+    @staticmethod
+    def _extract_openhands_message(query: str) -> str:
+        """Remove the delegation wrapper while preserving the owner's task."""
+        text = (query or "").strip()
+        patterns = (
+            r"(?is)open\\s*hands\\s+(?:ko|se)\\s+"
+            r"(?:meri\\s+taraf\\s+se\\s+)?"
+            r"(?:bolo|kaho|keh\\s+do|bhejo|message\\s+karo|"
+            r"baat\\s+shuru\\s+karo)\\s*(?:ki\\s+)?(.+)$",
+            r"(?is)(?:please\\s+)?(?:ask|tell|send|instruct|assign|delegate)\\s+"
+            r"open\\s*hands\\s+(?:to\\s+)?(.+)$",
+            r"(?is)(?:please\\s+)?(?:start|begin)\\s+(?:a\\s+)?"
+            r"conversation\\s+with\\s+open\\s*hands\\s+"
+            r"(?:and\\s+)?(?:say|tell\\s+them)\\s+(.+)$",
+        )
+        for pattern in patterns:
+            match = re.search(pattern, text)
+            if match and match.group(1).strip():
+                payload = match.group(1).strip().rstrip(".!?")
+                if re.fullmatch(r"(?:hello|hi|hey|namaste|salaam)(?:\\s+(?:msg|message))?", payload, re.I):
+                    return "Hello"
+                return payload
+        # For other clear constructions, preserve the full user instruction
+        # rather than silently dropping a task that cannot be parsed safely.
+        return text
+
     def _detect_tool_needs(self, query: str) -> List[str]:
         """Detect which tools are needed for the query."""
         tools = []
         query_lower = query.lower()
         
-        # OpenHands startup provisions a Cloud sandbox, so only explicit
-        # delegation language can trigger it; ordinary mentions never do.
-        openhands_start_markers = (
-            "ask openhands", "tell openhands", "send to openhands",
-            "openhands ko", "openhands se baat", "openhands se kaho",
-            "open hands ko", "open hands se baat", "start openhands",
-            "start an openhands", "genesis se openhands ko",
-        )
-        if any(marker in query_lower for marker in openhands_start_markers):
+        # OpenHands startup provisions a Cloud sandbox. Require an explicit
+        # delegation cue as well as the target name; a question that merely
+        # mentions OpenHands must stay in Genesis chat.
+        if self._detect_openhands_delegation(query):
             tools.append("openhands_start_conversation")
 
         # Live lookups only. The date and weekday are already in the system
@@ -999,7 +1078,7 @@ class GenesisAgent:
                            user_id: int = 0) -> Dict:
         """Extract the parameters each tool needs from a free-text query."""
         if tool_name == "openhands_start_conversation":
-            return {"initial_message": query.strip()}
+            return {"initial_message": self._extract_openhands_message(query)}
 
         if tool_name == "web_search":
             return {"query": query}
