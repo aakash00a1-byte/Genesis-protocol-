@@ -112,3 +112,28 @@ def test_missing_cloud_key_fails_closed(monkeypatch):
     monkeypatch.setattr(bridge, "API_KEY", "")
     with pytest.raises(bridge.OpenHandsBridgeError, match="not configured"):
         bridge.read_replies("conv-1")
+
+
+
+def test_start_conversation_resolves_start_task_to_real_conversation_id(monkeypatch):
+    calls = []
+
+    def urlopen(req, timeout=None):
+        calls.append(req.full_url)
+        if req.full_url.endswith("/api/v1/app-conversations"):
+            return fake_response({"id": "start-task-9"})
+        if "start-tasks?ids=start-task-9" in req.full_url:
+            return fake_response([{
+                "id": "start-task-9",
+                "status": "READY",
+                "app_conversation_id": "conversation-real-9",
+                "sandbox_id": "sandbox-9",
+            }])
+        raise AssertionError(req.full_url)
+
+    monkeypatch.setattr(bridge.urllib.request, "urlopen", urlopen)
+    result = bridge.start_conversation("Genesis asks OpenHands to investigate.", poll_interval=0.2)
+
+    assert result["conversation_id"] == "conversation-real-9"
+    assert result["start_task_id"] == "start-task-9"
+    assert len(calls) == 2
