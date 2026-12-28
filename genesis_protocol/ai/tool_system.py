@@ -641,7 +641,7 @@ class ToolSystem:
         known = [item.strip() for item in known_raw.split(",") if item.strip()]
         try:
             from genesis_protocol.integrations.openhands_conversation import ConversationSessionStore, read_replies
-            owner_id = self._trusted_openhands_owner_id()
+            owner_id = self._trusted_openhands_owner_id(params)
             await asyncio.to_thread(ConversationSessionStore().require_owner, conversation_id, owner_id)
             replies = await asyncio.to_thread(
                 read_replies, conversation_id, known_event_ids=set(known)
@@ -659,7 +659,7 @@ class ToolSystem:
         try:
             from genesis_protocol.ai.agent import get_genesis_agent
             from genesis_protocol.integrations.openhands_conversation import ConversationSessionStore, process_pending_replies
-            owner_id = self._trusted_openhands_owner_id()
+            owner_id = self._trusted_openhands_owner_id(params)
             await asyncio.to_thread(ConversationSessionStore().require_owner, conversation_id, owner_id)
             result = await process_pending_replies(
                 conversation_id, agent=get_genesis_agent()
