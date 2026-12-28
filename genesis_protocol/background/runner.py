@@ -432,7 +432,7 @@ def get_background_runner() -> BackgroundRunner:
 def _build_collaboration_worker() -> Optional[Any]:
     """Keep collaboration off unless the operator explicitly enables it."""
     enabled = os.getenv("GLUTEN_OPENHANDS_COLLABORATION", "0").strip().lower()
-    if enabled not in {"1", "true", "yes", "on"}:
+    if enabled not in {"1", "2", "true", "yes", "on"}:
         return None
     if not os.getenv("OPENHANDS_API_KEY", "").strip():
         return None
