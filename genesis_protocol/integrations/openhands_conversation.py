@@ -317,6 +317,13 @@ class ConversationSessionStore:
     def claim_event(self, conversation_id: str, event_id: str, max_attempts: int = 3) -> bool:
         """Atomically claim an event; duplicate workers cannot process it twice."""
         with self._connect() as db:
+            completed_today = db.execute("""
+                SELECT COUNT(*) FROM openhands_events
+                WHERE conversation_id=? AND status='done'
+                  AND updated_at > datetime('now', '-1 day')
+            """, (conversation_id,)).fetchone()[0]
+            if completed_today >= 20:
+                return False
             db.execute("""
                 UPDATE openhands_events SET status='retryable', updated_at=CURRENT_TIMESTAMP
                 WHERE conversation_id=? AND status='processing'
