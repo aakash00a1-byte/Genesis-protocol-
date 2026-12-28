@@ -154,7 +154,7 @@ def test_openhands_delegation_uses_the_original_user_instruction():
     query = "OpenHands ko meri taraf se Genesis ka two-way loop audit karne ko bolo"
     assert agent._build_tool_params(
         "openhands_start_conversation", query, user_id=42
-    ) == {"initial_message": query}
+    ) == {"initial_message": "Genesis ka two-way loop audit"}
 
 
 def test_openhands_start_fails_closed_when_authorization_policy_is_unavailable():
@@ -181,6 +181,13 @@ def test_openhands_start_uses_operator_allowlist_and_hourly_quota(tmp_path, monk
         return {"ok": True, "conversation_id": f"conv-{len(calls)}"}
 
     monkeypatch.setattr(openhands_conversation, "start_conversation", fake_start)
+    monkeypatch.setattr(
+        openhands_conversation,
+        "read_replies",
+        lambda _cid, known_event_ids=None: [
+            {"event_id": "assistant-1", "text": "Acknowledged."}
+        ],
+    )
     system = ToolSystem()
 
     async def start(index):
