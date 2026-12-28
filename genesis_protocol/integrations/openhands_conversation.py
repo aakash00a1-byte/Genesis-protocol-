@@ -114,7 +114,6 @@ def send_message(conversation_id: str, message: str, *, timeout: int = 30) -> di
         run_result = _request(
             f"{base}/api/conversations/{urllib.parse.quote(conversation_id, safe='')}/run",
             method="POST",
-            payload={},
             headers=headers,
             timeout=timeout,
         )
