@@ -593,7 +593,7 @@ class ToolSystem:
         try:
             user_id = self._trusted_openhands_owner_id(params)
             from genesis_protocol.integrations.openhands_conversation import (
-                ConversationSessionStore, start_conversation,
+                ConversationSessionStore, read_replies, start_conversation,
             )
             # Initialize durable storage and claim a bounded start slot BEFORE
             # provisioning a Cloud sandbox. Repo/branch are operator-owned, not
@@ -621,6 +621,22 @@ class ToolSystem:
             )
             result["registered"] = True
             result["genesis_session_id"] = genesis_session_id
+
+            # Sandbox creation is not an assistant reply. Wait briefly for the
+            # first real OpenHands message; later replies remain handled by the
+            # persistent collaboration worker.
+            deadline = asyncio.get_running_loop().time() + 30.0
+            assistant_reply = None
+            while asyncio.get_running_loop().time() < deadline:
+                replies = await asyncio.to_thread(
+                    read_replies, result["conversation_id"]
+                )
+                if replies:
+                    assistant_reply = replies[-1]
+                    break
+                await asyncio.sleep(2.0)
+            result["assistant_reply"] = assistant_reply
+            result["reply_status"] = "received" if assistant_reply else "pending"
             return ToolResult(True, data=result)
         except Exception as exc:
             return ToolResult(False, error=str(exc))
