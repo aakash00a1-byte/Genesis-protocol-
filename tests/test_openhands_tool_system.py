@@ -23,8 +23,14 @@ def test_openhands_tools_reject_missing_conversation_id():
     assert "conversation_id" in read.error
 
 
-def test_openhands_read_tool_passes_seen_event_ids(monkeypatch):
+def test_openhands_read_tool_passes_seen_event_ids(monkeypatch, tmp_path):
     from genesis_protocol.integrations import openhands_conversation
+
+    monkeypatch.setenv("GENESIS_OPENHANDS_OWNER_USER_ID", "42")
+    monkeypatch.setenv("GENESIS_OPENHANDS_DB", str(tmp_path / "sessions.sqlite3"))
+    openhands_conversation.ConversationSessionStore().register(
+        "conv-1", "session-1", 42
+    )
 
     def fake_read(conversation_id, known_event_ids=None):
         assert conversation_id == "conv-1"
@@ -86,3 +92,18 @@ def test_openhands_start_fails_before_sandbox_when_owner_missing(monkeypatch):
     }))
     assert result.success is False
     assert "owner is not configured" in result.error
+
+
+def test_openhands_process_rejects_conversation_owned_by_another_user(tmp_path, monkeypatch):
+    from genesis_protocol.integrations.openhands_conversation import ConversationSessionStore
+
+    monkeypatch.setenv("GENESIS_OPENHANDS_OWNER_USER_ID", "42")
+    monkeypatch.setenv("GENESIS_OPENHANDS_DB", str(tmp_path / "sessions.sqlite3"))
+    ConversationSessionStore().register("private-conv", "session-1", 7)
+
+    system = ToolSystem()
+    result = asyncio.run(system._tool_openhands_process_replies({
+        "conversation_id": "private-conv"
+    }))
+    assert result.success is False
+    assert "not available to this owner" in result.error
