@@ -39,3 +39,10 @@ def test_openhands_read_tool_passes_seen_event_ids(monkeypatch):
     }))
     assert result.success is True
     assert result.data["replies"][0]["event_id"] == "event-3"
+
+
+def test_openhands_start_tool_does_not_accept_model_controlled_owner_identity():
+    system = ToolSystem()
+    params = system.tools["openhands_start_conversation"].parameters
+    assert "user_id" not in params
+    assert "genesis_session_id" not in params
