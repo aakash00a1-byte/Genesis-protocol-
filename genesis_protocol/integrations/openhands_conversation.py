@@ -394,6 +394,15 @@ class ConversationSessionStore:
                 return True
             if row["status"] in {"done", "processing"} or row["attempts"] >= max_attempts:
                 return False
+            if row["status"] == "retryable":
+                age = db.execute(
+                    "SELECT (julianday('now') - julianday(?)) * 86400",
+                    (row["updated_at"],),
+                ).fetchone()[0]
+                retry_delay = min(300, 10 * (2 ** max(0, int(row["attempts"]) - 1)))
+                # Unknown timestamps fail closed; retries use bounded exponential backoff.
+                if age is None or age < retry_delay:
+                    return False
             db.execute("""
                 UPDATE openhands_events
                 SET status='processing', attempts=attempts+1, updated_at=CURRENT_TIMESTAMP

@@ -70,6 +70,34 @@ def test_failed_delivery_is_retryable_but_bounded(tmp_path, monkeypatch):
     monkeypatch.setattr(bridge, "send_message", fail_send)
     for _ in range(4):
         asyncio.run(bridge.process_pending_replies("conv-2", agent=FakeAgent(), store=store))
+    # Immediate retries are suppressed by backoff, not hammered on every poll.
+    assert attempts["count"] == 1
+
+    with store._connect() as db:
+        db.execute(
+            "UPDATE openhands_events SET updated_at=datetime('now', '-1 minute') "
+            "WHERE conversation_id=? AND event_id=?",
+            ("conv-2", "event-2"),
+        )
+    asyncio.run(bridge.process_pending_replies("conv-2", agent=FakeAgent(), store=store))
+    assert attempts["count"] == 2
+
+    with store._connect() as db:
+        db.execute(
+            "UPDATE openhands_events SET updated_at=datetime('now', '-5 minutes') "
+            "WHERE conversation_id=? AND event_id=?",
+            ("conv-2", "event-2"),
+        )
+    asyncio.run(bridge.process_pending_replies("conv-2", agent=FakeAgent(), store=store))
+    assert attempts["count"] == 3
+
+    with store._connect() as db:
+        db.execute(
+            "UPDATE openhands_events SET updated_at=datetime('now', '-1 hour') "
+            "WHERE conversation_id=? AND event_id=?",
+            ("conv-2", "event-2"),
+        )
+    asyncio.run(bridge.process_pending_replies("conv-2", agent=FakeAgent(), store=store))
     assert attempts["count"] == 3
 
 
