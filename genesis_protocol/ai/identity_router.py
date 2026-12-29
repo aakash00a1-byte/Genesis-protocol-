@@ -99,10 +99,9 @@ class IdentityRouter:
         "kya kaam chal raha", "kaam chal raha",
     ]
     
-    # The OpenHands handoff. GLUTEN has no tool to call OpenHands and its policy
-    # forbids arbitrary API calls, so "no direct call" is correct - but it *can*
-    # park a work order (web chat and Telegram both parse it), and it used to
-    # deny that too and point the user at "official documentation".
+    # The OpenHands handoff. Two mechanisms answer here: the live owner
+    # instruction (``openhands_start_conversation``) and the /do work order that
+    # the Actions bridge turns into a PR. The answer used to deny the live path.
     HANDOFF_KEYWORDS = [
         "openhands", "open hands", "open hand", "openhands se baat",
         "openhands ko", "openhands se", "kaam kaise du", "kaam kaise de",
@@ -421,18 +420,31 @@ class IdentityRouter:
         ]
 
     def _what_handoff(self) -> str:
-        """Answer how work actually reaches OpenHands, from the real mechanism."""
+        """Answer how work actually reaches OpenHands, from the real mechanism.
+
+        Two paths exist and the answer names both, because they do different
+        jobs: an owner instruction opens a live Cloud conversation and reads the
+        reply back (Genesis polls it - OpenHands never calls in), while a coding
+        order still goes through the Actions return bridge. The old answer
+        described only the bridge and denied the live path, which PR #329/#330
+        had already shipped.
+        """
         return (
-            # OpenHands does not call the Space directly. The Actions harness is
-            # the return bridge: it polls the conversation, verifies the patch,
-            # opens a PR, then PATCHes state + PR URL into the Space work queue.
-            # GLUTEN reads that same queue via _what_work_orders().
-            "OpenHands is repo par coding agent hai. Direct live baat-cheet ya "
-            "callback endpoint nahi hai; beech me GitHub Actions return bridge "
-            "kaam karta hai. Owner ka /do order queue hota hai, Actions OpenHands "
-            "ko chalata hai, patch verify karke PR banata hai, phir PR link aur "
-            "status Hugging Face ki work-order queue me wapas likhta hai. Kaam dene "
-            "ke liye 'OpenHands ko do ki <kaam>' ya /do <kaam> likho. Ab GLUTEN "
+            # OpenHands does not call the Space directly. Genesis polls the
+            # conversation events for the live path; the Actions harness is the
+            # return bridge for coding orders: it polls the conversation,
+            # verifies the patch, opens a PR, then PATCHes state + PR URL into
+            # the Space work queue, which GLUTEN reads via _what_work_orders().
+            "OpenHands is repo par coding agent hai, aur ab do raaste hain. "
+            "(1) Live baat-cheet: 'OpenHands ko meri taraf se <message> bhejo' "
+            "likho - Genesis seedha OpenHands Cloud par conversation kholta hai, "
+            "message bhejta hai, aur reply khud poll karke padhta hai. OpenHands "
+            "ka koi callback endpoint nahi hai, isliye reply Genesis maangta hai; "
+            "yeh sirf owner ke liye hai, baaki users refuse ho jaate hain. "
+            "(2) Coding kaam GitHub Actions return bridge se: 'OpenHands ko do ki "
+            "<kaam>' ya /do <kaam> order queue me jaata hai, Actions OpenHands ko "
+            "chalata hai, patch verify karke PR banata hai, phir PR link aur "
+            "status Hugging Face ki work-order queue me wapas likhta hai. GLUTEN "
             "usi queue ko 'my work orders' ya /tasks se padh sakta hai. Agar task "
             "fail ho to failed status/note bhi wapas aata hai. Merge/deploy nahi: "
             "PR ko aap review karke /approve karoge tabhi merge hoga."
