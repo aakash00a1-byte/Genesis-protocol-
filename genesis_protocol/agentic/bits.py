@@ -31,6 +31,23 @@ class Bit:
         return asdict(self)
 
 
+# Telegram user ids are nine or ten digits today; the oldest accounts are eight.
+# Anything shorter is a web database row id or a placeholder, and a placeholder in
+# this list reads as an owner while matching nobody.
+TELEGRAM_ID_FLOOR = 10_000_000
+
+_OWNER_FIX = (
+    "set GLUTEN_OWNER_IDS to your Telegram user id (9-10 digits; ask @userinfobot). "
+    "Until then every restricted tool and all code execution is denied (fail closed)."
+)
+
+
+def _split_ids(ids) -> tuple:
+    """(plausible Telegram user ids, ids too short to be one)."""
+    telegram = sorted(i for i in ids if i >= TELEGRAM_ID_FLOOR)
+    return telegram, sorted(i for i in ids if i < TELEGRAM_ID_FLOOR)
+
+
 def _runbook_path() -> Path:
     """The takeover page, as shipped inside the image next to the package."""
     return Path(__file__).resolve().parents[2] / "docs" / "CONTINUITY.md"
@@ -63,19 +80,26 @@ def compute_bits(chain: Optional[Any] = None) -> List[Bit]:
     bits.append(Bit("service", 1, "this process is answering"))
 
     owners = _owner_ids()
+    telegram_ids, short_ids = _split_ids(owners)
+    gate_detail = f"{len(telegram_ids)} Telegram owner id(s)"
+    if short_ids:
+        # Live: GLUTEN_OWNER_IDS held "1,51" — web row ids, or test leftovers —
+        # and the gate reported two approvers while matching nobody on Telegram.
+        gate_detail += (f"; {len(short_ids)} id(s) below {TELEGRAM_ID_FLOOR:,} cannot "
+                        f"be Telegram user ids, so they match no sender")
     bits.append(Bit(
         "owner_gate",
-        1 if owners else 0,
-        f"{len(owners)} owner id(s) configured",
-        "" if owners else "set GLUTEN_OWNER_IDS; until then every restricted tool "
-                          "and all code execution is denied (fail closed)",
+        1 if telegram_ids else 0,
+        gate_detail,
+        "" if telegram_ids else _OWNER_FIX,
     ))
     bits.append(Bit(
         "second_approver",
-        1 if len(owners) > 1 else 0,
-        f"{len(owners)} approver id(s) — ids, not people",
-        "" if len(owners) > 1 else "add a second id to GLUTEN_OWNER_IDS so /approve "
-                                   "does not stop when one person cannot answer",
+        1 if len(telegram_ids) > 1 else 0,
+        f"{len(telegram_ids)} approver id(s) — ids, not people",
+        "" if len(telegram_ids) > 1 else "add a second Telegram id to GLUTEN_OWNER_IDS "
+                                         "so /approve does not stop when one person "
+                                         "cannot answer",
     ))
 
     providers = _provider_entries(chain)
@@ -125,10 +149,10 @@ def compute_bits(chain: Optional[Any] = None) -> List[Bit]:
     runbook = _runbook_path()
     bits.append(Bit(
         "continuity",
-        1 if runbook.is_file() and len(owners) > 1 else 0,
-        (f"takeover page present ({runbook.name}) and {len(owners)} approver id(s)"
+        1 if runbook.is_file() and len(telegram_ids) > 1 else 0,
+        (f"takeover page present ({runbook.name}) and {len(telegram_ids)} approver id(s)"
          if runbook.is_file() else "no takeover page: a stranger has no route in"),
-        "" if runbook.is_file() and len(owners) > 1
+        "" if runbook.is_file() and len(telegram_ids) > 1
         else "docs/CONTINUITY.md must exist and ship with the service, and a second "
              "owner id must be set; otherwise the system depends on one person",
     ))
