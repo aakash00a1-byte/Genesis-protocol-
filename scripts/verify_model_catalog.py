@@ -89,6 +89,15 @@ def openrouter_facts(payload: dict) -> Dict[str, dict]:
     return out
 
 
+# Which source speaks for which provider. Absence anywhere else is "unlisted",
+# not "retired": OpenRouter dropping an id proves nothing about the vendor.
+VENDOR_SOURCES = {"gemini": "google", "claude": "anthropic", "openai": "openai"}
+
+_ALIASES = {
+    "nemotron-3-5-lightning-30b-a3b": "nemotron-3-5-lightning",
+}
+
+
 def normalize(ident: str) -> str:
     """One spelling per model, whatever the source called it.
 
@@ -100,7 +109,11 @@ def normalize(ident: str) -> str:
     bare = str(ident).strip().lower().rsplit("/", 1)[-1]
     bare = re.sub(r"-\d{8}$", "", bare)
     bare = re.sub(r"-\d{4}-\d{2}-\d{2}$", "", bare)
-    return bare.replace(".", "-")
+    bare = re.sub(r"-latest$", "", bare)
+    bare = bare.replace(".", "-")
+    # One aggregator lists this model without its size suffix. Recorded here
+    # rather than in the catalog, so the catalog keeps the id the vendor serves.
+    return _ALIASES.get(bare, bare)
 
 
 def compare(catalog: Dict[str, dict], live: Dict[str, dict],
@@ -112,6 +125,7 @@ def compare(catalog: Dict[str, dict], live: Dict[str, dict],
     silently skipped, because a retired model is exactly what this looks for.
     """
     index = {normalize(ident): entry for ident, entry in live.items()}
+    consulted = {entry.get("source") for entry in live.values() if entry.get("source")}
     findings: List[dict] = []
     wanted = set(providers)
     for name, entry in sorted(catalog.items()):
@@ -119,7 +133,12 @@ def compare(catalog: Dict[str, dict], live: Dict[str, dict],
             continue
         live_entry = index.get(normalize(name))
         if live_entry is None:
-            findings.append({"model": name, "kind": "retired", "field": "listed"})
+            # An aggregator dropping an id is not the vendor retiring it. Only a
+            # source that speaks for the model can support that word.
+            vendor_source = VENDOR_SOURCES.get(entry.get("provider"))
+            kind = "retired" if vendor_source and vendor_source in consulted else "unlisted"
+            findings.append({"model": name, "kind": kind, "field": "listed",
+                             "sources": sorted(consulted)})
             continue
         for field in ("context_window", "max_tokens", "pricing_usd_per_mtok"):
             if field not in entry or live_entry.get(field) is None:
@@ -165,16 +184,21 @@ def main(argv: Optional[List[str]] = None) -> int:
     findings = compare(ScoringEngine.MODEL_CATALOG, live)
     wrong = [f for f in findings if f["kind"] == "value"]
     retired = [f for f in findings if f["kind"] == "retired"]
+    unlisted = [f for f in findings if f["kind"] == "unlisted"]
 
     if args.json:
         print(json.dumps({"sources": sources, "findings": findings}, indent=2))
     elif findings:
         print(f"catalog checked against {', '.join(sources)}: "
-              f"{len(wrong)} wrong value(s), {len(retired)} retired model(s)")
+              f"{len(wrong)} wrong value(s), {len(retired)} retired by the vendor, "
+              f"{len(unlisted)} unlisted by an aggregator")
         for f in wrong:
             print(f"  WRONG  {f['model']}: {f['field']} catalog={f['catalog']} live={f['live']}")
         for f in retired:
             print(f"  RETIRED {f['model']}: the vendor no longer lists it")
+        for f in unlisted:
+            print(f"  UNLISTED {f['model']}: not in {', '.join(f['sources'])} — an "
+                  f"aggregator is not the vendor, so this is a warning, not a verdict")
     else:
         print(f"catalog matches live data (sources: {', '.join(sources)})")
 

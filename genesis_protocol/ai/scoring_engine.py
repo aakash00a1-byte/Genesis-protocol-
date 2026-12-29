@@ -30,10 +30,13 @@ def catalog_lookup(model_name: Optional[str]) -> Optional[Dict]:
     if not model_name:
         return None
     catalog = ScoringEngine.MODEL_CATALOG
-    raw = str(model_name).strip().lower().rsplit("/", 1)[-1]
-    # Both spellings are in use: `gemini-2.5-flash` keeps the dot,
-    # `claude-sonnet-4.5` becomes `claude-sonnet-4-5` in Anthropic's own ids.
-    for form in (raw, raw.replace(".", "-")):
+    full = str(model_name).strip().lower()
+    raw = full.rsplit("/", 1)[-1]
+    # Some entries keep the vendor prefix because that is the id the router
+    # uses (groq's `openai/gpt-oss-120b`, openrouter's `meta-llama/...`). Trying
+    # the bare name first made those entries unreachable, which read as "no data"
+    # for models that were sitting in the catalog.
+    for form in (full, raw, raw.replace(".", "-")):
         for candidate in (form, re.sub(r"-\d{8}$", "", form), re.sub(r"-\d{4}-\d{2}-\d{2}$", "", form)):
             if candidate in catalog:
                 return catalog[candidate]
@@ -401,13 +404,42 @@ class ScoringEngine:
             "max_tokens": 4096,
         },
 
+        # Reached through aggregators, which do not speak for the model: their
+        # max_completion_tokens changes with the route that answers, so no output
+        # limit is recorded. Context and price are stable and are compared by
+        # scripts/verify_model_catalog.py.
+        "deepseek-flash": {
+            "provider": "deepseek",
+            "capabilities": ["fast", "coding", "long_context", "cost_effective"],
+            "strengths": ["cost_effective", "fast_responses", "code_generation"],
+            "weaknesses": ["complex_reasoning"],
+            "context_window": 1048576,
+            "cost_tier": 1,
+            "speed_tier": 1,
+            "data_source": "openrouter",
+            "pricing_usd_per_mtok": {"input": 0.01, "output": 0.06},
+        },
+        "nemotron-3.5-lightning-30b-a3b": {
+            "provider": "nvidia",
+            "capabilities": ["fast", "reasoning", "long_context"],
+            "strengths": ["fast_responses", "cost_effective", "long_context"],
+            "weaknesses": ["creative_writing"],
+            "context_window": 262144,
+            "cost_tier": 1,
+            "speed_tier": 1,
+            "data_source": "openrouter",  # listed there without the -30b-a3b suffix
+            "pricing_usd_per_mtok": {"input": 0.05, "output": 0.16},
+        },
+
         # OrcaRouter
         "qwen/qwen3.8-27b": {
             "provider": "orcarouter",
-            "capabilities": ["reasoning", "coding"],
-            "strengths": ["reasoning", "code_generation"],
+            "capabilities": ["reasoning", "coding", "long_context"],
+            "strengths": ["reasoning", "code_generation", "long_context"],
             "weaknesses": ["cost"],
-            "context_window": 131072,
+            "context_window": 1024000,
+            "data_source": "openrouter",
+            "pricing_usd_per_mtok": {"input": 0.06, "output": 1.96},
             "cost_tier": 2,
             "speed_tier": 2,
             "max_tokens": 8192,

@@ -60,10 +60,22 @@ def test_a_model_the_vendor_dropped_is_reported_as_retired():
     module = _load()
     catalog = {"claude-3-5-sonnet-20241022": {"provider": "claude"}}
 
-    findings = module.compare(catalog, {"anthropic/claude-sonnet-4.5": {}})
+    findings = module.compare(catalog, {"claude-sonnet-4-5": {"source": "anthropic"}})
 
-    assert findings == [{"model": "claude-3-5-sonnet-20241022", "kind": "retired",
-                         "field": "listed"}]
+    assert [(f["model"], f["kind"]) for f in findings] == [
+        ("claude-3-5-sonnet-20241022", "retired")
+    ]
+
+
+def test_an_aggregator_dropping_a_model_is_not_a_retirement():
+    """Absence from OpenRouter proves nothing about the vendor."""
+    module = _load()
+    catalog = {"claude-3-5-sonnet-20241022": {"provider": "claude", "context_window": 200000}}
+
+    findings = module.compare(catalog, {"claude-sonnet-4.5": {"source": "openrouter"}})
+
+    assert findings[0]["kind"] == "unlisted"
+    assert findings[0]["sources"] == ["openrouter"]
 
 
 def test_openrouter_is_not_allowed_to_correct_max_tokens():

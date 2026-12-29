@@ -14,6 +14,7 @@ Counts and reasons only — no ids, no secrets — because this is served public
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 
@@ -28,6 +29,11 @@ class Bit:
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
+
+
+def _runbook_path() -> Path:
+    """The takeover page, as shipped inside the image next to the package."""
+    return Path(__file__).resolve().parents[2] / "docs" / "CONTINUITY.md"
 
 
 def _owner_ids() -> set:
@@ -67,7 +73,7 @@ def compute_bits(chain: Optional[Any] = None) -> List[Bit]:
     bits.append(Bit(
         "second_approver",
         1 if len(owners) > 1 else 0,
-        f"{len(owners)} approver(s)",
+        f"{len(owners)} approver id(s) — ids, not people",
         "" if len(owners) > 1 else "add a second id to GLUTEN_OWNER_IDS so /approve "
                                    "does not stop when one person cannot answer",
     ))
@@ -115,6 +121,17 @@ def compute_bits(chain: Optional[Any] = None) -> List[Bit]:
         version = ""
     bits.append(Bit("version", 1 if version else 0, version or "no version string",
                     "" if version else "genesis_protocol.__version__ is empty"))
+
+    runbook = _runbook_path()
+    bits.append(Bit(
+        "continuity",
+        1 if runbook.is_file() and len(owners) > 1 else 0,
+        (f"takeover page present ({runbook.name}) and {len(owners)} approver id(s)"
+         if runbook.is_file() else "no takeover page: a stranger has no route in"),
+        "" if runbook.is_file() and len(owners) > 1
+        else "docs/CONTINUITY.md must exist and ship with the service, and a second "
+             "owner id must be set; otherwise the system depends on one person",
+    ))
 
     return bits
 
