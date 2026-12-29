@@ -634,7 +634,10 @@ class GenesisAgent:
             r"(?:ask|tell|send|message|instruct|assign|delegate|"
             r"request|start|begin|karwao|karvao|bhejo|bolo|kaho|"
             r"keh\s+do|baat\s+shuru|hazlo|pidele|demande|envoyez|"
-            r"envoyer|confie|ordonne|beauftrage|schicke)"
+            r"envoyer|confie|ordonne|beauftrage|schicke|"
+            # "OpenHands ko do ki hello" is the phrasing the handoff answer
+            # itself recommends, so it has to count as an instruction.
+            r"do|kar\s+do|kar\s+dijiye|de\s+do|bhej\s+do|poocho|pucho)"
         )
         # Target-first forms: "OpenHands ko ... task bhejo", "OpenHands se
         # ... kaam karwao". Reverse forms: "ask OpenHands to ...".
@@ -657,6 +660,8 @@ class GenesisAgent:
         """Remove the delegation wrapper while preserving the owner's task."""
         text = (query or "").strip()
         patterns = (
+            r"(?is)open\s*hands\s+ko\s+do\s+(?:ki|ke)\s+(.+)$",
+            r"(?is)open\s*hands\s+ko\s+(.+?)\s+(?:kar\s*do|karwa\s*do|kar\s*dijiye)$",
             r"(?is)open\s*hands\s+(?:ko|se)\s+"
             r"(?:meri\s+taraf\s+se\s+)?"
             r"(?:bolo|kaho|keh\s+do|bhejo|message\s+karo|"

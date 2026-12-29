@@ -183,6 +183,7 @@ def test_an_owner_instruction_is_not_answered_from_the_static_handoff_text():
 
     assert route_identity("OpenHands ko meri taraf se hello msg bhejo") is None
     assert route_identity("ask openhands to say hello") is None
+    assert route_identity("OpenHands ko do ki hello") is None
 
 
 def test_a_question_about_the_handoff_is_still_answered():
