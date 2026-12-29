@@ -172,6 +172,27 @@ def test_the_handoff_answer_does_not_deny_the_dispatch_tool():
     assert "/approve" in answer
 
 
+def test_an_owner_instruction_is_not_answered_from_the_static_handoff_text():
+    """The static handoff answer used to swallow the instruction itself.
+
+    ``HANDOFF_KEYWORDS`` contains "openhands", and the router answers before the
+    agent's delegation branch runs, so "OpenHands ko meri taraf se hello bhejo"
+    got a description of the bridge and nothing was ever sent.
+    """
+    from genesis_protocol.ai.identity_router import route_identity
+
+    assert route_identity("OpenHands ko meri taraf se hello msg bhejo") is None
+    assert route_identity("ask openhands to say hello") is None
+
+
+def test_a_question_about_the_handoff_is_still_answered():
+    from genesis_protocol.ai.identity_router import route_identity
+
+    for query in ("OpenHands se baat kaise karu?", "OpenHands ko kaam kaise du?"):
+        answer = route_identity(query)
+        assert answer is not None and answer["is_identity"], query
+
+
 def test_the_handoff_answer_names_the_live_conversation_path():
     """PR #329/#330 shipped live chat; the answer still denied it existed."""
     from genesis_protocol.ai.identity_router import route_identity

@@ -622,10 +622,12 @@ class ToolSystem:
             result["registered"] = True
             result["genesis_session_id"] = genesis_session_id
 
-            # Sandbox creation is not an assistant reply. Wait briefly for the
-            # first real OpenHands message; later replies remain handled by the
-            # persistent collaboration worker.
-            deadline = asyncio.get_running_loop().time() + 30.0
+            # Sandbox creation is not an assistant reply. Wait for the first real
+            # OpenHands message; later replies remain handled by the persistent
+            # collaboration worker. A live probe measured 28s to provision and
+            # another ~35s before the first message was readable, so a 30s window
+            # returned "pending" on every first turn.
+            deadline = asyncio.get_running_loop().time() + 60.0
             assistant_reply = None
             while asyncio.get_running_loop().time() < deadline:
                 try:

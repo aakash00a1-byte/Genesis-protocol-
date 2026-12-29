@@ -33,6 +33,22 @@ def test_arbitrary_owner_task_is_preserved_not_replaced_with_a_fixed_option():
     assert "PR 329 ka security audit" in params["initial_message"]
 
 
+def test_the_tool_result_text_uses_real_newlines():
+    """It joined the lines with a literal backslash-n, so the model saw "\\n"."""
+    agent = GenesisAgent.__new__(GenesisAgent)
+    text = agent._format_tool_data("openhands_start_conversation", {
+        "conversation_id": "abc123",
+        "assistant_reply": {"text": "Hello!"},
+    })
+
+    assert "\\n" not in text
+    assert text.splitlines() == [
+        "OpenHands conversation started and registered.",
+        "conversation_id: abc123",
+        "Actual OpenHands assistant reply: Hello!",
+    ]
+
+
 @pytest.mark.parametrize("query", [
     "OpenHands kya hai?",
     "Tell me about OpenHands and its architecture",
