@@ -1074,6 +1074,27 @@ def admin():
                           username=session.get('username'))
 
 
+def _web_command_reply(message, user_id):
+    """/do, /cancel and /tasks on the web channel, or None to reach the agent.
+
+    Telegram parses these before the model. The web chat sent "/do Hello" to the
+    model, which refused it as a coding task instead of parking the order.
+    """
+    from genesis_protocol.agentic.policy import AgentPolicy
+    from genesis_protocol.updates import is_tasks_command, parse_work_order
+
+    text = (message or '').strip()
+    work = parse_work_order(text)
+    tasks = is_tasks_command(text)
+    if work is None and not tasks:
+        return None
+    if not AgentPolicy().is_owner(user_id):
+        return "🚫 Ye command sirf owner ke liye hai."
+    if work is not None:
+        return _work_order_reply(work[0], work[1])[0]
+    return _tasks_reply()
+
+
 # API Routes
 @app.route('/api/chat', methods=['POST'])
 @login_required
@@ -1098,6 +1119,32 @@ def api_chat():
     
     user_id = session['user_id']
     
+    command_reply = _web_command_reply(message, user_id)
+    if command_reply is not None:
+        conn = get_db()
+        try:
+            conn.execute(
+                'INSERT INTO chat_history (user_id, message, response, model_used, '
+                'provider, quality_score, mode) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                (user_id, message, command_reply, 'command', 'command', 1.0, 'normal'),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        return jsonify({
+            'success': True,
+            'response': command_reply,
+            'model': 'command',
+            'provider': 'command',
+            'quality': 1.0,
+            'mode': 'normal',
+            'planning': False,
+            'tools_used': [],
+            'role': None,
+            'role_ran': False,
+            'tokens': len(message) // 4 + len(command_reply) // 4,
+        })
+
     # Set channel isolation - WEB ONLY
     channel_isolation = get_channel_isolation()
     channel_isolation.set_channel(Channel.WEB)
@@ -3451,18 +3498,17 @@ def _update_task(order_id, **changes):
         return updated
 
 
-def _handle_work_order(chat_id, verb, arg):
-    """Park a /do order, or cancel one with /cancel.
+def _work_order_reply(verb, arg):
+    """Reply text and order id for a /do or /cancel command, shared by every channel.
 
-    The self-improvement harness owns the task queue: it runs the agent and
-    opens a PR, then reports back. Nothing here runs the agent or merges.
+    The web chat returns the text as the assistant turn, so it must not depend on
+    the Telegram reply queue. The id is None for /cancel.
     """
-    from genesis_protocol.updates import WorkOrder, render_work_orders, resolve_order
+    from genesis_protocol.updates import WorkOrder, resolve_order
 
     if verb == 'do':
         if not arg:
-            _append_reply(chat_id, "Kya karwana hai? Bhejo: /do <instruction>")
-            return jsonify({'ok': True, 'queued': 'do-help'})
+            return "Kya karwana hai? Bhejo: /do <instruction>", None
         order_id = f"{int(time.time() * 1000) % 100000000}"
         order = WorkOrder(
             id=order_id,
@@ -3474,33 +3520,46 @@ def _handle_work_order(chat_id, verb, arg):
             _append_task(order.to_dict())
         except Exception as e:
             print(f"Task queue store error: {e}")
-            return jsonify({'ok': True})
-        _append_reply(
-            chat_id,
+            return "Task queue me likhne me error aaya. Dobara bhejo.", None
+        return (
             f"🛠️ Work order #{order_id} mil gaya. GLUTEN agent ispe kaam karega "
             f"aur ek PR kholega — merge tumhari /approve ke baad hi hoga.\n\n"
-            f"Instruction: {arg[:300]}",
-        )
-        return jsonify({'ok': True, 'queued': 'work-order', 'id': order_id})
+            f"Instruction: {arg[:300]}"
+        ), order_id
 
-    # verb == 'cancel'
     orders = [WorkOrder(**{k: o.get(k, '') for k in ('id', 'instruction', 'state', 'pr', 'note', 'created')})
               for o in _read_task_queue() if isinstance(o, dict)]
     target = resolve_order(orders, arg)
     if target is None:
-        _append_reply(chat_id, f"Work order '{arg}' nahi mila. /tasks se dekho.")
-        return jsonify({'ok': True})
+        return f"Work order '{arg}' nahi mila. /tasks se dekho.", None
     _update_task(target.id, state='cancelled')
-    _append_reply(chat_id, f"🚫 Work order #{target.id} cancel kar diya.")
-    return jsonify({'ok': True, 'queued': 'cancel'})
+    return f"🚫 Work order #{target.id} cancel kar diya.", None
 
 
-def _handle_tasks_list(chat_id):
+def _tasks_reply():
+    """Read-only list of parked work orders, in the same words on every channel."""
     from genesis_protocol.updates import WorkOrder, render_work_orders
 
     orders = [WorkOrder(**{k: o.get(k, '') for k in ('id', 'instruction', 'state', 'pr', 'note', 'created')})
               for o in _read_task_queue() if isinstance(o, dict)]
-    _append_reply(chat_id, render_work_orders(orders))
+    return render_work_orders(orders)
+
+
+def _handle_work_order(chat_id, verb, arg):
+    """Park a /do order, or cancel one with /cancel.
+
+    The self-improvement harness owns the task queue: it runs the agent and
+    opens a PR, then reports back. Nothing here runs the agent or merges.
+    """
+    reply, order_id = _work_order_reply(verb, arg)
+    _append_reply(chat_id, reply)
+    if verb == 'do':
+        return jsonify({'ok': True, 'queued': 'work-order' if arg else 'do-help', 'id': order_id})
+    return jsonify({'ok': True, 'queued': 'cancel'})
+
+
+def _handle_tasks_list(chat_id):
+    _append_reply(chat_id, _tasks_reply())
     return jsonify({'ok': True, 'queued': 'tasks'})
 
 
