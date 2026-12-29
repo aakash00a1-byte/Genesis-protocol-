@@ -82,6 +82,28 @@ def test_read_replies_returns_only_new_assistant_message_events(monkeypatch):
     assert replies == [{"event_id": "a2", "text": "Second reply", "timestamp": None}]
 
 
+def test_read_replies_parses_the_live_llm_message_shape(monkeypatch):
+    # Shape captured from a real Cloud conversation: the text lives under
+    # llm_message, not under message, and the agent source is "agent".
+    def urlopen(req, timeout=None):
+        assert "/api/v1/conversation/conv-1/events/search?" in req.full_url
+        return fake_response({"items": [
+            {"id": "u1", "kind": "MessageEvent", "source": "user",
+             "llm_message": {"role": "user",
+                             "content": [{"type": "text", "text": "Hello"}]}},
+            {"id": "a1", "kind": "MessageEvent", "source": "agent",
+             "llm_message": {"role": "assistant",
+                             "content": [{"type": "text",
+                                          "text": "Hello! I'm ready to help."}]}},
+        ]})
+
+    monkeypatch.setattr(bridge.urllib.request, "urlopen", urlopen)
+    replies = bridge.read_replies("conv-1")
+
+    assert replies == [{"event_id": "a1", "text": "Hello! I'm ready to help.",
+                        "timestamp": None}]
+
+
 def test_invalid_conversation_and_empty_or_oversized_messages_are_rejected():
     with pytest.raises(bridge.OpenHandsBridgeError, match="invalid conversation_id"):
         bridge.read_replies("../other")

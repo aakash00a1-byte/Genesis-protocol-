@@ -193,19 +193,20 @@ def send_message(conversation_id: str, message: str, *, timeout: int = 30) -> di
 
 
 def _message_text(event: dict) -> str:
-    message = event.get("message")
-    if isinstance(message, str):
-        return message
-    if isinstance(message, dict):
-        content = message.get("content")
-    else:
-        content = event.get("content")
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        return "".join(
-            str(part.get("text", "")) for part in content if isinstance(part, dict)
-        )
+    # The live event API nests the text under llm_message; older/simplified
+    # payloads put it directly under message or the event itself.
+    for candidate in (event.get("llm_message"), event.get("message"), event):
+        if isinstance(candidate, str):
+            return candidate
+        if not isinstance(candidate, dict):
+            continue
+        content = candidate.get("content")
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            return "".join(
+                str(part.get("text", "")) for part in content if isinstance(part, dict)
+            )
     return ""
 
 
