@@ -28,6 +28,7 @@ COPY web/ ./web/
 COPY *.py ./
 COPY supervisord.hf.conf ./
 COPY scripts/ ./scripts/
+COPY docs/CONTINUITY.md ./docs/CONTINUITY.md
 # Instruction packs cataloged by /skills. Only SKILL.md manifests are staged
 # (see hf_deploy.sh), so this never carries the PDF that lives in .agents/.
 COPY .agents/ ./.agents/

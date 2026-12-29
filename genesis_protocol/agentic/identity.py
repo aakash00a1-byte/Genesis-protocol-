@@ -159,7 +159,7 @@ def _catalog_facts(model: Optional[str]) -> Dict[str, Any]:
     if not facts:
         return {}
     keep = ("context_window", "max_tokens", "cost_tier", "speed_tier",
-            "capabilities", "pricing_usd_per_mtok")
+            "capabilities", "pricing_usd_per_mtok", "data_source")
     out = {key: facts[key] for key in keep if key in facts}
     out["catalog_verified_on"] = CATALOG_VERIFIED_ON
     return {"catalog": out}

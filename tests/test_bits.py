@@ -112,7 +112,7 @@ def test_summary_names_the_bits_that_are_off(monkeypatch):
 
     counts = summary(compute_bits(chain=chain))
 
-    assert counts["total"] == 6
+    assert counts["total"] == 7
     assert "second_approver" in counts["off"]
     assert counts["on"] + len(counts["off"]) == counts["total"]
 
@@ -142,7 +142,8 @@ def test_the_bits_command_and_the_api_agree(monkeypatch, tmp_path):
     payload = response.get_json()
     assert payload["summary"]["total"] == len(payload["bits"])
     assert {bit["name"] for bit in payload["bits"]} == {
-        "service", "owner_gate", "second_approver", "providers", "model_catalog", "version"
+        "service", "owner_gate", "second_approver", "providers", "model_catalog",
+        "version", "continuity",
     }
 
 
@@ -157,3 +158,29 @@ def test_the_api_never_reports_an_owner_id(monkeypatch, tmp_path):
 
     assert "987654321" not in body
     assert "1 owner id(s) configured" in body
+
+
+def test_continuity_needs_both_the_page_and_a_second_approver(monkeypatch):
+    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111")
+    assert _bits()["continuity"].value == 0
+
+    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111,222")
+    assert _bits()["continuity"].value == 1
+
+
+def test_continuity_is_off_when_the_page_is_missing(monkeypatch, tmp_path):
+    from genesis_protocol.agentic import bits as bits_module
+
+    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111,222")
+    monkeypatch.setattr(bits_module, "_runbook_path", lambda: tmp_path / "missing.md")
+
+    bit = _bits()["continuity"]
+
+    assert bit.value == 0
+    assert "no takeover page" in bit.detail
+
+
+def test_second_approver_says_it_counts_ids_not_people(monkeypatch):
+    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111,222")
+
+    assert "ids, not people" in _bits()["second_approver"].detail

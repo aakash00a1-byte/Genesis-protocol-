@@ -89,7 +89,7 @@ def test_lookup_understands_every_spelling_a_vendor_uses(spelling, expected):
 
 
 def test_lookup_returns_nothing_for_an_unknown_model():
-    assert catalog_lookup("meta-llama/Llama-3.3-70B-Instruct") is None
+    assert catalog_lookup("meta-llama/does-not-exist-9b") is None
     assert catalog_lookup(None) is None
     assert catalog_lookup("") is None
 
