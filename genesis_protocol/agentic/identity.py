@@ -55,6 +55,7 @@ def _provider_snapshot(chain: Optional[Any] = None) -> List[Dict[str, Any]]:
             "available": configured,
             "model": provider.get_default_model() if configured else None,
         }
+        entry.update(_catalog_facts(entry.get("model")))
         if not configured:
             # "no credential" and "key present but unusable" are different
             # problems, and the second one looked identical from outside.
@@ -129,6 +130,28 @@ def describe_runtime(chain: Optional[Any] = None) -> Dict[str, Any]:
             "Credential values are never included; only availability is reported.",
         ],
     }
+
+
+def _catalog_facts(model: Optional[str]) -> Dict[str, Any]:
+    """The routing catalog's facts for a model, when it has any.
+
+    The roster used to report a provider name and a model id, which says nothing
+    about what that model can hold or costs. The numbers come from the catalog,
+    not from here, so there is one place to correct.
+    """
+    try:
+        from genesis_protocol.ai.scoring_engine import CATALOG_VERIFIED_ON, catalog_lookup
+
+        facts = catalog_lookup(model)
+    except Exception:
+        return {}
+    if not facts:
+        return {}
+    keep = ("context_window", "max_tokens", "cost_tier", "speed_tier",
+            "capabilities", "pricing_usd_per_mtok")
+    out = {key: facts[key] for key in keep if key in facts}
+    out["catalog_verified_on"] = CATALOG_VERIFIED_ON
+    return {"catalog": out}
 
 
 def _owner_configured() -> bool:
