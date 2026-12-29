@@ -90,6 +90,17 @@ For local development, run the web server with `python web/app.py` and the Teleg
 | `/api/export/stats` | GET | Export analytics |
 | `/api/analytics` | GET | Real-time analytics |
 
+## Provenance
+
+This project originated at
+[aakash00a1-byte/Genesis-protocol-](https://github.com/aakash00a1-byte/Genesis-protocol-).
+First commit `7aed1f94`, 2026-08-08; the repository dates from 2026-06-09. The
+public history is the record of authorship. See [AUTHORS](AUTHORS) and
+[NOTICE](NOTICE).
+
+It is not a trained model: reasoning comes from third-party models through their
+APIs. What lives here is the harness around them.
+
 ## License
 
 MIT License - See [LICENSE](LICENSE) for details.
