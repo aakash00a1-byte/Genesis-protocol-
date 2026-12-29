@@ -34,13 +34,36 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 # Import channel isolation
+from genesis_protocol import __version__
 from genesis_protocol.core.channel import Channel, get_channel_isolation
 
 # ============================================================================
 # VERSION & METRICS
 # ============================================================================
-VERSION = "1.1.0"
-BUILD_DATE = "2026-06-20"
+# One number, taken from the package. A hand-typed copy here drifted: the README
+# advertised 1.0.0, /api/version said 1.1.0 and the package said 1.2.0, so a
+# merged change never moved the version anywhere.
+VERSION = __version__
+
+
+def _build_date() -> str:
+    """The date this image was built, stamped by the Dockerfile.
+
+    A hardcoded date was wrong within a week of being written.
+    """
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for candidate in ("/app/BUILD_DATE", os.path.join(repo_root, "BUILD_DATE")):
+        try:
+            with open(candidate, encoding="utf-8") as fh:
+                stamped = fh.read().strip()
+        except OSError:
+            continue
+        if stamped:
+            return stamped
+    return os.environ.get("GENESIS_BUILD_DATE", "unknown")
+
+
+BUILD_DATE = _build_date()
 START_TIME = time.time()
 
 # Metrics (thread-safe counters)

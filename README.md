@@ -2,7 +2,7 @@
 
 **Autonomous Multimodal AI Agent with Telegram Interface**
 
-![Version](https://img.shields.io/badge/version-1.0.0--dev-blue)
+![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgenesisno-genesis-automaton.hf.space%2Fapi%2Fversion&query=%24.version&label=version&color=blue)
 ![Python](https://img.shields.io/badge/python-3.11+-green)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
