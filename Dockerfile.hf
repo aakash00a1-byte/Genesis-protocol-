@@ -32,6 +32,9 @@ COPY scripts/ ./scripts/
 # (see hf_deploy.sh), so this never carries the PDF that lives in .agents/.
 COPY .agents/ ./.agents/
 
+# /api/version reports this, so the date cannot go stale by hand.
+RUN date -u +%Y-%m-%d > /app/BUILD_DATE
+
 # HF Spaces runs as a non-root user (uid 1000). Match permissions.
 RUN useradd -m -u 1000 user \
     && mkdir -p /app/data /tmp/logs \
