@@ -59,7 +59,9 @@
             name.style.cssText = 'font-size:15px;text-transform:capitalize';
             top.appendChild(name);
             card.appendChild(top);
-            card.appendChild(vx.el('p', '', p.available ? (p.model || 'model not reported') : (p.reason || 'not configured')));
+            var what = p.available ? (p.model || 'model not reported')
+                : (p.reason || 'not configured') + (p.would_use ? ' — would use ' + p.would_use : '');
+            card.appendChild(vx.el('p', '', what));
             var c = p.catalog;
             if (c) {
                 var facts = [];
