@@ -3304,6 +3304,24 @@ def api_health():
     })
 
 
+@app.route('/api/bits', methods=['GET'])
+def api_bits():
+    """Which capabilities are on right now, and what would turn the rest on.
+
+    Public like /api/health: it reports counts and reasons, never ids or
+    secrets. "The server answers" and "the server can do anything" are
+    different claims, and this is the second one.
+    """
+    from genesis_protocol.agentic.bits import compute_bits, summary
+
+    try:
+        bits = compute_bits()
+    except Exception:
+        app.logger.exception('bits could not be computed')
+        return jsonify({'error': 'bits could not be computed; the reason is in the server log'}), 500
+    return jsonify({'bits': [bit.to_dict() for bit in bits], 'summary': summary(bits)})
+
+
 @app.route('/manifest.webmanifest', methods=['GET'])
 def pwa_manifest():
     """Web app manifest, so the app installs to a phone home screen without a store.
