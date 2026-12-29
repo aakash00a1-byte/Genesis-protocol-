@@ -104,3 +104,28 @@ def test_the_claude_provider_no_longer_defaults_to_a_retired_model():
     assert catalog_lookup(default) is not None, "the default model has no catalog entry"
     for model in provider.get_models():
         assert catalog_lookup(model) is not None, f"{model} is not in the catalog"
+
+
+def test_a_skipped_provider_still_shows_what_it_would_use():
+    """Claude had no key, so the roster said nothing at all about it."""
+
+    class _Provider:
+        ENV_VAR = "ANTHROPIC_API_KEY"
+
+        def is_configured(self):
+            return False
+
+        def get_default_model(self):
+            return "claude-sonnet-4-5"
+
+    from genesis_protocol.agentic.identity import describe_runtime
+
+    class _Chain:
+        _providers = {"claude": _Provider()}
+
+    entry = describe_runtime(_Chain())["providers"][0]
+
+    assert entry["available"] is False
+    assert entry["would_use"] == "claude-sonnet-4-5"
+    assert entry["catalog"]["context_window"] == 1000000
+    assert entry["catalog"]["pricing_usd_per_mtok"] == {"input": 3.0, "output": 15.0}

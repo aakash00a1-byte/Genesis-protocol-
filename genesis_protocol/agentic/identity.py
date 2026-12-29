@@ -64,6 +64,17 @@ def _provider_snapshot(chain: Optional[Any] = None) -> List[Dict[str, Any]]:
             entry["reason"] = ("a key is set (%s) but the provider is not usable as "
                                "configured" % ", ".join(present) if present
                                else "no credential configured")
+            # A skipped provider still has a model it would use, and its facts are
+            # worth showing: "claude: no credential configured" told the owner
+            # nothing about what adding that credential would buy.
+            try:
+                candidate = provider.get_default_model()
+            except Exception:
+                candidate = None
+            facts = _catalog_facts(candidate)
+            if facts:
+                entry.update(facts)
+                entry["would_use"] = candidate
         out.append(entry)
     return out
 
