@@ -172,6 +172,13 @@ class IdentityRouter:
             Dict with 'response' and 'is_identity' if routed
             None if should send to provider
         """
+        # An explicit instruction addressed to OpenHands is work, not a question
+        # about the handoff. HANDOFF_KEYWORDS contains "openhands", so the
+        # static answer used to swallow "OpenHands ko meri taraf se hello bhejo"
+        # and no conversation was ever started.
+        if self._is_openhands_instruction(query):
+            return None
+
         if not self.is_identity_question(query):
             return None
         
@@ -187,6 +194,20 @@ class IdentityRouter:
             self.logger.error(f"Identity routing failed: {e}")
             return None
     
+    def _is_openhands_instruction(self, query: str) -> bool:
+        """True when the message tells OpenHands to do something.
+
+        Shares the detector the agent uses before it starts a conversation, so
+        the router and the delegation branch cannot disagree about what counts
+        as an instruction. Imported lazily: ``agent`` imports this module.
+        """
+        try:
+            from genesis_protocol.ai.agent import GenesisAgent
+
+            return GenesisAgent._detect_openhands_delegation(query)
+        except Exception:
+            return False
+
     def _get_identity_response(self, query: str) -> str:
         """Get identity response from entity object."""
         from genesis_protocol.gluten import get_identity, get_gluten

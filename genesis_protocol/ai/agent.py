@@ -1178,7 +1178,7 @@ class GenesisAgent:
                     "OpenHands assistant reply is still pending; do not claim "
                     "that OpenHands has answered."
                 )
-            return "\\n".join(lines)
+            return "\n".join(lines)
 
         if tool_name == "web_search" and isinstance(data, dict):
             from genesis_protocol.integrations.source_credibility import (
