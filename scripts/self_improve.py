@@ -200,8 +200,9 @@ def check_openhands_credentials() -> tuple[bool, str]:
 
 def _github(method: str, path: str, payload: dict | None = None) -> object:
     data = json.dumps(payload).encode() if payload is not None else None
+    url = path if path.startswith("http") else f"https://api.github.com{path}"
     req = urllib.request.Request(  # noqa: S310 - fixed GitHub host
-        f"https://api.github.com{path}",
+        url,
         data=data,
         method=method,
         headers={
@@ -914,6 +915,68 @@ def _verify_patch(patch: str):
     )
 
 
+def _working_tree_changes() -> tuple[dict[str, bytes], list[str]]:
+    """Added/modified file bytes and deleted paths, against ``origin/<BRANCH>``."""
+    additions: dict[str, bytes] = {}
+    deletions: list[str] = []
+    diff = _git("diff", "--name-status", f"origin/{BRANCH}")
+    for line in diff.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 2:
+            continue
+        status = parts[0][:1]
+        if status == "D":
+            deletions.append(parts[1])
+            continue
+        if status == "R" and len(parts) >= 3:
+            deletions.append(parts[1])
+        path = parts[-1]
+        with open(os.path.join(_ROOT, path), "rb") as fh:
+            additions[path] = fh.read()
+    return additions, deletions
+
+
+def _land_signed(branch: str, topic: str, app_id: str) -> str | None:
+    """Land the applied patch as one GitHub-signed commit.
+
+    A ``git push`` lands an unsigned commit and the merge gate refuses an
+    unsigned head; this repository has no signing key, so every agent PR used to
+    be unmergeable. ``createCommitOnBranch`` is signed by GitHub itself.
+    """
+    try:
+        from genesis_protocol.evolution.signed_landing import land_signed
+    except Exception as exc:  # noqa: BLE001 - no signer, no landing
+        _log(f"signed landing unavailable: {type(exc).__name__}")
+        return None
+
+    additions, deletions = _working_tree_changes()
+    if not additions and not deletions:
+        _log("the patch changed nothing; not landing")
+        return None
+    base = _git("rev-parse", f"origin/{BRANCH}")
+    if base.returncode != 0:
+        _log("cannot read the base sha; not landing")
+        return None
+    try:
+        return land_signed(
+            repo=REPO,
+            branch=branch,
+            base_sha=base.stdout.strip(),
+            headline=f"chore(agent): {topic}",
+            body=(
+                f"Proposed by the Genesis self-improvement agent (OpenHands conversation "
+                f"{app_id}); landed by the harness for human review.\n\n"
+                "Co-authored-by: openhands <openhands@all-hands.dev>"
+            ),
+            additions=additions,
+            deletions=deletions,
+            http=_github,
+        )
+    except Exception as exc:  # noqa: BLE001 - a failed landing is not a crash
+        _log(f"signed landing failed: {type(exc).__name__}: {str(exc)[:200]}")
+        return None
+
+
 def land_pr(patch: str, topic: str, app_id: str, verification=None) -> str | None:
     branch = f"agent/self-improve-{_slug(topic)}"
     _git("checkout", "-B", branch, f"origin/{BRANCH}")
@@ -929,17 +992,13 @@ def land_pr(patch: str, topic: str, app_id: str, verification=None) -> str | Non
             "The work order was cut from an older main; re-send /do to retry on the current tree."
         )
         return None
-    _git("commit", "-m", f"chore(agent): {topic}\n\nProposed by the Genesis self-improvement agent (OpenHands conversation {app_id}); landed by the harness for human review.\n\nCo-authored-by: openhands <openhands@all-hands.dev>")
-    # Bind the verification evidence to the commit that actually lands, so the
+    landed = _land_signed(branch, topic, app_id)
+    if landed is None:
+        return None
+    # Bind the verification evidence to the commit that actually landed, so the
     # PR body names a SHA a reviewer can check out.
     if verification is not None:
-        head = _git("rev-parse", "HEAD")
-        if head.returncode == 0:
-            verification.landed_sha = head.stdout.strip()
-    pushed = _git("push", "-f", "origin", branch)
-    if pushed.returncode != 0:
-        _log(f"push failed: {pushed.stderr.strip()[:200]}")
-        return None
+        verification.landed_sha = landed
     evidence = verification.evidence_block() if verification is not None else ""
     body = (
         f"## Agent-proposed improvement\n\n**Focus:** {topic}\n\n"
@@ -995,6 +1054,15 @@ def land_pr(patch: str, topic: str, app_id: str, verification=None) -> str | Non
         existing = _github("GET", f"/repos/{REPO}/pulls?head={REPO.split('/')[0]}:{branch}&state=open")
         if isinstance(existing, list) and existing:
             pr = existing[0]
+            # A re-land rewrites the branch, so the evidence recorded when the PR
+            # was opened names a commit the branch no longer carries, and the
+            # merge gate refuses a head whose evidence is stale. Rewrite the body.
+            number = pr.get("number") if isinstance(pr, dict) else None
+            if number:
+                try:
+                    _github("PATCH", f"/repos/{REPO}/pulls/{number}", {"body": body})
+                except Exception as exc:  # noqa: BLE001 - a stale body is not fatal
+                    _log(f"could not refresh the PR body: {type(exc).__name__}")
         else:
             _log(f"could not open PR: {exc}")
             return None
