@@ -35,6 +35,11 @@ DEFAULT_INTERVAL_S = 300.0
 # Per rolling window, not per lifetime: a process-lifetime scope that never
 # refills its budget would be permanently exhausted 15 minutes after boot.
 BACKGROUND_WINDOW_S = 900.0
+# The wall-clock ceiling has to sit strictly inside the window. Elapsed time is
+# measured from the window start, and the window rolls on wall time, so a
+# ceiling equal to the window resets the clock at the very moment it is reached
+# and can never trip - the guard would be dead code in production.
+BACKGROUND_WALL_S = BACKGROUND_WINDOW_S - 60.0
 MIN_INTERVAL_S = 15.0
 DEFAULT_MAX_CONSECUTIVE_FAILURES = 3
 
@@ -112,7 +117,7 @@ class BackgroundRunner:
         try:
             budgets.configure("background", BudgetLimits(
                 cost_usd=0.05, tokens=5_000, requests=20, tool_calls=10,
-                wall_seconds=BACKGROUND_WINDOW_S, window_seconds=BACKGROUND_WINDOW_S,
+                wall_seconds=BACKGROUND_WALL_S, window_seconds=BACKGROUND_WINDOW_S,
             ))
         except Exception:
             pass
