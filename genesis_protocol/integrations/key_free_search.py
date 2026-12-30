@@ -13,6 +13,7 @@ result: if every provider fails it returns an error, and the caller reports the
 failure honestly rather than filling the gap with a guess.
 """
 
+import asyncio
 import html
 import re
 from typing import Any, Dict, List
@@ -73,6 +74,29 @@ class KeyFreeSearch:
         self._client = httpx.AsyncClient(
             timeout=_TIMEOUT, follow_redirects=True, headers=_UA
         )
+        self._loop = None
+
+    def _client_for_loop(self) -> httpx.AsyncClient:
+        """The client the current event loop may use.
+
+        ``get_key_free_search`` is a process-wide singleton but an AsyncClient
+        is bound to the loop that first used it, and callers build short-lived
+        loops (``_run_async`` in the tool registry, one loop per Telegram
+        webhook request). A reused client then fails with "Event loop is closed"
+        and every provider silently falls through to the next one.
+        """
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return self._client
+        if self._loop is None:
+            self._loop = loop
+        elif self._loop is not loop:
+            self._client = httpx.AsyncClient(
+                timeout=_TIMEOUT, follow_redirects=True, headers=_UA
+            )
+            self._loop = loop
+        return self._client
 
     async def search(self, query: str, max_results: int = 5) -> Dict[str, Any]:
         """Try each provider in order; return the first with results."""
@@ -109,7 +133,7 @@ class KeyFreeSearch:
                 "results": []}
 
     async def _search_duckduckgo(self, query: str, max_results: int) -> List[Dict]:
-        response = await self._client.post(
+        response = await self._client_for_loop().post(
             "https://html.duckduckgo.com/html/", data={"q": query}
         )
         if response.status_code != 200:
@@ -136,7 +160,7 @@ class KeyFreeSearch:
         return results
 
     async def _search_google_news(self, query: str, max_results: int) -> List[Dict]:
-        response = await self._client.get(
+        response = await self._client_for_loop().get(
             "https://news.google.com/rss/search",
             params={"q": query, "hl": "en-IN", "gl": "IN", "ceid": "IN:en"},
         )
@@ -187,7 +211,7 @@ class KeyFreeSearch:
         Used when DuckDuckGo answers a data-centre IP with its 202 anti-bot
         challenge. Each <item> carries <title>, <link> and <description>.
         """
-        response = await self._client.get(
+        response = await self._client_for_loop().get(
             "https://www.bing.com/search",
             params={"q": query, "format": "rss"},
         )
@@ -210,7 +234,7 @@ class KeyFreeSearch:
         return results
 
     async def _search_wikipedia(self, query: str, max_results: int) -> List[Dict]:
-        response = await self._client.get(
+        response = await self._client_for_loop().get(
             "https://en.wikipedia.org/w/api.php",
             headers=_WIKI_UA,
             params={

@@ -194,10 +194,19 @@ class BoundedAutonomy:
                                     gate="budget")
 
         # All gates passed: record the rate hit and the cost. If the hit cannot
-        # be recorded the action is uncounted, so refuse it.
+        # be recorded the action is uncounted, so refuse it - and give back the
+        # budget it was charged, because a refused action is free.
+        def _refund() -> None:
+            try:
+                budget.release(cost_usd=cost_usd, tokens=tokens, requests=1,
+                               tool_calls=tool_calls)
+            except Exception:
+                pass
+
         try:
             hit = self.limiter.allow(scope, consume=True)
         except Exception:
+            _refund()
             return AutonomyDecision(False, "rate limiter unavailable", scope, action,
                                     mode=state.mode, gate="record")
         # The limiter re-checks before it records, so another caller may have
@@ -205,6 +214,7 @@ class BoundedAutonomy:
         # work, so a limiter that answers not-allowed (or nothing readable)
         # must refuse rather than let the action through.
         if getattr(hit, "allowed", False) is not True:
+            _refund()
             reason = getattr(hit, "reason", "") or "rate limit reached"
             return AutonomyDecision(False, reason, scope, action, mode=state.mode,
                                     gate="record")
