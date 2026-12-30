@@ -35,9 +35,10 @@ _UA = {
 # client and a contact point; a generic browser string is throttled (HTTP 429).
 _WIKI_UA = {
     "User-Agent": (
+        # Wikimedia asks for a contact point; the repository URL is one. An
+        # invented address would satisfy the shape of the policy and not it.
         "GenesisProtocol/1.0 "
-        "(https://github.com/aakash00a1-byte/Genesis-protocol-; "
-        "genesis@example.com) httpx"
+        "(+https://github.com/aakash00a1-byte/Genesis-protocol-) httpx"
     )
 }
 _TIMEOUT = 12.0
