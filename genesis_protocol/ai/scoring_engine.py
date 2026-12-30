@@ -13,8 +13,9 @@ from datetime import datetime
 logger = logging.getLogger("ai.scoring")
 
 # The catalog below copies numbers from the vendors, so it rots. Every entry
-# carrying `pricing_usd_per_mtok` was checked on this date against Google's own
-# models endpoint and OpenRouter's public model list;
+# was checked on this date against the vendor's own models endpoint plus one real
+# call (Google, Mistral, NVIDIA, OrcaRouter); where a vendor publishes no limits
+# the entry says `data_source: "openrouter"`.
 # `scripts/verify_model_catalog.py` re-runs that comparison on demand.
 CATALOG_VERIFIED_ON = "2026-12-29"
 
@@ -152,14 +153,18 @@ class ScoringEngine:
             "speed_tier": 1,
             "max_tokens": 65536,
         },
-        "gemini-2.5-pro": {
+        # gemini-2.5-pro is retired for this key: Google answers 404 "no longer
+        # available to new users. Please update your code to use
+        # models/gemini-3.8-flash". Verified 2026-12-29 against v1beta/models and
+        # one real call; the limits are Google's own inputTokenLimit/outputTokenLimit.
+        "gemini-3.8-flash": {
             "provider": "gemini",
-            "capabilities": ["reasoning", "vision", "long_context", "analysis"],
-            "strengths": ["long_context", "complex_reasoning", "analysis"],
-            "weaknesses": ["speed"],
+            "capabilities": ["fast", "reasoning", "vision", "long_context", "analysis"],
+            "strengths": ["long_context", "reasoning", "analysis", "fast_responses"],
+            "weaknesses": ["creative_writing"],
             "context_window": 1048576,
-            "cost_tier": 2,
-            "speed_tier": 2,
+            "cost_tier": 1,
+            "speed_tier": 1,
             "max_tokens": 65536,
         },
         # Verified live 2026-12-19: answers with content (1M input, 64k output).
@@ -293,12 +298,14 @@ class ScoringEngine:
             "max_tokens": 8192,
         },
         # Mistral
+        # Context from api.mistral.ai/v1/models (max_context_length 262144); the
+        # entry used to understate it at 128000.
         "ministral-8b-latest": {
             "provider": "mistral",
             "capabilities": ["coding", "reasoning", "creative", "analysis"],
             "strengths": ["code_generation", "reasoning", "creative"],
             "weaknesses": ["cost"],
-            "context_window": 128000,
+            "context_window": 262144,
             "cost_tier": 2,
             "speed_tier": 2,
             "max_tokens": 32000,
@@ -324,16 +331,10 @@ class ScoringEngine:
             "speed_tier": 1,
             "max_tokens": 32000,
         },
-        "mistral-large-4": {
-            "provider": "mistral",
-            "capabilities": ["fast", "reasoning"],
-            "strengths": ["fast_responses", "cost_effective"],
-            "weaknesses": ["complex_tasks"],
-            "context_window": 128000,
-            "cost_tier": 1,
-            "speed_tier": 1,
-            "max_tokens": 32000,
-        },
+        # mistral-large-4 was dropped on 2026-12-29: api.mistral.ai/v1/models no
+        # longer offers it to this account and a real call answers 403
+        # tier_not_allowed, which reads like a bad key. Do not add it back
+        # without an id the vendor's own list contains.
         
         # Groq (Fast & Cheap)
         "openai/gpt-oss-120b": {
@@ -381,15 +382,19 @@ class ScoringEngine:
         },
 
         # NVIDIA NIM
-        "meta/llama-3.2-90b-vision-instruct": {
+        # meta/llama-3.2-90b-vision-instruct answers 410 Gone and is gone from
+        # /v1/models; nemotron-3.5-super-vl replaced it on 2026-12-29 (real call
+        # answered with content). NVIDIA's /models publishes no limits, so the
+        # context window is OpenRouter's published top_provider figure.
+        "nvidia/nemotron-3.5-super-vl-120b-a12b": {
             "provider": "nvidia",
             "capabilities": ["vision", "reasoning", "analysis"],
             "strengths": ["reasoning", "analysis", "vision"],
             "weaknesses": ["cost"],
-            "context_window": 131072,
+            "context_window": 1048576,
             "cost_tier": 2,
             "speed_tier": 2,
-            "max_tokens": 8192,
+            "data_source": "openrouter",
         },
 
         # Free.ai
@@ -419,7 +424,9 @@ class ScoringEngine:
             "data_source": "openrouter",
             "pricing_usd_per_mtok": {"input": 0.01, "output": 0.06},
         },
-        "nemotron-3.5-lightning-30b-a3b": {
+        # The id NVIDIA serves carries the nvidia/ prefix; the bare name answered
+        # 404 on 2026-12-29 while this one answered with content.
+        "nvidia/nemotron-3.5-lightning-30b-a3b": {
             "provider": "nvidia",
             "capabilities": ["fast", "reasoning", "long_context"],
             "strengths": ["fast_responses", "cost_effective", "long_context"],
@@ -427,19 +434,19 @@ class ScoringEngine:
             "context_window": 262144,
             "cost_tier": 1,
             "speed_tier": 1,
-            "data_source": "openrouter",  # listed there without the -30b-a3b suffix
             "pricing_usd_per_mtok": {"input": 0.05, "output": 0.16},
         },
 
         # OrcaRouter
+        # api.orcarouter.ai/v1/models is the router that actually serves it and
+        # reports context_length 262144, not the 1024000 an aggregator listed.
         "qwen/qwen3.8-27b": {
             "provider": "orcarouter",
             "capabilities": ["reasoning", "coding", "long_context"],
             "strengths": ["reasoning", "code_generation", "long_context"],
             "weaknesses": ["cost"],
-            "context_window": 1024000,
-            "data_source": "openrouter",
-            "pricing_usd_per_mtok": {"input": 0.06, "output": 1.96},
+            "context_window": 262144,
+            "pricing_usd_per_mtok": {"input": 0.33, "output": 2.40},
             "cost_tier": 2,
             "speed_tier": 2,
             "max_tokens": 8192,
@@ -463,7 +470,7 @@ class ScoringEngine:
         },
         "reasoning": {
             "gemini-4-helium": 0.88, "ministral-14b-latest": 0.84,
-            "gemini-2.5-pro": 0.95, "gpt-4o": 0.90,
+            "gemini-3.8-flash": 0.90, "gpt-4o": 0.90,
             "claude-3-5-sonnet-20241022": 0.88, "claude-sonnet-4-20250514": 0.92,
             "gemini-flash-latest": 0.85, "openai/gpt-oss-120b": 0.75,
         },
@@ -472,20 +479,20 @@ class ScoringEngine:
             "openai/gpt-oss-120b": 0.95, "mixtral-8x7b-32768": 0.90,
             "gpt-4o-mini": 0.85, "claude-3-haiku-20240307": 0.85,
             "gemini-4-helium": 0.97, "ministral-14b-latest": 0.88,
-            "codestral-latest": 0.82, "deepseek-chat": 0.80, "mistral-small": 0.78,
+            "codestral-latest": 0.82, "deepseek-chat": 0.80,
         },
         "long_context": {
-            "gemini-2.5-pro": 0.98, "gemini-flash-latest": 0.90,
+            "gemini-3.8-flash": 0.95, "gemini-flash-latest": 0.90,
             "claude-3-5-sonnet-20241022": 0.85, "claude-sonnet-4-20250514": 0.88,
             "gpt-4o": 0.80, "openai/gpt-oss-120b": 0.60,
         },
         "vision": {
-            "gpt-4o": 0.95, "gemini-2.5-pro": 0.95, "gemini-2.5-flash": 0.90,
+            "gpt-4o": 0.95, "gemini-3.8-flash": 0.90, "gemini-2.5-flash": 0.90,
             "claude-3-5-sonnet-20241022": 0.85, "gemini-flash-latest": 0.88,
         },
         "analysis": {
             "claude-sonnet-4-20250514": 0.95, "gpt-4o": 0.92,
-            "gemini-2.5-pro": 0.90, "claude-3-5-sonnet-20241022": 0.88,
+            "gemini-3.8-flash": 0.88, "claude-3-5-sonnet-20241022": 0.88,
             "gemini-flash-latest": 0.80, "openai/gpt-oss-120b": 0.70,
         },
     }

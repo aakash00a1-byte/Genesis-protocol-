@@ -49,7 +49,7 @@ def test_current_models_carry_vendor_numbers(model, provider, context, max_token
 @pytest.mark.parametrize("model,context,max_tokens", [
     ("gemini-flash-latest", 1048576, 65536),
     ("gemini-2.5-flash", 1048576, 65536),
-    ("gemini-2.5-pro", 1048576, 65536),
+    ("gemini-3.8-flash", 1048576, 65536),
 ])
 def test_gemini_limits_match_googles_own_endpoint(model, context, max_tokens):
     """These three understated the output limit by 8x before."""
