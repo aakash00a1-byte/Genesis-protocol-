@@ -51,7 +51,7 @@ def test_no_owner_ids_means_the_gate_is_off(monkeypatch):
 
 
 def test_one_owner_leaves_the_second_approver_off(monkeypatch):
-    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111")
+    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111222333")
 
     bits = _bits()
 
@@ -61,7 +61,7 @@ def test_one_owner_leaves_the_second_approver_off(monkeypatch):
 
 
 def test_two_owners_turn_the_second_approver_on(monkeypatch):
-    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111,222")
+    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111222333,444555666")
 
     assert _bits()["second_approver"].value == 1
 
@@ -107,7 +107,7 @@ def test_version_bit_reads_the_package():
 
 
 def test_summary_names_the_bits_that_are_off(monkeypatch):
-    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111")
+    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111222333")
     chain = _Chain({"openai": _Provider()})
 
     counts = summary(compute_bits(chain=chain))
@@ -118,12 +118,12 @@ def test_summary_names_the_bits_that_are_off(monkeypatch):
 
 
 def test_render_prints_a_fix_only_for_the_bits_that_are_off(monkeypatch):
-    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111")
+    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111222333")
 
     text = render_bits(compute_bits(chain=_Chain({"openai": _Provider()})))
 
     assert "[0] second_approver" in text
-    assert "fix: add a second id" in text
+    assert "fix: add a second Telegram id" in text
     assert "[1] service" in text
 
 
@@ -157,21 +157,21 @@ def test_the_api_never_reports_an_owner_id(monkeypatch, tmp_path):
     body = appmod.app.test_client().get("/api/bits").get_data(as_text=True)
 
     assert "987654321" not in body
-    assert "1 owner id(s) configured" in body
+    assert "1 Telegram owner id(s)" in body
 
 
 def test_continuity_needs_both_the_page_and_a_second_approver(monkeypatch):
-    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111")
+    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111222333")
     assert _bits()["continuity"].value == 0
 
-    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111,222")
+    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111222333,444555666")
     assert _bits()["continuity"].value == 1
 
 
 def test_continuity_is_off_when_the_page_is_missing(monkeypatch, tmp_path):
     from genesis_protocol.agentic import bits as bits_module
 
-    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111,222")
+    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111222333,444555666")
     monkeypatch.setattr(bits_module, "_runbook_path", lambda: tmp_path / "missing.md")
 
     bit = _bits()["continuity"]
@@ -181,6 +181,28 @@ def test_continuity_is_off_when_the_page_is_missing(monkeypatch, tmp_path):
 
 
 def test_second_approver_says_it_counts_ids_not_people(monkeypatch):
-    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111,222")
+    monkeypatch.setenv("GLUTEN_OWNER_IDS", "111222333,444555666")
 
     assert "ids, not people" in _bits()["second_approver"].detail
+
+
+def test_placeholder_ids_do_not_read_as_owners(monkeypatch):
+    """Live: GLUTEN_OWNER_IDS was "1,51" and the gate reported two approvers."""
+    monkeypatch.setenv("GLUTEN_OWNER_IDS", "1,51")
+
+    bits = _bits()
+
+    assert bits["owner_gate"].value == 0
+    assert bits["second_approver"].value == 0
+    assert "cannot be Telegram user ids" in bits["owner_gate"].detail
+    assert "userinfobot" in bits["owner_gate"].fix
+
+
+def test_one_real_id_beside_a_placeholder_counts_once(monkeypatch):
+    monkeypatch.setenv("GLUTEN_OWNER_IDS", "1,111222333")
+
+    bits = _bits()
+
+    assert bits["owner_gate"].value == 1
+    assert bits["second_approver"].value == 0
+    assert "1 Telegram owner id(s)" in bits["owner_gate"].detail

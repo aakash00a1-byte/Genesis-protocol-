@@ -24,6 +24,7 @@ on. `/api/health` only says the process is alive — that is a weaker claim.
 | Runtime secrets | Space → Settings → Variables and secrets |
 | CI secrets | GitHub → Settings → Secrets and variables → Actions |
 | Owner gate | `GLUTEN_OWNER_IDS` (comma separated), read by `genesis_protocol/agentic/policy.py` |
+| Command admins (Telegram + web) | `TELEGRAM_ADMIN_IDS` / `TELEGRAM_ADMIN_ID` — a **different list** from the owner gate |
 | Signing key for agent commits | `SSH_SIGNING_KEY` (Actions secret) |
 
 Secrets in use: `HF_TOKEN`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`,
@@ -61,9 +62,15 @@ Backup and restore: [BACKUP_AND_RECOVERY.md](BACKUP_AND_RECOVERY.md).
 The owner gate is deliberate. `/approve` merges and deploys, so it must stay a
 human decision — but it must not be *one* human. Two independent ways out:
 
-1. **Second owner id.** `GLUTEN_OWNER_IDS=111,222`. Set it in the Space before
-   it is needed. Note what the bit means: it counts ids, not people. Two ids on
-   one person's two devices is still one person.
+1. **Second owner id.** `GLUTEN_OWNER_IDS=111222333,444555666`. Set it in the
+   Space before it is needed. Note what the bit means: it counts ids, not people.
+   Two ids on one person's two devices is still one person.
+
+   The ids must be **Telegram user ids**: nine or ten digits, obtainable from
+   `@userinfobot`. A value like `1,51` is a web database row id or a test
+   leftover — it matches no sender, so the gate reads as configured while nobody
+   is actually the owner. `/api/bits` reports those ids as unusable instead of
+   counting them.
 2. **Direct merge.** Anyone with repository write access can merge a pull request
    that has green CI and evidence bound to the head commit. That is the same
    gate, reached by a different door; it does not weaken anything.
