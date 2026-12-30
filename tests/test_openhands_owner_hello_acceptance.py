@@ -105,3 +105,28 @@ def test_free_form_delegated_task_is_preserved():
         "openhands_start_conversation", query, user_id=1
     )["initial_message"]
     assert payload == "PR 329 ka security audit kare aur findings mujhe bheje"
+
+
+def test_openhands_evidence_reaches_the_model_on_separate_lines():
+    agent = GenesisAgent.__new__(GenesisAgent)
+
+    received = agent._format_tool_data(
+        "openhands_start_conversation",
+        {"conversation_id": "conv-1", "assistant_reply": {"text": "Hello from OpenHands"}},
+    )
+    pending = agent._format_tool_data(
+        "openhands_start_conversation", {"conversation_id": "conv-2"}
+    )
+
+    # The metadata and the real reply must be separate lines, or the model
+    # reads the escaped text as part of the answer.
+    assert "conversation_id: conv-1" in received.splitlines()
+    assert (
+        "Actual OpenHands assistant reply: Hello from OpenHands" in received.splitlines()
+    )
+    assert "conversation_id: conv-2" in pending.splitlines()
+    assert any(
+        line.startswith("OpenHands assistant reply is still pending")
+        for line in pending.splitlines()
+    )
+    assert "\\n" not in received and "\\n" not in pending
