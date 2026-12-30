@@ -284,7 +284,24 @@ class GenesisAgent:
             
             turns = build_turns(history)
 
-            # In NORMAL mode: Simple direct response
+            # Explicit owner-directed OpenHands delegation is available in
+            # NORMAL chat too. Ordinary messages remain local; the detector
+            # requires both an OpenHands target and a delegation/action cue.
+            if not is_autonomous and self._detect_openhands_delegation(query):
+                tool_results, failures = await self._execute_tools(
+                    ["openhands_start_conversation"], query, user_id
+                )
+                memory_context = (
+                    f"{memory_context}\n\nOpenHands delegation result:\n{tool_results}"
+                )
+                if failures:
+                    memory_context += (
+                        "\nOpenHands delegation did not complete: "
+                        + "; ".join(failures)
+                    )
+
+            # In NORMAL mode: Simple direct response unless an explicit
+            # OpenHands delegation above supplied tool evidence.
             if not is_autonomous:
                 response = await self._process_normal(
                     query, memory_context, turns=turns, language=language,
@@ -601,11 +618,96 @@ class GenesisAgent:
             return base_context
         return f"{base_context}\n\n{block}" if base_context else block
 
+    @staticmethod
+    def _detect_openhands_delegation(query: str) -> bool:
+        """Detect an explicit action addressed to OpenHands, not a mere mention."""
+        text = (query or "").casefold()
+        if not re.search(r"open\s*hands", text):
+            return False
+        if re.search(
+            r"\b(?:tell|ask)\s+me\s+(?:about|what|who|why|how)\b",
+            text,
+        ):
+            return False
+
+        action = (
+            r"(?:ask|tell|send|message|instruct|assign|delegate|"
+            r"request|start|begin|karwao|karvao|bhejo|bolo|kaho|"
+            r"keh\s+do|baat\s+shuru|hazlo|pidele|demande|envoyez|"
+            r"envoyer|confie|ordonne|beauftrage|schicke|"
+            # "OpenHands ko do ki hello" is the phrasing the handoff answer
+            # itself recommends, so it has to count as an instruction.
+            r"do|kar\s+do|kar\s+dijiye|de\s+do|bhej\s+do|poocho|pucho)"
+        )
+        # Target-first forms: "OpenHands ko ... task bhejo", "OpenHands se
+        # ... kaam karwao". Reverse forms: "ask OpenHands to ...".
+        target_first = re.search(
+            r"open\s*hands.{0,100}\b(?:ko|se|to)\b.{0,80}\b" + action + r"\b",
+            text,
+        )
+        action_first = re.search(
+            r"\b" + action + r"(?:\s+\w+){0,4}\s+open\s*hands\b",
+            text,
+        )
+        owner_forward = re.search(
+            r"\bmeri\s+taraf\s+se\s+open\s*hands\s+ko\b",
+            text,
+        )
+        return bool(target_first or action_first or owner_forward)
+
+    @staticmethod
+    def _extract_openhands_message(query: str) -> str:
+        """Remove the delegation wrapper while preserving the owner's task."""
+        text = (query or "").strip()
+        patterns = (
+            r"(?is)open\s*hands\s+ko\s+do\s+(?:ki|ke)\s+(.+)$",
+            r"(?is)open\s*hands\s+ko\s+(.+?)\s+(?:kar\s*do|karwa\s*do|kar\s*dijiye)$",
+            r"(?is)open\s*hands\s+(?:ko|se)\s+"
+            r"(?:meri\s+taraf\s+se\s+)?"
+            r"(?:bolo|kaho|keh\s+do|bhejo|message\s+karo|"
+            r"baat\s+shuru\s+karo)\s*(?:ki\s+)?(.+)$",
+            r"(?is)open\s*hands\s+ko\s+meri\s+taraf\s+se\s+"
+            r"(.+?)\s+(?:bhejo|bol\s+do|keh\s+do)$",
+            r"(?is)open\s*hands\s+ko\s+meri\s+taraf\s+se\s+"
+            r"(.+?)\s+karne\s+ko\s+(?:bolo|kaho)$",
+            r"(?is)meri\s+taraf\s+se\s+open\s*hands\s+ko\s+"
+            r"(.+?)\s+(?:keh\s+dena|bol\s+dena|bhej\s+dena)$",
+            r"(?is)(?:can\s+you\s+)?(?:please\s+)?(?:ask|tell|send)\s+"
+            r"open\s*hands\s+(.+?)(?:\s+on\s+my\s+behalf)?$",
+            r"(?is)(?:please\s+)?(?:ask|tell|send|instruct|assign|delegate)\s+"
+            r"open\s*hands\s+(?:to\s+)?(.+)$",
+            r"(?is)(?:please\s+)?(?:start|begin)\s+(?:a\s+)?"
+            r"conversation\s+with\s+open\s*hands\s+"
+            r"(?:and\s+)?(?:say|tell\s+them)\s+(.+)$",
+        )
+        for pattern in patterns:
+            match = re.search(pattern, text)
+            if match and match.group(1).strip():
+                payload = match.group(1).strip().rstrip(".!?")
+                if re.fullmatch(
+                    r"(?:hello|hi|hey|namaste|salaam)(?:\s+(?:msg|message))?"
+                    r"(?:\s+(?:on\s+my\s+behalf|for\s+me))?",
+                    payload, re.I,
+                ):
+                    return "Hello"
+                if re.fullmatch(r"(?:aur\s+)?(?:hello|hi|hey)\s+bolna", payload, re.I):
+                    return "Hello"
+                return payload
+        # For other clear constructions, preserve the full user instruction
+        # rather than silently dropping a task that cannot be parsed safely.
+        return text
+
     def _detect_tool_needs(self, query: str) -> List[str]:
         """Detect which tools are needed for the query."""
         tools = []
         query_lower = query.lower()
         
+        # OpenHands startup provisions a Cloud sandbox. Require an explicit
+        # delegation cue as well as the target name; a question that merely
+        # mentions OpenHands must stay in Genesis chat.
+        if self._detect_openhands_delegation(query):
+            tools.append("openhands_start_conversation")
+
         # Live lookups only. The date and weekday are already in the system
         # prompt, so a bare "time"/"day"/"year" is not a reason to search: as
         # substrings they matched "Monday" and "sometimes" and pulled live
@@ -741,6 +843,13 @@ class GenesisAgent:
         to the tool system (returns ``None`` meaning "no opinion").
         """
         if policy is None:
+            if tool_name == "openhands_start_conversation":
+                from types import SimpleNamespace
+
+                return SimpleNamespace(
+                    allowed=False,
+                    reason="authorization policy unavailable; OpenHands startup refused",
+                )
             return None
         # Chat tool names that are not canonical registry entries, mapped to the
         # permission level their implementation carries.
@@ -750,6 +859,7 @@ class GenesisAgent:
             "get_weather": "safe",
             "get_exchange_rate": "safe",
             "get_crypto_price": "safe",
+            "openhands_start_conversation": "restricted",
         }
         try:
             from genesis_protocol.tools.tool_registry import get_tool_registry
@@ -804,7 +914,9 @@ class GenesisAgent:
                     continue
 
                 params = self._build_tool_params(tool_name, query, user_id)
-                result = await self.tool_system.execute_tool(tool_name, params)
+                result = await self.tool_system.execute_tool(
+                    tool_name, params, trusted_user_id=user_id
+                )
 
                 # ToolResult carries ``data`` (and ``error``); it has no
                 # ``response`` attribute. Reading ``result.response`` raised
@@ -977,6 +1089,9 @@ class GenesisAgent:
     def _build_tool_params(self, tool_name: str, query: str,
                            user_id: int = 0) -> Dict:
         """Extract the parameters each tool needs from a free-text query."""
+        if tool_name == "openhands_start_conversation":
+            return {"initial_message": self._extract_openhands_message(query)}
+
         if tool_name == "web_search":
             return {"query": query}
 
@@ -1055,6 +1170,21 @@ class GenesisAgent:
 
     def _format_tool_data(self, tool_name: str, data) -> str:
         """Render tool data as text the model can cite without guessing."""
+        if tool_name == "openhands_start_conversation" and isinstance(data, dict):
+            reply = data.get("assistant_reply")
+            lines = [
+                "OpenHands conversation started and registered.",
+                f"conversation_id: {data.get('conversation_id', 'unknown')}",
+            ]
+            if isinstance(reply, dict) and reply.get("text"):
+                lines.append("Actual OpenHands assistant reply: " + str(reply["text"]))
+            else:
+                lines.append(
+                    "OpenHands assistant reply is still pending; do not claim "
+                    "that OpenHands has answered."
+                )
+            return "\n".join(lines)
+
         if tool_name == "web_search" and isinstance(data, dict):
             from genesis_protocol.integrations.source_credibility import (
                 format_for_model, group_by_label, overall,

@@ -88,6 +88,33 @@ def make_runner(**kwargs):
     return runner, audit
 
 
+class _IdleSource:
+    def next(self):
+        return None
+
+
+class _CollaborationWorker:
+    def __init__(self):
+        self.calls = 0
+
+    def tick(self):
+        self.calls += 1
+        return {"ok": True, "sessions_checked": 1}
+
+
+def test_collaboration_worker_runs_even_when_maintenance_queue_is_idle():
+    gate = FakeGate()
+    worker = _CollaborationWorker()
+    runner, _ = make_runner(gate=gate, source=_IdleSource(), collaboration_worker=worker)
+
+    outcome = runner.tick()
+
+    assert outcome["idle"] is True
+    assert worker.calls == 1
+    assert runner.status()["last_collaboration"]["sessions_checked"] == 1
+    assert [call["action"] for call in gate.calls] == ["openhands_collaboration"]
+
+
 def test_the_gate_is_asked_for_standard_maintenance_work():
     gate = FakeGate()
     runner, _ = make_runner(gate=gate)

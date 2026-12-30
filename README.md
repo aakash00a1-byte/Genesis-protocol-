@@ -2,7 +2,7 @@
 
 **Autonomous Multimodal AI Agent with Telegram Interface**
 
-![Version](https://img.shields.io/badge/version-1.0.0--dev-blue)
+![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgenesisno-genesis-automaton.hf.space%2Fapi%2Fversion&query=%24.version&label=version&color=blue)
 ![Python](https://img.shields.io/badge/python-3.11+-green)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
@@ -89,6 +89,17 @@ For local development, run the web server with `python web/app.py` and the Teleg
 | `/api/export/chats?format=csv` | GET | Export chats |
 | `/api/export/stats` | GET | Export analytics |
 | `/api/analytics` | GET | Real-time analytics |
+
+## Provenance
+
+This project originated at
+[aakash00a1-byte/Genesis-protocol-](https://github.com/aakash00a1-byte/Genesis-protocol-).
+First commit `7aed1f94`, 2026-08-08; the repository dates from 2026-06-09. The
+public history is the record of authorship. See [AUTHORS](AUTHORS) and
+[NOTICE](NOTICE).
+
+It is not a trained model: reasoning comes from third-party models through their
+APIs. What lives here is the harness around them.
 
 ## License
 

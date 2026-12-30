@@ -37,6 +37,11 @@
     var filter = 'all';
     var providers = [];
 
+    function ctxLabel(n) {
+        if (n >= 1000000) return (n / 1000000).toFixed(n % 1000000 ? 1 : 0) + 'M';
+        return Math.round(n / 1000) + 'k';
+    }
+
     function render() {
         grid.innerHTML = '';
         var shown = providers.filter(function (p) {
@@ -54,7 +59,25 @@
             name.style.cssText = 'font-size:15px;text-transform:capitalize';
             top.appendChild(name);
             card.appendChild(top);
-            card.appendChild(vx.el('p', '', p.available ? (p.model || 'model not reported') : (p.reason || 'not configured')));
+            var what = p.available ? (p.model || 'model not reported')
+                : (p.reason || 'not configured') + (p.would_use ? ' — would use ' + p.would_use : '');
+            card.appendChild(vx.el('p', '', what));
+            var c = p.catalog;
+            if (c) {
+                var facts = [];
+                if (c.context_window) facts.push(ctxLabel(c.context_window) + ' context');
+                if (c.pricing_usd_per_mtok) {
+                    facts.push('$' + c.pricing_usd_per_mtok.input + ' in / $' +
+                               c.pricing_usd_per_mtok.output + ' out per 1M');
+                }
+                if (c.capabilities && c.capabilities.length) facts.push(c.capabilities.join(' · '));
+                if (facts.length) {
+                    var line = vx.el('p', '', facts.join(' — '));
+                    line.style.cssText = 'font-size:12px;opacity:.75;margin:2px 0 8px';
+                    line.title = 'Catalog data, checked ' + (c.catalog_verified_on || 'unknown');
+                    card.appendChild(line);
+                }
+            }
             card.appendChild(vx.el('span', 'vx-tag ' + (p.available ? 'vx-tag--ok' : 'vx-tag--miss'),
                 p.available ? 'in chain' : 'skipped'));
             grid.appendChild(card);

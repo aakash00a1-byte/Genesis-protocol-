@@ -12,6 +12,36 @@ from datetime import datetime
 
 logger = logging.getLogger("ai.scoring")
 
+# The catalog below copies numbers from the vendors, so it rots. Every entry
+# carrying `pricing_usd_per_mtok` was checked on this date against Google's own
+# models endpoint and OpenRouter's public model list;
+# `scripts/verify_model_catalog.py` re-runs that comparison on demand.
+CATALOG_VERIFIED_ON = "2026-12-29"
+
+
+def catalog_lookup(model_name: Optional[str]) -> Optional[Dict]:
+    """Find the catalog entry for a model id as the vendors spell it.
+
+    Runtime ids arrive decorated: ``openai/gpt-oss-120b`` from OpenRouter,
+    ``claude-sonnet-4-5-20250929`` from Anthropic, ``claude-sonnet-4.5`` from an
+    aggregator. The catalog stores one spelling per model, so a bare dict lookup
+    reported "no data" for models that were sitting right there.
+    """
+    if not model_name:
+        return None
+    catalog = ScoringEngine.MODEL_CATALOG
+    full = str(model_name).strip().lower()
+    raw = full.rsplit("/", 1)[-1]
+    # Some entries keep the vendor prefix because that is the id the router
+    # uses (groq's `openai/gpt-oss-120b`, openrouter's `meta-llama/...`). Trying
+    # the bare name first made those entries unreachable, which read as "no data"
+    # for models that were sitting in the catalog.
+    for form in (full, raw, raw.replace(".", "-")):
+        for candidate in (form, re.sub(r"-\d{8}$", "", form), re.sub(r"-\d{4}-\d{2}-\d{2}$", "", form)):
+            if candidate in catalog:
+                return catalog[candidate]
+    return None
+
 
 @dataclass
 class ModelScore:
@@ -77,25 +107,60 @@ class ScoringEngine:
         },
         
         # Google Gemini
+        "gpt-4.1-mini": {
+            "provider": "openai",
+            "capabilities": ["fast", "coding", "vision", "reasoning", "long_context"],
+            "strengths": ["fast_responses", "cost_effective", "code_generation", "long_context"],
+            "weaknesses": ["complex_reasoning"],
+            "context_window": 1047576,
+            "cost_tier": 1,
+            "speed_tier": 1,
+            "max_tokens": 32768,
+            "pricing_usd_per_mtok": {"input": 0.40, "output": 1.60},
+        },
+        "gpt-4.1": {
+            "provider": "openai",
+            "capabilities": ["coding", "reasoning", "vision", "analysis", "long_context"],
+            "strengths": ["code_generation", "complex_reasoning", "long_context"],
+            "weaknesses": ["cost"],
+            "context_window": 1047576,
+            "cost_tier": 2,
+            "speed_tier": 2,
+            "max_tokens": 32768,
+            "pricing_usd_per_mtok": {"input": 2.00, "output": 8.00},
+        },
+        "gpt-5": {
+            "provider": "openai",
+            "capabilities": ["reasoning", "coding", "vision", "analysis", "long_context"],
+            "strengths": ["complex_reasoning", "code_generation", "analysis"],
+            "weaknesses": ["cost"],
+            "context_window": 400000,
+            "cost_tier": 2,
+            "speed_tier": 2,
+            "max_tokens": 128000,
+            "pricing_usd_per_mtok": {"input": 1.25, "output": 10.00},
+        },
+
+        # Google Gemini
         "gemini-flash-latest": {
             "provider": "gemini",
             "capabilities": ["fast", "reasoning", "vision", "long_context"],
             "strengths": ["fast_responses", "reasoning", "cost_effective", "long_context"],
             "weaknesses": ["creative_writing"],
-            "context_window": 1000000,
+            "context_window": 1048576,
             "cost_tier": 1,
             "speed_tier": 1,
-            "max_tokens": 8192,
+            "max_tokens": 65536,
         },
         "gemini-2.5-pro": {
             "provider": "gemini",
             "capabilities": ["reasoning", "vision", "long_context", "analysis"],
             "strengths": ["long_context", "complex_reasoning", "analysis"],
             "weaknesses": ["speed"],
-            "context_window": 2000000,
+            "context_window": 1048576,
             "cost_tier": 2,
             "speed_tier": 2,
-            "max_tokens": 8192,
+            "max_tokens": 65536,
         },
         # Verified live 2026-12-19: answers with content (1M input, 64k output).
         # Google bills it as the cheap high-volume / coding model.
@@ -111,13 +176,35 @@ class ScoringEngine:
         },
         "gemini-2.5-flash": {
             "provider": "gemini",
-            "capabilities": ["fast", "vision", "reasoning"],
+            "capabilities": ["fast", "vision", "reasoning", "long_context"],
             "strengths": ["fast_responses", "cost_effective", "vision"],
             "weaknesses": ["creative_writing"],
-            "context_window": 1000000,
+            "context_window": 1048576,
             "cost_tier": 1,
             "speed_tier": 1,
-            "max_tokens": 8192,
+            "max_tokens": 65536,
+        },
+        "gemini-3.5-flash": {
+            "provider": "gemini",
+            "capabilities": ["fast", "vision", "reasoning", "long_context"],
+            "strengths": ["fast_responses", "long_context", "vision"],
+            "weaknesses": ["complex_reasoning"],
+            "context_window": 1048576,
+            "cost_tier": 2,
+            "speed_tier": 1,
+            "max_tokens": 65536,
+            "pricing_usd_per_mtok": {"input": 1.50, "output": 9.00},
+        },
+        "gemini-3.1-pro-preview": {
+            "provider": "gemini",
+            "capabilities": ["reasoning", "vision", "long_context", "analysis", "coding"],
+            "strengths": ["complex_reasoning", "long_context", "analysis"],
+            "weaknesses": ["speed", "cost"],
+            "context_window": 1048576,
+            "cost_tier": 2,
+            "speed_tier": 2,
+            "max_tokens": 65536,
+            "pricing_usd_per_mtok": {"input": 2.00, "output": 12.00},
         },
         
         # Anthropic Claude
@@ -150,6 +237,39 @@ class ScoringEngine:
             "cost_tier": 1,
             "speed_tier": 1,
             "max_tokens": 4096,
+        },
+        "claude-sonnet-4-5": {
+            "provider": "claude",
+            "capabilities": ["creative", "reasoning", "coding", "analysis", "long_context"],
+            "strengths": ["code_generation", "complex_reasoning", "creative_writing", "long_context"],
+            "weaknesses": ["cost"],
+            "context_window": 1000000,
+            "cost_tier": 2,
+            "speed_tier": 2,
+            "max_tokens": 64000,
+            "pricing_usd_per_mtok": {"input": 3.00, "output": 15.00},
+        },
+        "claude-opus-4-1": {
+            "provider": "claude",
+            "capabilities": ["reasoning", "coding", "analysis", "creative"],
+            "strengths": ["complex_reasoning", "analysis", "nuanced"],
+            "weaknesses": ["cost", "speed"],
+            "context_window": 200000,
+            "cost_tier": 3,
+            "speed_tier": 3,
+            "max_tokens": 32000,
+            "pricing_usd_per_mtok": {"input": 15.00, "output": 75.00},
+        },
+        "claude-haiku-4-5": {
+            "provider": "claude",
+            "capabilities": ["fast", "reasoning", "coding", "cost_effective"],
+            "strengths": ["fast_responses", "cost_effective", "code_generation"],
+            "weaknesses": ["complex_reasoning"],
+            "context_window": 200000,
+            "cost_tier": 2,
+            "speed_tier": 1,
+            "max_tokens": 64000,
+            "pricing_usd_per_mtok": {"input": 1.00, "output": 5.00},
         },
         # DeepSeek
         "deepseek-chat": {
@@ -284,13 +404,42 @@ class ScoringEngine:
             "max_tokens": 4096,
         },
 
+        # Reached through aggregators, which do not speak for the model: their
+        # max_completion_tokens changes with the route that answers, so no output
+        # limit is recorded. Context and price are stable and are compared by
+        # scripts/verify_model_catalog.py.
+        "deepseek-flash": {
+            "provider": "deepseek",
+            "capabilities": ["fast", "coding", "long_context", "cost_effective"],
+            "strengths": ["cost_effective", "fast_responses", "code_generation"],
+            "weaknesses": ["complex_reasoning"],
+            "context_window": 1048576,
+            "cost_tier": 1,
+            "speed_tier": 1,
+            "data_source": "openrouter",
+            "pricing_usd_per_mtok": {"input": 0.01, "output": 0.06},
+        },
+        "nemotron-3.5-lightning-30b-a3b": {
+            "provider": "nvidia",
+            "capabilities": ["fast", "reasoning", "long_context"],
+            "strengths": ["fast_responses", "cost_effective", "long_context"],
+            "weaknesses": ["creative_writing"],
+            "context_window": 262144,
+            "cost_tier": 1,
+            "speed_tier": 1,
+            "data_source": "openrouter",  # listed there without the -30b-a3b suffix
+            "pricing_usd_per_mtok": {"input": 0.05, "output": 0.16},
+        },
+
         # OrcaRouter
         "qwen/qwen3.8-27b": {
             "provider": "orcarouter",
-            "capabilities": ["reasoning", "coding"],
-            "strengths": ["reasoning", "code_generation"],
+            "capabilities": ["reasoning", "coding", "long_context"],
+            "strengths": ["reasoning", "code_generation", "long_context"],
             "weaknesses": ["cost"],
-            "context_window": 131072,
+            "context_window": 1024000,
+            "data_source": "openrouter",
+            "pricing_usd_per_mtok": {"input": 0.06, "output": 1.96},
             "cost_tier": 2,
             "speed_tier": 2,
             "max_tokens": 8192,
