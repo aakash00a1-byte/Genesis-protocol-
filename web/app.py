@@ -34,13 +34,36 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 # Import channel isolation
+from genesis_protocol import __version__
 from genesis_protocol.core.channel import Channel, get_channel_isolation
 
 # ============================================================================
 # VERSION & METRICS
 # ============================================================================
-VERSION = "1.1.0"
-BUILD_DATE = "2026-06-20"
+# One number, taken from the package. A hand-typed copy here drifted: the README
+# advertised 1.0.0, /api/version said 1.1.0 and the package said 1.2.0, so a
+# merged change never moved the version anywhere.
+VERSION = __version__
+
+
+def _build_date() -> str:
+    """The date this image was built, stamped by the Dockerfile.
+
+    A hardcoded date was wrong within a week of being written.
+    """
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for candidate in ("/app/BUILD_DATE", os.path.join(repo_root, "BUILD_DATE")):
+        try:
+            with open(candidate, encoding="utf-8") as fh:
+                stamped = fh.read().strip()
+        except OSError:
+            continue
+        if stamped:
+            return stamped
+    return os.environ.get("GENESIS_BUILD_DATE", "unknown")
+
+
+BUILD_DATE = _build_date()
 START_TIME = time.time()
 
 # Metrics (thread-safe counters)
@@ -200,6 +223,10 @@ logger = logging.getLogger(__name__)
 
 # Provider name -> env var holding its API key. Diagnostics reports each as a
 # boolean; the key itself is never read into a response.
+# Fallback only: a provider that is registered in the chain reports for itself.
+# The map named one env var per provider, so deepseek was reported
+# "not configured" while the chain was serving from it - the deployment secret
+# is DEEPSEEKAI_API_KEY and that provider accepts both names.
 PROVIDER_ENV_VARS = {
     'groq': 'GROQ_API_KEY',
     'openai': 'OPENAI_API_KEY',
@@ -208,6 +235,45 @@ PROVIDER_ENV_VARS = {
     'deepseek': 'DEEPSEEK_API_KEY',
     'mistral': 'MISTRAL_API_KEY',
 }
+
+PROVIDER_ENV_ALIASES = {
+    'deepseek': ('DEEPSEEK_API_KEY', 'DEEPSEEKAI_API_KEY'),
+    'gemini': ('GEMINI_API_KEY', 'GOOGLE_API_KEY'),
+}
+
+
+def _provider_configured_report():
+    """Ask the provider chain first, so the two endpoints cannot disagree.
+
+    /api/identity and /api/capabilities read the chain; this endpoint read a
+    static map. A key set under a second accepted name (DEEPSEEKAI_API_KEY) was
+    therefore invisible here, which reads as "no key" instead of "working".
+    """
+    report = {}
+    try:
+        from genesis_protocol.ai.provider_chain import get_provider_chain
+
+        chain = get_provider_chain()
+        registered = list((chain._providers or {}).items())
+        available = set(chain.get_available_providers())
+        for name, provider in registered:
+            configured = name in available
+            if not configured and provider is not None:
+                try:
+                    configured = bool(provider.is_configured())
+                except Exception:
+                    configured = False
+            report[f'{name}_configured'] = bool(configured)
+    except Exception:
+        pass
+
+    for provider_name, env_var in PROVIDER_ENV_VARS.items():
+        key = f'{provider_name}_configured'
+        if key in report:
+            continue
+        names = PROVIDER_ENV_ALIASES.get(provider_name, (env_var,))
+        report[key] = any(bool(os.environ.get(n, '')) for n in names)
+    return report
 
 
 def _optional_dependency_status(module_name, label):
@@ -1031,6 +1097,27 @@ def admin():
                           username=session.get('username'))
 
 
+def _web_command_reply(message, user_id):
+    """/do, /cancel and /tasks on the web channel, or None to reach the agent.
+
+    Telegram parses these before the model. The web chat sent "/do Hello" to the
+    model, which refused it as a coding task instead of parking the order.
+    """
+    from genesis_protocol.agentic.policy import AgentPolicy
+    from genesis_protocol.updates import is_tasks_command, parse_work_order
+
+    text = (message or '').strip()
+    work = parse_work_order(text)
+    tasks = is_tasks_command(text)
+    if work is None and not tasks:
+        return None
+    if not AgentPolicy().is_owner(user_id):
+        return "🚫 Ye command sirf owner ke liye hai."
+    if work is not None:
+        return _work_order_reply(work[0], work[1])[0]
+    return _tasks_reply()
+
+
 # API Routes
 @app.route('/api/chat', methods=['POST'])
 @login_required
@@ -1055,6 +1142,32 @@ def api_chat():
     
     user_id = session['user_id']
     
+    command_reply = _web_command_reply(message, user_id)
+    if command_reply is not None:
+        conn = get_db()
+        try:
+            conn.execute(
+                'INSERT INTO chat_history (user_id, message, response, model_used, '
+                'provider, quality_score, mode) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                (user_id, message, command_reply, 'command', 'command', 1.0, 'normal'),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        return jsonify({
+            'success': True,
+            'response': command_reply,
+            'model': 'command',
+            'provider': 'command',
+            'quality': 1.0,
+            'mode': 'normal',
+            'planning': False,
+            'tools_used': [],
+            'role': None,
+            'role_ran': False,
+            'tokens': len(message) // 4 + len(command_reply) // 4,
+        })
+
     # Set channel isolation - WEB ONLY
     channel_isolation = get_channel_isolation()
     channel_isolation.set_channel(Channel.WEB)
@@ -3191,6 +3304,24 @@ def api_health():
     })
 
 
+@app.route('/api/bits', methods=['GET'])
+def api_bits():
+    """Which capabilities are on right now, and what would turn the rest on.
+
+    Public like /api/health: it reports counts and reasons, never ids or
+    secrets. "The server answers" and "the server can do anything" are
+    different claims, and this is the second one.
+    """
+    from genesis_protocol.agentic.bits import compute_bits, summary
+
+    try:
+        bits = compute_bits()
+    except Exception:
+        app.logger.exception('bits could not be computed')
+        return jsonify({'error': 'bits could not be computed; the reason is in the server log'}), 500
+    return jsonify({'bits': [bit.to_dict() for bit in bits], 'summary': summary(bits)})
+
+
 @app.route('/manifest.webmanifest', methods=['GET'])
 def pwa_manifest():
     """Web app manifest, so the app installs to a phone home screen without a store.
@@ -3408,18 +3539,17 @@ def _update_task(order_id, **changes):
         return updated
 
 
-def _handle_work_order(chat_id, verb, arg):
-    """Park a /do order, or cancel one with /cancel.
+def _work_order_reply(verb, arg):
+    """Reply text and order id for a /do or /cancel command, shared by every channel.
 
-    The self-improvement harness owns the task queue: it runs the agent and
-    opens a PR, then reports back. Nothing here runs the agent or merges.
+    The web chat returns the text as the assistant turn, so it must not depend on
+    the Telegram reply queue. The id is None for /cancel.
     """
-    from genesis_protocol.updates import WorkOrder, render_work_orders, resolve_order
+    from genesis_protocol.updates import WorkOrder, resolve_order
 
     if verb == 'do':
         if not arg:
-            _append_reply(chat_id, "Kya karwana hai? Bhejo: /do <instruction>")
-            return jsonify({'ok': True, 'queued': 'do-help'})
+            return "Kya karwana hai? Bhejo: /do <instruction>", None
         order_id = f"{int(time.time() * 1000) % 100000000}"
         order = WorkOrder(
             id=order_id,
@@ -3431,33 +3561,46 @@ def _handle_work_order(chat_id, verb, arg):
             _append_task(order.to_dict())
         except Exception as e:
             print(f"Task queue store error: {e}")
-            return jsonify({'ok': True})
-        _append_reply(
-            chat_id,
+            return "Task queue me likhne me error aaya. Dobara bhejo.", None
+        return (
             f"🛠️ Work order #{order_id} mil gaya. GLUTEN agent ispe kaam karega "
             f"aur ek PR kholega — merge tumhari /approve ke baad hi hoga.\n\n"
-            f"Instruction: {arg[:300]}",
-        )
-        return jsonify({'ok': True, 'queued': 'work-order', 'id': order_id})
+            f"Instruction: {arg[:300]}"
+        ), order_id
 
-    # verb == 'cancel'
     orders = [WorkOrder(**{k: o.get(k, '') for k in ('id', 'instruction', 'state', 'pr', 'note', 'created')})
               for o in _read_task_queue() if isinstance(o, dict)]
     target = resolve_order(orders, arg)
     if target is None:
-        _append_reply(chat_id, f"Work order '{arg}' nahi mila. /tasks se dekho.")
-        return jsonify({'ok': True})
+        return f"Work order '{arg}' nahi mila. /tasks se dekho.", None
     _update_task(target.id, state='cancelled')
-    _append_reply(chat_id, f"🚫 Work order #{target.id} cancel kar diya.")
-    return jsonify({'ok': True, 'queued': 'cancel'})
+    return f"🚫 Work order #{target.id} cancel kar diya.", None
 
 
-def _handle_tasks_list(chat_id):
+def _tasks_reply():
+    """Read-only list of parked work orders, in the same words on every channel."""
     from genesis_protocol.updates import WorkOrder, render_work_orders
 
     orders = [WorkOrder(**{k: o.get(k, '') for k in ('id', 'instruction', 'state', 'pr', 'note', 'created')})
               for o in _read_task_queue() if isinstance(o, dict)]
-    _append_reply(chat_id, render_work_orders(orders))
+    return render_work_orders(orders)
+
+
+def _handle_work_order(chat_id, verb, arg):
+    """Park a /do order, or cancel one with /cancel.
+
+    The self-improvement harness owns the task queue: it runs the agent and
+    opens a PR, then reports back. Nothing here runs the agent or merges.
+    """
+    reply, order_id = _work_order_reply(verb, arg)
+    _append_reply(chat_id, reply)
+    if verb == 'do':
+        return jsonify({'ok': True, 'queued': 'work-order' if arg else 'do-help', 'id': order_id})
+    return jsonify({'ok': True, 'queued': 'cancel'})
+
+
+def _handle_tasks_list(chat_id):
+    _append_reply(chat_id, _tasks_reply())
     return jsonify({'ok': True, 'queued': 'tasks'})
 
 
@@ -4050,8 +4193,7 @@ def api_diagnostics():
         },
         'metrics': metrics,
         'environment': {
-            **{f'{p}_configured': bool(os.environ.get(env_var, ''))
-               for p, env_var in PROVIDER_ENV_VARS.items()},
+            **_provider_configured_report(),
             'port': os.environ.get('PORT', '5000')
         },
         'timestamp': datetime.now().isoformat()

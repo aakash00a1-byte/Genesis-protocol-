@@ -11,6 +11,7 @@ AI Agent tools for autonomous operation:
 import asyncio
 import json
 import logging
+import os
 import subprocess
 import re
 from typing import Dict, List, Optional, Any, Callable
@@ -185,6 +186,46 @@ class ToolSystem:
             handler=self._tool_task_manager
         ))
 
+        # Starting provisions a Cloud sandbox; only invoke on explicit user request.
+        self.register_tool(Tool(
+            name="openhands_start_conversation",
+            description="Start an OpenHands session only when the user explicitly asks. This provisions a Cloud sandbox and may consume OpenHands quota. Returns the real conversation_id for later send/read calls.",
+            parameters={
+                "initial_message": {"type": "string", "description": "First message to OpenHands", "required": True},
+                # Repository, branch, and owner are resolved from trusted server configuration.
+            },
+            handler=self._tool_openhands_start_conversation
+        ))
+        # OpenHands bridge: continue an existing conversation and read its replies.
+        # Conversation IDs are explicit inputs; the tool never creates a sandbox.
+        self.register_tool(Tool(
+            name="openhands_send_message",
+            description="Send a message to an existing OpenHands conversation. Requires its conversation_id; does not create a sandbox.",
+            parameters={
+                "conversation_id": {"type": "string", "description": "Existing OpenHands app conversation ID", "required": True},
+                "message": {"type": "string", "description": "Message Genesis wants to send to OpenHands", "required": True}
+            },
+            handler=self._tool_openhands_send_message
+        ))
+        self.register_tool(Tool(
+            name="openhands_read_replies",
+            description="Read assistant replies from an existing OpenHands conversation. Pass known_event_ids to avoid processing replies twice.",
+            parameters={
+                "conversation_id": {"type": "string", "description": "Existing OpenHands app conversation ID", "required": True},
+                "known_event_ids": {"type": "string", "description": "Comma-separated previously processed OpenHands event IDs"}
+            },
+            handler=self._tool_openhands_read_replies
+        ))
+
+        self.register_tool(Tool(
+            name="openhands_process_replies",
+            description="Process new OpenHands messages for a registered Genesis conversation using the Genesis agent, then send the result back into that same OpenHands conversation. Does not create a sandbox.",
+            parameters={
+                "conversation_id": {"type": "string", "description": "Registered OpenHands conversation ID", "required": True}
+            },
+            handler=self._tool_openhands_process_replies
+        ))
+
         self.logger.info(f"Registered {len(self.tools)} tools")
     
     def register_tool(self, tool: Tool):
@@ -219,16 +260,39 @@ class ToolSystem:
             schemas.append(schema)
         return schemas
     
-    async def execute_tool(self, tool_name: str, parameters: Dict) -> ToolResult:
-        """Execute a tool by name with parameters."""
+    async def execute_tool(
+        self, tool_name: str, parameters: Dict, *, trusted_user_id: int | None = None
+    ) -> ToolResult:
+        """Execute a tool, carrying authenticated caller identity out-of-band.
+
+        OpenHands ownership is never accepted from model-controlled parameters.
+        The chat entry point supplies trusted_user_id from its authenticated
+        request context; direct/untrusted calls fail closed.
+        """
         tool = self.tools.get(tool_name)
         if not tool:
             return ToolResult(False, error=f"Unknown tool: {tool_name}")
-        
+
+        safe_parameters = dict(parameters or {})
+        if tool_name in {
+            "openhands_start_conversation",
+            "openhands_send_message",
+            "openhands_read_replies",
+            "openhands_process_replies",
+        }:
+            safe_parameters.pop("_trusted_user_id", None)
+            safe_parameters.pop("user_id", None)
+            safe_parameters["_trusted_user_id"] = int(trusted_user_id or 0)
+
         try:
-            self.logger.info(f"Executing tool: {tool_name} with params: {parameters}")
-            result = await tool.handler(parameters)
-            return result
+            logged_parameters = {
+                key: value for key, value in safe_parameters.items()
+                if key != "_trusted_user_id"
+            }
+            self.logger.info(
+                f"Executing tool: {tool_name} with params: {logged_parameters}"
+            )
+            return await tool.handler(safe_parameters)
         except Exception as e:
             self.logger.error(f"Tool execution error: {tool_name} - {e}")
             return ToolResult(False, error=str(e))
@@ -511,6 +575,129 @@ class ToolSystem:
         if result.get("success"):
             return ToolResult(True, data=result)
         return ToolResult(False, error=result.get("error", "task_manager failed"))
+
+
+    @staticmethod
+    def _trusted_openhands_owner_id(params: Dict) -> int:
+        """Read the authenticated caller ID injected outside model arguments."""
+        owner_id = int(params.get("_trusted_user_id") or 0)
+        if owner_id <= 0:
+            raise ValueError("authenticated Genesis user is required")
+        return owner_id
+
+    async def _tool_openhands_start_conversation(self, params: Dict) -> ToolResult:
+        """Start a new OpenHands session after an explicit user request."""
+        initial_message = str(params.get("initial_message") or "")
+        if not initial_message.strip():
+            return ToolResult(False, error="initial_message is required")
+        try:
+            user_id = self._trusted_openhands_owner_id(params)
+            from genesis_protocol.integrations.openhands_conversation import (
+                ConversationSessionStore, read_replies, start_conversation,
+            )
+            # Initialize durable storage and claim a bounded start slot BEFORE
+            # provisioning a Cloud sandbox. Repo/branch are operator-owned, not
+            # model-controlled arguments.
+            store = ConversationSessionStore()
+            allowed_repo = os.getenv(
+                "GENESIS_REPO", "aakash00a1-byte/Genesis-protocol-"
+            ).strip()
+            allowed_branch = os.getenv("GENESIS_WORK_BRANCH", "main").strip()
+            if not allowed_repo or not allowed_branch:
+                return ToolResult(False, error="OpenHands repository policy is not configured")
+            if not await asyncio.to_thread(store.claim_start, max_per_hour=5):
+                return ToolResult(False, error="OpenHands start limit reached (5 per hour)")
+            result = await asyncio.to_thread(
+                start_conversation,
+                initial_message,
+                repository=allowed_repo,
+                branch=allowed_branch,
+            )
+            # Ownership comes only from authenticated Genesis request context.
+            genesis_session_id = f"openhands:{result['conversation_id']}"
+            await asyncio.to_thread(
+                store.register,
+                result["conversation_id"], genesis_session_id, user_id,
+            )
+            result["registered"] = True
+            result["genesis_session_id"] = genesis_session_id
+
+            # Sandbox creation is not an assistant reply. Wait for the first real
+            # OpenHands message; later replies remain handled by the persistent
+            # collaboration worker. A live probe measured 28s to provision and
+            # another ~35s before the first message was readable, so a 30s window
+            # returned "pending" on every first turn.
+            deadline = asyncio.get_running_loop().time() + 60.0
+            assistant_reply = None
+            while asyncio.get_running_loop().time() < deadline:
+                try:
+                    replies = await asyncio.to_thread(
+                        read_replies, result["conversation_id"]
+                    )
+                except Exception:
+                    replies = []
+                if replies:
+                    assistant_reply = replies[-1]
+                    break
+                await asyncio.sleep(2.0)
+            result["assistant_reply"] = assistant_reply
+            result["reply_status"] = "received" if assistant_reply else "pending"
+            return ToolResult(True, data=result)
+        except Exception as exc:
+            return ToolResult(False, error=str(exc))
+
+    async def _tool_openhands_send_message(self, params: Dict) -> ToolResult:
+        """Send a Genesis turn to an existing OpenHands conversation."""
+        conversation_id = str(params.get("conversation_id") or "").strip()
+        message = str(params.get("message") or "")
+        if not conversation_id or not message.strip():
+            return ToolResult(False, error="conversation_id and message are required")
+        try:
+            from genesis_protocol.integrations.openhands_conversation import ConversationSessionStore, send_message
+            owner_id = self._trusted_openhands_owner_id(params)
+            await asyncio.to_thread(ConversationSessionStore().require_owner, conversation_id, owner_id)
+            result = await asyncio.to_thread(send_message, conversation_id, message)
+            return ToolResult(True, data=result)
+        except Exception as exc:
+            return ToolResult(False, error=str(exc))
+
+    async def _tool_openhands_read_replies(self, params: Dict) -> ToolResult:
+        """Read new assistant messages from OpenHands, excluding already seen IDs."""
+        conversation_id = str(params.get("conversation_id") or "").strip()
+        if not conversation_id:
+            return ToolResult(False, error="conversation_id is required")
+        known_raw = params.get("known_event_ids") or ""
+        if not isinstance(known_raw, str):
+            return ToolResult(False, error="known_event_ids must be a comma-separated string")
+        known = [item.strip() for item in known_raw.split(",") if item.strip()]
+        try:
+            from genesis_protocol.integrations.openhands_conversation import ConversationSessionStore, read_replies
+            owner_id = self._trusted_openhands_owner_id(params)
+            await asyncio.to_thread(ConversationSessionStore().require_owner, conversation_id, owner_id)
+            replies = await asyncio.to_thread(
+                read_replies, conversation_id, known_event_ids=set(known)
+            )
+            return ToolResult(True, data={"conversation_id": conversation_id, "replies": replies})
+        except Exception as exc:
+            return ToolResult(False, error=str(exc))
+
+
+    async def _tool_openhands_process_replies(self, params: Dict) -> ToolResult:
+        """Run pending OpenHands turns through the registered Genesis agent."""
+        conversation_id = str(params.get("conversation_id") or "").strip()
+        if not conversation_id:
+            return ToolResult(False, error="conversation_id is required")
+        try:
+            from genesis_protocol.ai.agent import get_genesis_agent
+            from genesis_protocol.integrations.openhands_conversation import ConversationSessionStore, process_pending_replies
+            owner_id = self._trusted_openhands_owner_id(params)
+            await asyncio.to_thread(ConversationSessionStore().require_owner, conversation_id, owner_id)
+            result = await process_pending_replies(
+                conversation_id, agent=get_genesis_agent()
+            )
+            return ToolResult(True, data=result)
+        except Exception as exc:
+            return ToolResult(False, error=str(exc))
 
 
 # Singleton

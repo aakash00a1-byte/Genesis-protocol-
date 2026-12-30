@@ -1,0 +1,23 @@
+Provenance notice
+=================
+
+This work originated at:
+
+    https://github.com/aakash00a1-byte/Genesis-protocol-
+
+The first commit is 7aed1f94, dated 2026-08-08. The full history, with dates
+and authors, is the authoritative record of who wrote what and when; it is
+public and it is not edited.
+
+If you copy, fork or redistribute this work, keep this file and the copyright
+line in LICENSE with it. The MIT licence allows reuse, including commercial
+reuse; it does not allow the origin to be erased or the work to be presented as
+someone else's original.
+
+What this project is not
+------------------------
+
+It is not a trained model. The reasoning comes from third-party models reached
+through their APIs (OpenAI, Anthropic, Google and others). What lives in this
+repository is the harness around them: routing, tools, memory, verification and
+the Telegram/web interfaces.

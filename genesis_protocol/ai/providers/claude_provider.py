@@ -46,18 +46,20 @@ class ClaudeProvider(BaseProvider):
         ]
     
     def get_default_model(self) -> str:
-        """Get default model."""
-        return "claude-3-5-sonnet-20241022"
+        """Get default model.
+
+        The previous default, claude-3-5-sonnet-20241022, is retired: adding a
+        key would have produced a 404 that reads exactly like a bad credential.
+        These are Anthropic's undated aliases, which do not rot on a date.
+        """
+        return "claude-sonnet-4-5"
     
     def get_models(self) -> List[str]:
         """Get available models."""
         return [
-            "claude-sonnet-4-20250514",
-            "claude-3-5-sonnet-20241022",
-            "claude-3-5-haiku-20241022",
-            "claude-3-opus-20240229",
-            "claude-3-sonnet-20240229",
-            "claude-3-haiku-20240307",
+            "claude-opus-4-1",
+            "claude-sonnet-4-5",
+            "claude-haiku-4-5",
         ]
     
     async def generate(self, request: AIRequest) -> AIResponse:
