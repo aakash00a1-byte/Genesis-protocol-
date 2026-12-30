@@ -4,6 +4,12 @@ Model names rot: a pinned name that the vendor retires returns 404/410, which
 reads like a broken key (see AGENTS.md). The entries added here were verified
 against the vendor's own API on 2026-12-19 - the model listed *and* answered a
 real call. These tests hold that data and the two defects it exposed.
+
+Later addition (2026-12-28): ``qwen/qwen4-35b-a3b`` on NVIDIA NIM. Listed by
+``integrate.api.nvidia.com/v1/models`` with ``context_window`` 1048576, and a
+real call answered ``17*23 -> 391``. Cerebras was rejected in the same pass
+because every call returned ``402 payment_required`` - a key that exists is not
+a free tier.
 """
 
 from __future__ import annotations
@@ -161,3 +167,17 @@ def test_the_replacement_model_scores_for_the_intents_the_retired_one_did():
     for intent in ("reasoning", "long_context", "vision", "analysis"):
         assert "gemini-3.8-flash" in weights[intent], intent
         assert "gemini-2.5-pro" not in weights[intent], intent
+
+
+def test_the_verified_nvidia_model_is_routable():
+    entry = ScoringEngine.MODEL_CATALOG["qwen/qwen4-35b-a3b"]
+    assert entry["provider"] == "nvidia"
+    assert entry["context_window"] == 1048576
+    # It scored, but below the models production already picks for reasoning.
+    # ``gemini-2.5-pro`` was retired in this same branch, so the comparison is
+    # against its successor rather than an id the vendor no longer serves.
+    reasoning = ScoringEngine.INTENT_WEIGHTS["reasoning"]
+    assert reasoning["qwen/qwen4-35b-a3b"] == 0.72
+    assert reasoning["qwen/qwen4-35b-a3b"] < min(
+        reasoning["gemini-3.8-flash"], reasoning["gpt-4o"]
+    )

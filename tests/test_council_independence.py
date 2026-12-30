@@ -84,6 +84,21 @@ def test_no_usable_members_is_unknown_not_evidence():
     assert result.requires_independent_check is True
 
 
+def test_a_lone_survivor_is_not_reported_as_agreement():
+    """Two members down leave one answer; it cannot agree with itself."""
+    members = [Member("groq", "llama", "", error="down"),
+               Member("gemini", "gemini", "", error="down"),
+               Member("openai", "gpt", ANSWER)]
+    result = assess(members)
+    assert result.members == 1
+    assert result.agreement == 0.0
+    assert result.correlated_risk == "unknown"
+    assert result.requires_independent_check is True
+    assert result.is_evidence is False
+    assert not [r for r in result.reasons if "genuine signal" in r]
+    assert "independent check" in " ".join(result.reasons)
+
+
 def test_provider_family_mapping():
     assert provider_family("groq") == provider_family("cerebras") == "open-weights"
     assert provider_family("gemini") == "google"
