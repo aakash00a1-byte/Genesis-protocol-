@@ -405,6 +405,55 @@ class TestBoundedAutonomyGate:
         denied = auto.authorize("a", "loop", signature="same")
         assert denied.allowed is False and "runaway" in denied.reason
 
+    def test_decision_names_the_gate_that_refused_in_documented_order(self):
+        # Precedence is asserted against GATE_ORDER, not against reason text, so
+        # a reordered gate fails here even if every message stays the same.
+        from genesis_protocol.bounded.autonomy import GATE_ORDER
+
+        assert GATE_ORDER[:5] == ("kill_switch", "governor", "rate_limit", "runaway", "budget")
+
+        def gate_of(auto, **kwargs):
+            return auto.authorize("a", "x", **kwargs).gate
+
+        ks = LocalKillSwitch()
+        ks.engage("incident")
+        assert gate_of(_autonomy(kill_switch=ks)) == "kill_switch"
+
+        assert gate_of(_autonomy(governor=_governor(99, 99, 99))) == "governor"
+        assert gate_of(_autonomy(limiter=RateLimiter(rate=0))) == "rate_limit"
+
+        runaway = _autonomy(limiter=RateLimiter(rate=1000))
+        for _ in range(2):
+            assert runaway.authorize("a", "loop", signature="same").allowed is True
+        assert runaway.authorize("a", "loop", signature="same").gate == "runaway"
+
+        broke = _autonomy(budgets=BudgetLedger(default_limits=BudgetLimits(cost_usd=0.0)))
+        assert gate_of(broke, cost_usd=1.0) == "budget"
+
+        # An allowed action names no gate, and every refusal names one.
+        ok = _autonomy(limiter=RateLimiter(rate=1000))
+        assert ok.authorize("a", "x").gate == ""
+
+    def test_every_failing_gate_reports_the_earliest_one(self):
+        # With all five gates failing at once, the first entry of GATE_ORDER wins.
+        from genesis_protocol.bounded.autonomy import GATE_ORDER
+
+        ks = LocalKillSwitch()
+        ks.engage("incident")
+        auto = _autonomy(
+            kill_switch=ks,
+            governor=_governor(99, 99, 99),
+            limiter=RateLimiter(rate=0),
+            budgets=BudgetLedger(default_limits=BudgetLimits(cost_usd=0.0)),
+        )
+        assert GATE_ORDER.index(auto.authorize("a", "x").gate) == 0
+
+        ks.disengage(owner_approved=True, actor="owner")
+        assert GATE_ORDER.index(auto.authorize("a", "x").gate) == 1
+
+        auto.governor = _governor(10, 20, 30)
+        assert GATE_ORDER.index(auto.authorize("a", "x").gate) == 2
+
     def test_unreadable_gates_keep_the_documented_precedence(self):
         # A gate that cannot be read must refuse, and it must not hand the
         # decision to a later gate that also fails. Each scenario breaks one
