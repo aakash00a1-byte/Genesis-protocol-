@@ -3904,6 +3904,39 @@ tool reports "not configured") and the owner in `GLUTEN_OWNER_IDS` (otherwise
 fail-closed default). Tests: `tests/test_openhands_dispatch.py` (9, no network -
 `urlopen` is always replaced).
 
+## Owner-directed OpenHands chat: the live event shape (2026-12-29)
+
+The `openhands_start_conversation` tool (PR #329/#330) merged with mocked tests
+only. Driving it against a real Cloud conversation found the read half broken:
+
+- Live events nest text under `llm_message.content`. `_message_text()` read
+  `event["message"]` / `event["content"]`, so every assistant reply parsed as
+  empty, `read_replies()` always returned `[]`, `reply_status` stayed `"pending"`
+  forever and `process_pending_replies()` had nothing to process. The suite was
+  green because the fixtures fed the invented `{"message": {"content": [...]}}`
+  shape. Fixed in PR #331 with a regression test built from the captured payload.
+- The send half was fine all along: `send_message()` falls back to
+  `conversation_url` for the agent-server host when `agent_server_url` is null,
+  which is what the live API returns.
+- `POST /events` on a live sandbox returns no `id`, so `message_event_id` is
+  `null`. Harmless - the message is persisted and `/run` is triggered.
+
+Channel notes for the same instruction:
+
+- Web (`/api/chat` -> `GenesisAgent.process(user_id=session['user_id'])`) and
+  Telegram reach the same delegation branch, so the web app works too; nothing
+  here is Telegram-specific.
+- `GLUTEN_OWNER_IDS` is one list shared by both channels: the web id is the
+  SQLite `users.id` (`1`), the Telegram id is the numeric account id. The live
+  Space variable is `1,51`. The web `admin` role is **not** a substitute:
+  `_owner_name()` counts admin for display, but `AgentPolicy.is_owner()` reads
+  only the env list, so a web user missing from it gets
+  "tool 'openhands_start_conversation' is restricted; user N is not the owner".
+- The delegation branch runs only in NORMAL mode. `should_use_autonomous()`
+  matches trigger substrings (`build`, `create`, `implement`, `deploy`,
+  `research`, `news`, ...), so "OpenHands ko yeh feature implement karwao"
+  bypasses it while "...hello msg bhejo" does not.
+
 ## HF Space: a secret and a variable cannot share a name (2026-12-26)
 
 Setting `OPENHANDS_API_KEY` and `GLUTEN_OWNER_IDS` as Space secrets took the Space
@@ -3980,3 +4013,25 @@ workflow is red.
 
 Verify a workflow fix cheaply with `workflow_dispatch` and a no-op input
 (`self-improve.yml` has `approvals_only: true`, which never starts an agent).
+
+## Two endpoints must not disagree about a provider key (2026-12-26)
+
+`/api/diagnostics` reported `deepseek_configured: false` while `/api/identity` and
+`/api/capabilities` listed `deepseek` as available **and the chain was serving
+from it**. Both were "reading the environment"; only one was right.
+
+- `/api/identity` asks the chain (`provider.is_configured()`), which accepts
+  `DEEPSEEK_API_KEY` **or** `DEEPSEEKAI_API_KEY` - the deployment secret uses the
+  second name.
+- `/api/diagnostics` read `PROVIDER_ENV_VARS`, one env name per provider, so the
+  alias was invisible and the answer was "no key" for a working provider.
+
+`_provider_configured_report()` now asks the chain first and falls back to the
+(now alias-aware) map only for a provider the chain does not know. Rule: one
+source of truth per fact - a static map duplicates the provider's own knowledge
+and drifts. Tests: `tests/test_diagnostics_provider_parity.py`.
+
+**The deployment lesson:** a secret under an unexpected name is indistinguishable
+from a missing key unless something asks the component that actually uses it.
+When "provider X is not configured" appears, compare `/api/diagnostics` with
+`/api/identity` before re-issuing a key.

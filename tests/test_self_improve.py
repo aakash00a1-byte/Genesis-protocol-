@@ -252,13 +252,41 @@ def test_land_pr_reuses_existing_pr_on_422(monkeypatch, tmp_path) -> None:
         calls.append((method, path))
         if method == "POST":
             raise RuntimeError('POST /pulls -> HTTP 422: {"message":"Validation Failed"}')
-        return [{"html_url": "https://github.com/o/r/pull/7"}]
+        return [{"html_url": "https://github.com/o/r/pull/7", "number": 7}]
 
     monkeypatch.setattr(module, "_git", fake_git)
     monkeypatch.setattr(module, "_github", fake_github)
+    monkeypatch.setattr(module, "_land_signed", lambda *a, **k: "cafebabe1234")
     url = module.land_pr("diff --git a/x b/x\n", "some focus", "app123")
     assert url == "https://github.com/o/r/pull/7"
     assert any(m == "GET" and "pulls?head=" in p for m, p in calls)
+
+
+def test_relanding_refreshes_the_evidence_in_the_existing_pr_body(monkeypatch) -> None:
+    """A re-land moves the head, so the body must be rewritten for the new sha."""
+    module = _load()
+    patched = []
+
+    def fake_github(method, path, payload=None):
+        if method == "POST":
+            raise RuntimeError("POST /pulls -> HTTP 422: already exists")
+        if method == "PATCH":
+            patched.append((path, payload))
+            return {"html_url": "https://github.com/o/r/pull/7", "number": 7}
+        return [{"html_url": "https://github.com/o/r/pull/7", "number": 7, "head": {"ref": "agent/x"}}]
+
+    monkeypatch.setattr(module, "_git", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
+    monkeypatch.setattr(module, "_github", fake_github)
+    monkeypatch.setattr(module, "_land_signed", lambda *a, **k: "newhead0sha")
+    monkeypatch.setattr(module, "_dispatch_ci", lambda ref: None)
+
+    verdict = _Verdict(True)
+    module.land_pr("diff --git a/x b/x\n", "some focus", "app123", verification=verdict)
+
+    assert patched, "the reused PR body was not refreshed"
+    path, payload = patched[0]
+    assert path == "/repos/" + module.REPO + "/pulls/7"
+    assert "landed commit: `newhead0sha`" in payload["body"]
 
 
 def test_land_pr_reraises_unexpected_http_error(monkeypatch) -> None:
@@ -276,6 +304,7 @@ def test_land_pr_reraises_unexpected_http_error(monkeypatch) -> None:
 
     monkeypatch.setattr(module, "_git", fake_git)
     monkeypatch.setattr(module, "_github", fake_github)
+    monkeypatch.setattr(module, "_land_signed", lambda *a, **k: "cafebabe1234")
     import pytest
 
     with pytest.raises(RuntimeError):
@@ -377,7 +406,10 @@ class _Verdict:
         self.verifier_score = 0.9 if accepted else 0.1
 
     def evidence_block(self):
-        return "### Independent verification (Genesis gate)\n"
+        return (
+            "### Independent verification (Genesis gate)\n\n"
+            f"- landed commit: `{self.landed_sha or 'pending'}`\n"
+        )
 
 
 def test_verify_patch_returns_none_when_disabled(monkeypatch) -> None:
@@ -468,6 +500,7 @@ def test_land_pr_puts_evidence_in_the_pr_body(monkeypatch) -> None:
 
     monkeypatch.setattr(module, "_git", fake_git)
     monkeypatch.setattr(module, "_github", fake_github)
+    monkeypatch.setattr(module, "_land_signed", lambda *a, **k: "cafebabe1234")
     verdict = _Verdict(True)
     module.land_pr("diff --git a/x b/x\n", "focus", "app1", verification=verdict)
     assert "Independent verification" in posted["body"]
@@ -744,6 +777,48 @@ def test_dispatch_ci_never_raises_when_the_call_fails(monkeypatch) -> None:
     module._dispatch_ci("agent/self-improve-x")  # must not raise
 
 
+def test_working_tree_changes_reads_files_and_deletions(monkeypatch, tmp_path) -> None:
+    module = _load()
+    (tmp_path / "a.py").write_bytes(b"x = 1\n")
+
+    class R:
+        returncode = 0
+        stdout = "M\ta.py\nD\told.py\n"
+
+    monkeypatch.setattr(module, "_ROOT", str(tmp_path))
+    monkeypatch.setattr(module, "_git", lambda *a, **k: R())
+
+    additions, deletions = module._working_tree_changes()
+
+    assert additions == {"a.py": b"x = 1\n"}
+    assert deletions == ["old.py"]
+
+
+def test_land_signed_commits_on_the_base_sha(monkeypatch) -> None:
+    """The landed sha is the API's signed commit, not a local HEAD."""
+    module = _load()
+    import genesis_protocol.evolution.signed_landing as signed_landing
+
+    class R:
+        returncode = 0
+        stdout = "basesha\n"
+
+    captured: dict = {}
+
+    def fake_land_signed(**kwargs):
+        captured.update(kwargs)
+        return "signed0sha"
+
+    monkeypatch.setattr(module, "_git", lambda *a, **k: R())
+    monkeypatch.setattr(module, "_working_tree_changes", lambda: ({"a.py": b"1"}, []))
+    monkeypatch.setattr(signed_landing, "land_signed", fake_land_signed)
+
+    assert module._land_signed("agent/x", "a topic", "app1") == "signed0sha"
+    assert captured["base_sha"] == "basesha"
+    assert captured["repo"] == module.REPO
+    assert captured["additions"] == {"a.py": b"1"}
+
+
 def test_land_pr_dispatches_ci_for_the_new_branch(monkeypatch) -> None:
     """Opening a PR must also ask for its CI."""
     module = _load()
@@ -752,6 +827,7 @@ def test_land_pr_dispatches_ci_for_the_new_branch(monkeypatch) -> None:
         "html_url": "https://github.com/x/y/pull/1",
         "head": {"ref": "agent/self-improve-x"},
     })
+    monkeypatch.setattr(module, "_land_signed", lambda *a, **k: "cafebabe1234")
     dispatched: list = []
     monkeypatch.setattr(module, "_dispatch_ci", lambda ref: dispatched.append(ref))
 

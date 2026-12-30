@@ -92,7 +92,7 @@ class UpdateTransport(Protocol):
 
 
 _COMMAND_RE = re.compile(
-    r"^/(?P<verb>approve|reject|list|updates|pending|status|help)\b",
+    r"^/(?P<verb>approve|reject|list|updates|pending|status|bits|help)\b",
     re.IGNORECASE,
 )
 
@@ -105,6 +105,7 @@ HELP_TEXT = (
     "/approve <id|number> — approve, push and deploy an update\n"
     "/reject <id|number> [reason] — reject an update\n"
     "/status <id> — show one update\n"
+    "/bits — which capabilities are on right now, and why the rest are off\n"
     "\n"
     "GLUTEN runtime commands:\n"
     "/capabilities — tools GLUTEN can actually run\n"
@@ -167,6 +168,10 @@ def handle_command(text: str, transport: UpdateTransport) -> str | None:
 
     if verb in {"list", "updates", "pending"}:
         return render_list(transport.list_open())
+    if verb == "bits":
+        from genesis_protocol.agentic.bits import render_bits
+
+        return render_bits()
     if verb == "help":
         return HELP_TEXT
     if verb == "status":

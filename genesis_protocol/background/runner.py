@@ -57,6 +57,7 @@ class RunnerStatus:
     last_reason: str = ""
     last_result: Dict[str, Any] = field(default_factory=dict)
     last_dispatch: Dict[str, Any] = field(default_factory=dict)
+    last_collaboration: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -77,6 +78,7 @@ class BackgroundRunner:
         executor: Optional[Callable[[WorkItem], Dict[str, Any]]] = None,
         dispatcher: Optional[Any] = None,
         observer: Optional[Callable[[Dict[str, Any]], None]] = None,
+        collaboration_worker: Optional[Any] = None,
     ):
         self.interval_s = max(MIN_INTERVAL_S, float(interval_s))
         self._gate = gate
@@ -89,6 +91,7 @@ class BackgroundRunner:
         self.dispatcher = dispatcher
         # Called after a successful tick; a mirror hook must never break the loop.
         self.observer: Optional[Callable[[Dict[str, Any]], None]] = observer
+        self.collaboration_worker = collaboration_worker
 
         self.status_data = RunnerStatus(interval_s=self.interval_s)
         self._stop_event = threading.Event()
@@ -212,6 +215,10 @@ class BackgroundRunner:
         if item is None:
             with self._status_lock:
                 self.status_data.idle += 1
+            # Collaboration is an independent inbox poll. It must still run
+            # on idle maintenance ticks; otherwise an empty diagnostics queue
+            # silently starves every registered OpenHands conversation.
+            self._collaborate()
             return self._save({"ok": True, "idle": True, "reason": "no work"})
 
         # 2. the bounded gate decides whether this action may run at all.
@@ -253,6 +260,7 @@ class BackgroundRunner:
             with self._status_lock:
                 self.status_data.consecutive_failures = 0
             self._notify(result)
+            self._collaborate()
             self._dispatch()
         else:
             self._record_failure(result.get("error", "job failed"))
@@ -267,6 +275,31 @@ class BackgroundRunner:
         except Exception as exc:  # noqa: BLE001
             self._journal("background_observer_failed", allowed=False,
                           reason=f"{type(exc).__name__}: {exc}")
+
+    def _collaborate(self) -> None:
+        """Run one quota-bounded OpenHands collaboration tick when explicitly enabled."""
+        if self.collaboration_worker is None:
+            return
+        try:
+            decision = self.gate.authorize(
+                scope="background",
+                action="openhands_collaboration",
+                work="optional",
+            )
+            if not getattr(decision, "allowed", False):
+                outcome = {"ran": False, "reason": getattr(decision, "reason", "gate refused")}
+            else:
+                outcome = {"ran": True, **self.collaboration_worker.tick()}
+        except Exception as exc:
+            outcome = {"ran": False, "reason": type(exc).__name__}
+        with self._status_lock:
+            self.status_data.last_collaboration = outcome
+        self._journal(
+            "background_openhands_collaboration",
+            allowed=bool(outcome.get("ran") and outcome.get("ok", False)),
+            reason=str(outcome.get("reason", "")),
+            detail={"sessions_checked": outcome.get("sessions_checked", 0)},
+        )
 
     def _dispatch(self) -> None:
         """Spend one allowed tick on handing the agent one bounded order.
@@ -391,8 +424,27 @@ def get_background_runner() -> BackgroundRunner:
                 source=GenesisWorkSource(),
                 dispatcher=_build_dispatcher(),
                 observer=_build_observer(),
+                collaboration_worker=_build_collaboration_worker(),
             )
         return _runner
+
+
+def _build_collaboration_worker() -> Optional[Any]:
+    """Keep collaboration off unless the operator explicitly enables it."""
+    enabled = os.getenv("GLUTEN_OPENHANDS_COLLABORATION", "0").strip().lower()
+    if enabled not in {"1", "2", "true", "yes", "on"}:
+        return None
+    if not os.getenv("OPENHANDS_API_KEY", "").strip():
+        return None
+    try:
+        from genesis_protocol.integrations.openhands_conversation import OpenHandsCollaborationWorker
+
+        return OpenHandsCollaborationWorker(
+            max_sessions=int(os.getenv("GLUTEN_OPENHANDS_MAX_SESSIONS", "2")),
+            max_events_per_session=1,
+        )
+    except Exception:
+        return None
 
 
 def _build_observer() -> Optional[Callable[[Dict[str, Any]], None]]:
