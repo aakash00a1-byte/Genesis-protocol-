@@ -30,6 +30,16 @@ _UA = {
         "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
     )
 }
+
+# Wikimedia's API policy requires a descriptive User-Agent that names the
+# client and a contact point; a generic browser string is throttled (HTTP 429).
+_WIKI_UA = {
+    "User-Agent": (
+        "GenesisProtocol/1.0 "
+        "(https://github.com/aakash00a1-byte/Genesis-protocol-; "
+        "genesis@example.com) httpx"
+    )
+}
 _TIMEOUT = 12.0
 
 _NEWS_HINTS = (
@@ -72,9 +82,14 @@ class KeyFreeSearch:
             # Google News returns real headlines attributed to a publisher;
             # DuckDuckGo mostly returns aggregator landing pages for news.
             providers = [("google_news", self._search_google_news),
-                         ("duckduckgo", self._search_duckduckgo)]
+                         ("duckduckgo", self._search_duckduckgo),
+                         ("bing", self._search_bing)]
         else:
-            providers = [("duckduckgo", self._search_duckduckgo)]
+            # DuckDuckGo is the preferred general index, but it answers a
+            # data-centre IP with a 202 anti-bot challenge and no results, so
+            # Bing RSS is the fallback that keeps general queries working.
+            providers = [("duckduckgo", self._search_duckduckgo),
+                         ("bing", self._search_bing)]
         providers.append(("wikipedia", self._search_wikipedia))
 
         for name, provider in providers:
@@ -165,9 +180,38 @@ class KeyFreeSearch:
             results.append(entry)
         return results
 
+    async def _search_bing(self, query: str, max_results: int) -> List[Dict]:
+        """Bing's RSS format: a real general web index, key-free and unblocked.
+
+        Used when DuckDuckGo answers a data-centre IP with its 202 anti-bot
+        challenge. Each <item> carries <title>, <link> and <description>.
+        """
+        response = await self._client.get(
+            "https://www.bing.com/search",
+            params={"q": query, "format": "rss"},
+        )
+        if response.status_code != 200:
+            raise RuntimeError(f"HTTP {response.status_code}")
+
+        items = re.findall(r"<item>(.*?)</item>", response.text, re.S)
+        results = []
+        for item in items[:max_results]:
+            title_m = re.search(r"<title>(.*?)</title>", item, re.S)
+            link_m = re.search(r"<link>(.*?)</link>", item, re.S)
+            desc_m = re.search(r"<description>(.*?)</description>", item, re.S)
+            if not (title_m and link_m):
+                continue
+            results.append({
+                "title": _strip_tags(title_m.group(1)),
+                "url": link_m.group(1).strip(),
+                "content": _strip_tags(desc_m.group(1)) if desc_m else "",
+            })
+        return results
+
     async def _search_wikipedia(self, query: str, max_results: int) -> List[Dict]:
         response = await self._client.get(
             "https://en.wikipedia.org/w/api.php",
+            headers=_WIKI_UA,
             params={
                 "action": "query", "list": "search", "srsearch": query,
                 "format": "json", "srlimit": max_results,

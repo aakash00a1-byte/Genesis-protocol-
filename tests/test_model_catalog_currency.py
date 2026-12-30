@@ -17,7 +17,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from genesis_protocol.ai.scoring_engine import ScoringEngine
+from genesis_protocol.ai.scoring_engine import ScoringEngine, catalog_lookup
 
 
 def test_the_verified_new_models_are_routable():
@@ -74,3 +74,90 @@ def test_new_models_score_for_the_intents_they_were_added_for():
     assert "gemini-4-helium" in weights["coding"]
     assert "codestral-latest" in weights["coding"]
     assert "ministral-14b-latest" in weights["reasoning"]
+
+
+# --- 2026-12-29 re-verification against the vendors' own endpoints -----------
+#
+# Every model below was probed on that date with the configured key: the
+# vendor's ``/models`` list first, then one real chat/completion call. Only the
+# failures the vendor itself states are acted on. A 429 (quota) or a 503 (high
+# demand) says nothing about the model - ``gemini-4-helium`` answered with
+# content on the second try after a 503 - so those entries stay.
+
+RETIRED_MODEL_IDS = [
+    # Google: 404 "no longer available to new users ... use models/gemini-3.8-flash"
+    "gemini-2.5-pro",
+    # api.mistral.ai/v1/models does not list it; a call answers 403 tier_not_allowed
+    "mistral-large-4",
+    # NVIDIA: 410 Gone, and absent from /v1/models
+    "meta/llama-3.2-90b-vision-instruct",
+]
+
+
+@pytest.mark.parametrize("model", RETIRED_MODEL_IDS)
+def test_a_model_the_vendor_no_longer_serves_is_not_routable(model):
+    assert model not in ScoringEngine.MODEL_CATALOG
+
+
+def test_the_retired_gemini_pro_is_replaced_by_the_model_google_names():
+    """Google's 404 names the successor, so routing follows the vendor."""
+    entry = ScoringEngine.MODEL_CATALOG["gemini-3.8-flash"]
+    assert entry["provider"] == "gemini"
+    assert entry["context_window"] == 1048576
+    assert entry["max_tokens"] == 65536
+
+
+def test_the_retired_nvidia_vision_model_is_replaced_by_a_live_one():
+    entry = ScoringEngine.MODEL_CATALOG["nvidia/nemotron-3.5-super-vl-120b-a12b"]
+    assert entry["provider"] == "nvidia"
+    assert "vision" in entry["capabilities"]
+    # NVIDIA's /models publishes no limits, so this is OpenRouter's figure.
+    assert entry["context_window"] == 1048576
+    assert entry["data_source"] == "openrouter"
+
+
+def test_nvidia_models_are_keyed_by_the_id_nvidia_serves():
+    """The bare name answered 404; the prefixed id answered with content."""
+    catalog = ScoringEngine.MODEL_CATALOG
+    assert "nvidia/nemotron-3.5-lightning-30b-a3b" in catalog
+    assert "nemotron-3.5-lightning-30b-a3b" not in catalog
+    assert catalog["nvidia/nemotron-3.5-lightning-30b-a3b"]["context_window"] == 262144
+
+
+def test_the_nvidia_provider_default_now_has_catalog_data():
+    """``agentic.bits`` flags a usable provider whose model has no entry."""
+    from genesis_protocol.ai.providers.openai_compatible import NvidiaProvider
+
+    assert catalog_lookup(NvidiaProvider.DEFAULT_MODEL) is not None
+
+
+@pytest.mark.parametrize("model,context", [
+    # api.mistral.ai/v1/models max_context_length (the entry said 128000)
+    ("ministral-8b-latest", 262144),
+    # api.orcarouter.ai/v1/models context_length (the entry said 1024000)
+    ("qwen/qwen3.8-27b", 262144),
+])
+def test_context_windows_come_from_the_serving_api(model, context):
+    assert ScoringEngine.MODEL_CATALOG[model]["context_window"] == context
+
+
+def test_the_orcarouter_price_comes_from_orcarouter():
+    """The router bills 0.33/2.40 per Mtok, not the aggregator's 0.06/1.96."""
+    pricing = ScoringEngine.MODEL_CATALOG["qwen/qwen3.8-27b"]["pricing_usd_per_mtok"]
+    assert pricing == {"input": 0.33, "output": 2.40}
+
+
+def test_every_intent_weight_names_a_catalog_model():
+    """``fast`` carried ``mistral-small``, a model the catalog has never had."""
+    catalog = set(ScoringEngine.MODEL_CATALOG)
+    orphans = {intent: sorted(set(weights) - catalog)
+               for intent, weights in ScoringEngine.INTENT_WEIGHTS.items()
+               if set(weights) - catalog}
+    assert orphans == {}
+
+
+def test_the_replacement_model_scores_for_the_intents_the_retired_one_did():
+    weights = ScoringEngine.INTENT_WEIGHTS
+    for intent in ("reasoning", "long_context", "vision", "analysis"):
+        assert "gemini-3.8-flash" in weights[intent], intent
+        assert "gemini-2.5-pro" not in weights[intent], intent
