@@ -4,6 +4,7 @@ All HTTP is stubbed; these tests never spend API credits or touch a live sandbox
 """
 import io
 import json
+import time
 import urllib.parse
 
 import pytest
@@ -159,6 +160,43 @@ def test_start_conversation_resolves_start_task_to_real_conversation_id(monkeypa
     assert result["conversation_id"] == "conversation-real-9"
     assert result["start_task_id"] == "start-task-9"
     assert len(calls) == 2
+
+
+def test_start_conversation_gives_up_at_its_wall_clock_ceiling(monkeypatch):
+    """A start-task that never becomes READY must stop at the deadline.
+
+    Without the ceiling the poll loop would keep calling OpenHands for as long
+    as the process lives, so the timeout branch is the thing worth tripping.
+    """
+    polls = []
+
+    def urlopen(req, timeout=None):
+        if req.full_url.endswith("/api/v1/app-conversations"):
+            return fake_response({"id": "start-task-stuck"})
+        if "start-tasks?ids=start-task-stuck" in req.full_url:
+            polls.append(req.full_url)
+            return fake_response([{"id": "start-task-stuck", "status": "PENDING"}])
+        raise AssertionError(req.full_url)
+
+    clock = [0.0]
+
+    def monotonic():
+        return clock[0]
+
+    def sleep(seconds):
+        clock[0] += max(seconds, 1.0)
+
+    monkeypatch.setattr(bridge.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(time, "monotonic", monotonic)
+    monkeypatch.setattr(time, "sleep", sleep)
+
+    with pytest.raises(bridge.OpenHandsBridgeError, match="startup timed out"):
+        bridge.start_conversation("Genesis asks OpenHands to investigate.",
+                                  timeout=5, poll_interval=1.0)
+
+    assert polls, "it must poll before giving up"
+    assert len(polls) <= 6, "the ceiling must stop the loop, not just log it"
+    assert clock[0] >= 5, "it gives up only after the deadline has passed"
 
 def test_register_cannot_reassign_conversation_to_another_user(tmp_path):
     store = bridge.ConversationSessionStore(str(tmp_path / "sessions.sqlite3"))
