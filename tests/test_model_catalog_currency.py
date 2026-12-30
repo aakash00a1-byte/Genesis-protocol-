@@ -147,6 +147,20 @@ def test_the_orcarouter_price_comes_from_orcarouter():
     assert pricing == {"input": 0.33, "output": 2.40}
 
 
+def test_the_deepseek_flash_price_matches_the_route_that_serves_it():
+    """It recorded 0.01/0.06 per Mtok, a figure no source published.
+
+    ``deepseek-flash`` is reached through OpenRouter, so the entry names that
+    route as its source; ``~deepseek/deepseek-flash-latest`` publishes 1048576
+    context and 0.30/1.20 per Mtok (re-read 2026-12-30). A price 30x under the
+    real one makes a paid model look free, and cost_tier alone cannot catch it.
+    """
+    entry = ScoringEngine.MODEL_CATALOG["deepseek-flash"]
+    assert entry["data_source"] == "openrouter"
+    assert entry["context_window"] == 1048576
+    assert entry["pricing_usd_per_mtok"] == {"input": 0.30, "output": 1.20}
+
+
 def test_every_intent_weight_names_a_catalog_model():
     """``fast`` carried ``mistral-small``, a model the catalog has never had."""
     catalog = set(ScoringEngine.MODEL_CATALOG)

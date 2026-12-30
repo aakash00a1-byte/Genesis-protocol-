@@ -340,6 +340,60 @@ def test_the_runner_gives_its_scope_a_refilling_budget():
     limits = gate.budgets.for_scope("background").limits
     assert limits.window_seconds == 900.0
     assert limits.requests == 20
+    assert limits.wall_seconds < limits.window_seconds, (
+        "a wall ceiling at the window can never trip: the window rolls on wall "
+        "time and resets the clock it is measured from"
+    )
+
+
+class _FreshSource:
+    """Yields a distinct work item each call so the runaway guard stays quiet."""
+
+    def __init__(self):
+        self.n = 0
+
+    def next(self):
+        self.n += 1
+        return WorkItem(
+            id=f"probe-{self.n}", kind="read_only",
+            goal="probe", operation="diagnostics_scan",
+        )
+
+
+def test_the_loop_wall_clock_ceiling_trips_at_the_runners_own_configuration():
+    """The ceiling the loop actually configures must be reachable.
+
+    Driven through the runner, not a hand-built budget: the scope's own limits
+    are what production uses, and a ceiling that only trips in a test that
+    overrides them is a guard nobody has exercised. A refusal is free, and a
+    later window refills the allowance.
+    """
+    from genesis_protocol.bounded.autonomy import BoundedAutonomy
+    from genesis_protocol.bounded.budget import BudgetLedger
+    from genesis_protocol.bounded.governor import ResourceGovernor, ResourceReading
+    from genesis_protocol.bounded.ratelimit import RateLimiter
+
+    now = [0.0]
+    gate = BoundedAutonomy(
+        budgets=BudgetLedger(clock=lambda: now[0]),
+        limiter=RateLimiter(rate=1000),
+        governor=ResourceGovernor(sampler=lambda: ResourceReading(10.0, 20.0, 30.0)),
+        kill_switch=FakeKillSwitch(),
+    )
+    runner, _ = make_runner(
+        gate=gate, source=_FreshSource(), executor=lambda item: {"success": True}
+    )
+    limits = gate.budgets.for_scope("background").limits
+
+    assert runner.tick()["ok"] is True
+
+    now[0] = limits.wall_seconds + 1
+    refused = runner.tick()
+    assert refused["refused"] is True
+    assert "wall_seconds" in refused["reason"]
+
+    now[0] = limits.window_seconds + 1
+    assert runner.tick()["ok"] is True, "a new window must refill the allowance"
 
 
 def test_a_windowed_budget_refills_and_a_plain_one_does_not():
