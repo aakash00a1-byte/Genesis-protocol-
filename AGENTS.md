@@ -3904,6 +3904,39 @@ tool reports "not configured") and the owner in `GLUTEN_OWNER_IDS` (otherwise
 fail-closed default). Tests: `tests/test_openhands_dispatch.py` (9, no network -
 `urlopen` is always replaced).
 
+## Owner-directed OpenHands chat: the live event shape (2026-12-29)
+
+The `openhands_start_conversation` tool (PR #329/#330) merged with mocked tests
+only. Driving it against a real Cloud conversation found the read half broken:
+
+- Live events nest text under `llm_message.content`. `_message_text()` read
+  `event["message"]` / `event["content"]`, so every assistant reply parsed as
+  empty, `read_replies()` always returned `[]`, `reply_status` stayed `"pending"`
+  forever and `process_pending_replies()` had nothing to process. The suite was
+  green because the fixtures fed the invented `{"message": {"content": [...]}}`
+  shape. Fixed in PR #331 with a regression test built from the captured payload.
+- The send half was fine all along: `send_message()` falls back to
+  `conversation_url` for the agent-server host when `agent_server_url` is null,
+  which is what the live API returns.
+- `POST /events` on a live sandbox returns no `id`, so `message_event_id` is
+  `null`. Harmless - the message is persisted and `/run` is triggered.
+
+Channel notes for the same instruction:
+
+- Web (`/api/chat` -> `GenesisAgent.process(user_id=session['user_id'])`) and
+  Telegram reach the same delegation branch, so the web app works too; nothing
+  here is Telegram-specific.
+- `GLUTEN_OWNER_IDS` is one list shared by both channels: the web id is the
+  SQLite `users.id` (`1`), the Telegram id is the numeric account id. The live
+  Space variable is `1,51`. The web `admin` role is **not** a substitute:
+  `_owner_name()` counts admin for display, but `AgentPolicy.is_owner()` reads
+  only the env list, so a web user missing from it gets
+  "tool 'openhands_start_conversation' is restricted; user N is not the owner".
+- The delegation branch runs only in NORMAL mode. `should_use_autonomous()`
+  matches trigger substrings (`build`, `create`, `implement`, `deploy`,
+  `research`, `news`, ...), so "OpenHands ko yeh feature implement karwao"
+  bypasses it while "...hello msg bhejo" does not.
+
 ## HF Space: a secret and a variable cannot share a name (2026-12-26)
 
 Setting `OPENHANDS_API_KEY` and `GLUTEN_OWNER_IDS` as Space secrets took the Space
