@@ -6,6 +6,8 @@ safety invariants (fail closed, refused-is-free, no unbounded retry).
 """
 from __future__ import annotations
 
+import ast
+import inspect
 import threading
 
 import pytest
@@ -980,3 +982,64 @@ class TestSafetyInvariants:
         assert hasattr(switch, "is_engaged") and hasattr(switch, "status")
         # With no explicit switch, the gate picks up whatever resolved.
         assert _autonomy().kill_switch is not None
+
+
+class TestGatePrecedenceIsProvenNotAssumed:
+    """The documented gate order must be a property of the source, not a claim.
+
+    The behavioural tests above drive fake gates and read the order in which they
+    were consulted, which still trusts that the fakes are the only things the gate
+    calls. These two tests read the gate itself: one from its source, one from a
+    gate that answers with a non-boolean.
+    """
+
+    def test_source_emits_refusals_in_documented_order(self):
+        # Every refusal in authorize() names a gate, and the tags appear in the
+        # source in non-decreasing GATE_ORDER order. A gate moved earlier or later
+        # in the code therefore fails here even if its message is unchanged.
+        from genesis_protocol.bounded.autonomy import GATE_ORDER
+
+        with open(inspect.getsourcefile(BoundedAutonomy), encoding="utf-8") as fh:
+            module = ast.parse(fh.read())
+        authorize = next(
+            node for node in ast.walk(module)
+            if isinstance(node, ast.FunctionDef) and node.name == "authorize"
+        )
+        tags = sorted(
+            (node.value.lineno, node.value.col_offset, node.value.value)
+            for node in ast.walk(authorize)
+            if isinstance(node, ast.keyword)
+            and node.arg == "gate"
+            and isinstance(node.value, ast.Constant)
+        )
+        order = [tag for _, _, tag in tags]
+        assert set(order) == set(GATE_ORDER), "every documented gate must be able to refuse"
+        ranks = [GATE_ORDER.index(tag) for tag in order]
+        assert ranks == sorted(ranks), f"gate refusals out of order: {order}"
+
+    def test_a_non_boolean_gate_answer_refuses(self):
+        # Only an explicit True is permission. A governor or limiter that answers
+        # with a truthy non-boolean has not said the action is allowed, so the
+        # gate must refuse it - the same rule the kill switch already follows.
+        class TruthyGovernor:
+            def evaluate(self):
+                return GovernorState(mode="normal", reasons=[], reading={})
+
+            @staticmethod
+            def permits(mode, work):
+                return 1  # truthy, but not a decision
+
+        auto = _autonomy(governor=TruthyGovernor(), limiter=RateLimiter(rate=1000))
+        denied = auto.authorize("a", "x")
+        assert denied.allowed is False and denied.gate == "governor"
+
+        class TruthyLimiter:
+            def check(self, scope):
+                return RateDecision(1, 0.0, 1, "ok")
+
+            def allow(self, scope, consume=True):
+                return RateDecision(1, 0.0, 1, "ok")
+
+        auto = _autonomy(limiter=TruthyLimiter())
+        denied = auto.authorize("a", "x")
+        assert denied.allowed is False and denied.gate == "rate_limit"
