@@ -3669,6 +3669,10 @@ def _handle_council(chat_id, arg):
     # deliberation, so it must not be dropped from the report.
     members = ", ".join(f"{m.provider}{'✓' if m.ok else '✗'}" for m in result.members)
     header = f"Council ({result.strategy.value}) — {result.answered_by}"
+    if result.strategy is CouncilStrategy.SYNTHESIS:
+        # A fallback to the chair's own answer is not a merged answer, so the
+        # reply must not present it as one.
+        header += " | merged" if result.merged else " | merge failed — best member's answer"
     if result.consensus:
         header += f" | agreement {int(result.consensus * 100)}%"
     body = f"{header}\n_({members})_\n\n{result.answer[:3800]}"

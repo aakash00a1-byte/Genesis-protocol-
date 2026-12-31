@@ -337,25 +337,36 @@ class ScoringEngine:
         # without an id the vendor's own list contains.
         
         # Groq (Fast & Cheap)
+        # Groq publishes CONTEXT WINDOW / MAX COMPLETION TOKENS per model
+        # (console.groq.com/docs/models, re-read 2026-12-31); its /v1/models does
+        # not, and the key here is refused there with 401 invalid_api_key, so the
+        # table is the source. OpenRouter lists the same id at the same 131072.
+        # gpt-oss-120b carried 32768/4096, the numbers in a model *name*.
         "openai/gpt-oss-120b": {
             "provider": "groq",
             "capabilities": ["fast", "reasoning", "coding", "cost_effective"],
             "strengths": ["fast_responses", "cost_effective", "reasoning", "coding"],
             "weaknesses": ["creative_writing", "nuanced_analysis"],
-            "context_window": 32768,
+            "context_window": 131072,
             "cost_tier": 1,
             "speed_tier": 1,
-            "max_tokens": 4096,
+            "max_tokens": 65536,
+            "pricing_usd_per_mtok": {"input": 0.33, "output": 0.71},
         },
-        "mixtral-8x7b-32768": {
+        # mixtral-8x7b-32768 was shut down on 03/20/25 (Groq's deprecations
+        # page) and its own recommended replacement, mistral-saba-24b, is no
+        # longer served either. gpt-oss-20b is the cheapest model Groq still
+        # lists for a developer key and fills the same fast/cheap slot.
+        "openai/gpt-oss-20b": {
             "provider": "groq",
             "capabilities": ["fast", "cost_effective", "reasoning"],
             "strengths": ["fast_responses", "cost_effective"],
             "weaknesses": ["complex_tasks", "creative"],
-            "context_window": 32768,
+            "context_window": 131072,
             "cost_tier": 1,
             "speed_tier": 1,
-            "max_tokens": 4096,
+            "max_tokens": 65536,
+            "pricing_usd_per_mtok": {"input": 0.17, "output": 0.36},
         },
         # OpenRouter (multi-model gateway)
         "meta-llama/llama-3.3-70b-instruct": {
@@ -474,13 +485,13 @@ class ScoringEngine:
             "claude-3-5-sonnet-20241022": 0.85, "claude-sonnet-4-20250514": 0.90,
             "gemini-2.5-flash": 0.70, "gemini-flash-latest": 0.75,
             "gemini-4-helium": 0.88, "codestral-latest": 0.86, "ministral-14b-latest": 0.80,
-            "openai/gpt-oss-120b": 0.80, "mixtral-8x7b-32768": 0.70,
+            "openai/gpt-oss-120b": 0.80, "openai/gpt-oss-20b": 0.70,
         },
         "creative": {
             "claude-3-5-sonnet-20241022": 0.95, "claude-sonnet-4-20250514": 0.98,
             "gpt-4o": 0.90, "gpt-4-turbo": 0.85,
             "gemini-2.5-flash": 0.65, "gemini-flash-latest": 0.70,
-            "openai/gpt-oss-120b": 0.60, "mixtral-8x7b-32768": 0.50,
+            "openai/gpt-oss-120b": 0.60, "openai/gpt-oss-20b": 0.50,
         },
         "reasoning": {
             "gemini-4-helium": 0.88, "ministral-14b-latest": 0.84,
@@ -491,7 +502,7 @@ class ScoringEngine:
         },
         "fast": {
             "gemini-flash-latest": 0.98, "gemini-2.5-flash": 0.95,
-            "openai/gpt-oss-120b": 0.95, "mixtral-8x7b-32768": 0.90,
+            "openai/gpt-oss-120b": 0.95, "openai/gpt-oss-20b": 0.90,
             "gpt-4o-mini": 0.85, "claude-3-haiku-20240307": 0.85,
             "gemini-4-helium": 0.97, "ministral-14b-latest": 0.88,
             "codestral-latest": 0.82, "deepseek-chat": 0.80,

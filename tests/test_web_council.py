@@ -154,4 +154,36 @@ def test_council_strategies_survive_a_failing_member(client, monkeypatch, comman
     # A member that was down is reported, not silently dropped from the summary.
     assert "alpha✗" in text
     assert "beta✓" in text
+    if command == "synth":
+        # Two survivors were merged, so synthesis really happened.
+        assert "| merged" in text
 
+
+
+class MergeFailsProvider(FakeProvider):
+    """Answers once, then fails the synthesis call that would merge the others."""
+
+    def __init__(self, name, answer):
+        super().__init__(name, answer)
+        self.calls = 0
+
+    async def generate(self, request):
+        self.calls += 1
+        if self.calls > 1:
+            raise RuntimeError(f"{self.name} merge failed")
+        return await super().generate(request)
+
+
+def test_synthesis_that_could_not_merge_does_not_claim_a_merged_answer(client, monkeypatch):
+    """A fallback to the chair's own answer must be named in the reply."""
+    c, tmp_path = client
+    _patch_council(monkeypatch, {
+        "beta": MergeFailsProvider("beta", "The chair answer is 42."),
+        "gamma": FakeProvider("gamma", "The answer is 42."),
+    })
+    resp = c.post("/api/telegram/webhook", json=_msg("/council synth what is the answer?"))
+    assert resp.status_code == 200
+    text = _replies(tmp_path)[-1]["text"]
+    assert "42" in text
+    assert "merge failed" in text.lower()
+    assert "| merged" not in text

@@ -210,3 +210,44 @@ def test_openhands_start_tool_schema_hides_repository_and_branch():
     params = ToolSystem().tools["openhands_start_conversation"].parameters
     assert set(params) == {"initial_message"}
 
+
+def test_openhands_start_gives_up_at_its_first_reply_ceiling(tmp_path, monkeypatch):
+    """The first-reply wait must end at its ceiling, not block the chat turn.
+
+    Sandbox provisioning can outlast the window, so the tool has to return
+    ``reply_status: "pending"`` instead of polling forever. Driving the real
+    constant (shrunk, not replaced with a fake wait) is what proves the guard
+    exists: a ceiling no test ever reaches is dead code.
+    """
+    from genesis_protocol.ai import tool_system
+    from genesis_protocol.integrations import openhands_conversation
+
+    monkeypatch.setenv("GENESIS_OPENHANDS_DB", str(tmp_path / "sessions.sqlite3"))
+    polls = []
+
+    monkeypatch.setattr(
+        openhands_conversation,
+        "start_conversation",
+        lambda message, *, repository=None, branch=None: {
+            "ok": True, "conversation_id": "conv-pending",
+        },
+    )
+    monkeypatch.setattr(
+        openhands_conversation,
+        "read_replies",
+        lambda _cid, known_event_ids=None: polls.append(1) or [],
+    )
+    monkeypatch.setattr(tool_system, "OPENHANDS_FIRST_REPLY_WAIT_S", 0.05)
+    system = tool_system.ToolSystem()
+
+    result = asyncio.run(system.execute_tool(
+        "openhands_start_conversation",
+        {"initial_message": "Investigate the pending reply path"},
+        trusted_user_id=42,
+    ))
+
+    assert result.success is True
+    assert result.data["reply_status"] == "pending"
+    assert result.data["assistant_reply"] is None
+    assert polls, "the wait must actually poll before it gives up"
+
