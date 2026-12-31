@@ -121,9 +121,11 @@ class HuggingFaceConfig(AIProviderConfig):
 class ClaudeConfig(AIProviderConfig):
     """Anthropic Claude AI provider configuration."""
     endpoint: str = "https://api.anthropic.com/v1/messages"
-    default_model: str = "claude-3-5-sonnet-20241022"
-    quality_model: str = "claude-sonnet-4-20250514"
-    fast_model: str = "claude-3-haiku-20240307"
+    # Anthropic retired every dated snapshot named here (2025-10-28, 2026-06-15
+    # and 2026-04-20); these are the undated ids its status table lists as Active.
+    default_model: str = "claude-sonnet-5-6"
+    quality_model: str = "claude-opus-5-6"
+    fast_model: str = "claude-haiku-4-5"
     rate_limit_rpm: int = 50
 
 
@@ -410,7 +412,7 @@ class Config:
         
         # Claude (Anthropic)
         config.claude.api_key = os.getenv("ANTHROPIC_API_KEY", "") or os.getenv("CLAUDE_API_KEY", "")
-        config.claude.default_model = os.getenv("CLAUDE_MODEL", "claude-3-5-sonnet-20241022")
+        config.claude.default_model = os.getenv("CLAUDE_MODEL", "claude-sonnet-5-6")
 
         # DeepSeek
         config.deepseek.api_key = os.getenv("DEEPSEEK_API_KEY", "")

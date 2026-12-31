@@ -22,7 +22,8 @@ class ClaudeProvider(BaseProvider):
     """
     Anthropic Claude AI provider.
     
-    Supports Claude 3 and Claude 3.5 models.
+    The model ids are Anthropic's undated current aliases; the dated
+    snapshots this class used to name have all been retired.
     """
     
     API_URL = "https://api.anthropic.com/v1/messages"
@@ -48,17 +49,20 @@ class ClaudeProvider(BaseProvider):
     def get_default_model(self) -> str:
         """Get default model.
 
-        The previous default, claude-3-5-sonnet-20241022, is retired: adding a
-        key would have produced a 404 that reads exactly like a bad credential.
-        These are Anthropic's undated aliases, which do not rot on a date.
+        Two defaults have been retired underneath this method: the original
+        ``claude-3-5-sonnet-20241022`` (retired 2025-10-28) and then
+        ``claude-sonnet-4-5`` (retired 2026-11-30 on Anthropic-operated
+        platforms). Both would have produced a 404 that reads exactly like a bad
+        credential. These are the undated ids Anthropic's model-status table
+        lists as Active, which do not rot on a date.
         """
-        return "claude-sonnet-4-5"
+        return "claude-sonnet-5-6"
     
     def get_models(self) -> List[str]:
         """Get available models."""
         return [
-            "claude-opus-4-1",
-            "claude-sonnet-4-5",
+            "claude-opus-5-6",
+            "claude-sonnet-5-6",
             "claude-haiku-4-5",
         ]
     

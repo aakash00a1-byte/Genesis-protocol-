@@ -14,10 +14,12 @@ logger = logging.getLogger("ai.scoring")
 
 # The catalog below copies numbers from the vendors, so it rots. Every entry
 # was checked on this date against the vendor's own models endpoint plus one real
-# call (Google, Mistral, NVIDIA, OrcaRouter); where a vendor publishes no limits
-# the entry says `data_source: "openrouter"`.
+# call (Google, Mistral, NVIDIA, OrcaRouter, Free.ai); where a vendor publishes no
+# limits the entry says `data_source: "openrouter"`. Anthropic and OpenAI have no
+# key in this checkout, so their entries were checked against the vendors' own
+# model-status pages instead - which is how six retired ids were found.
 # `scripts/verify_model_catalog.py` re-runs that comparison on demand.
-CATALOG_VERIFIED_ON = "2026-12-29"
+CATALOG_VERIFIED_ON = "2026-12-31"
 
 
 def catalog_lookup(model_name: Optional[str]) -> Optional[Dict]:
@@ -76,6 +78,10 @@ class ScoringEngine:
     # Model capabilities and costs
     MODEL_CATALOG: Dict[str, Dict] = {
         # OpenAI
+        # gpt-4-turbo was shut down by OpenAI on 2026-10-23 (its deprecations
+        # page, replacement gpt-5.6-sol), so the entry answered 404. gpt-4o,
+        # gpt-4o-mini, gpt-4.1 and gpt-4.1-mini are still served but deprecated
+        # (shutdown 2027-01-14), so they stay and still answer today.
         "gpt-4o": {
             "provider": "openai",
             "capabilities": ["coding", "reasoning", "vision", "creative", "analysis"],
@@ -85,16 +91,6 @@ class ScoringEngine:
             "cost_tier": 3,  # 1=cheap, 3=expensive
             "speed_tier": 2,
             "max_tokens": 32000,
-        },
-        "gpt-4-turbo": {
-            "provider": "openai",
-            "capabilities": ["coding", "reasoning", "vision", "creative"],
-            "strengths": ["code_generation", "reasoning", "creative"],
-            "weaknesses": ["cost"],
-            "context_window": 128000,
-            "cost_tier": 2,
-            "speed_tier": 2,
-            "max_tokens": 16000,
         },
         "gpt-4o-mini": {
             "provider": "openai",
@@ -211,39 +207,18 @@ class ScoringEngine:
             "max_tokens": 65536,
             "pricing_usd_per_mtok": {"input": 2.00, "output": 12.00},
         },
-        
+
         # Anthropic Claude
-        "claude-sonnet-4-20250514": {
-            "provider": "claude",
-            "capabilities": ["creative", "reasoning", "coding", "analysis"],
-            "strengths": ["creative_writing", "complex_reasoning", "analysis", "nuanced"],
-            "weaknesses": ["speed"],
-            "context_window": 200000,
-            "cost_tier": 2,
-            "speed_tier": 2,
-            "max_tokens": 8192,
-        },
-        "claude-3-5-sonnet-20241022": {
-            "provider": "claude",
-            "capabilities": ["creative", "reasoning", "coding", "analysis"],
-            "strengths": ["creative_writing", "reasoning", "coding"],
-            "weaknesses": ["speed"],
-            "context_window": 200000,
-            "cost_tier": 2,
-            "speed_tier": 2,
-            "max_tokens": 8192,
-        },
-        "claude-3-haiku-20240307": {
-            "provider": "claude",
-            "capabilities": ["fast", "creative", "cost_effective"],
-            "strengths": ["fast_responses", "creative", "cost_effective"],
-            "weaknesses": ["complex_reasoning"],
-            "context_window": 200000,
-            "cost_tier": 1,
-            "speed_tier": 1,
-            "max_tokens": 4096,
-        },
-        "claude-sonnet-4-5": {
+        # Anthropic's model-status table lists only claude-haiku-4-5 and the two
+        # entries below as Active for this catalog: claude-3-5-sonnet-20241022
+        # retired 2025-10-28, claude-3-haiku-20240307 on 2026-04-20,
+        # claude-sonnet-4-20250514 on 2026-06-15, claude-opus-4-1-20250805 on
+        # 2026-08-05 and claude-sonnet-4-5-20250929 (and the undated alias) on
+        # 2026-11-30. A retired id answers 404, which reads like a bad key, so
+        # the weights those ids carried moved to their recommended successors.
+        # Limits are Anthropic's own table (1M context / 128K output for both);
+        # OpenRouter's list reports the same figures and the same prices.
+        "claude-sonnet-5-6": {
             "provider": "claude",
             "capabilities": ["creative", "reasoning", "coding", "analysis", "long_context"],
             "strengths": ["code_generation", "complex_reasoning", "creative_writing", "long_context"],
@@ -251,19 +226,19 @@ class ScoringEngine:
             "context_window": 1000000,
             "cost_tier": 2,
             "speed_tier": 2,
-            "max_tokens": 64000,
-            "pricing_usd_per_mtok": {"input": 3.00, "output": 15.00},
+            "max_tokens": 128000,
+            "pricing_usd_per_mtok": {"input": 2.00, "output": 10.00},
         },
-        "claude-opus-4-1": {
+        "claude-opus-5-6": {
             "provider": "claude",
             "capabilities": ["reasoning", "coding", "analysis", "creative"],
             "strengths": ["complex_reasoning", "analysis", "nuanced"],
             "weaknesses": ["cost", "speed"],
-            "context_window": 200000,
+            "context_window": 1000000,
             "cost_tier": 3,
             "speed_tier": 3,
-            "max_tokens": 32000,
-            "pricing_usd_per_mtok": {"input": 15.00, "output": 75.00},
+            "max_tokens": 128000,
+            "pricing_usd_per_mtok": {"input": 4.00, "output": 20.00},
         },
         "claude-haiku-4-5": {
             "provider": "claude",
@@ -501,15 +476,15 @@ class ScoringEngine:
     # Intent weights for scoring
     INTENT_WEIGHTS: Dict[str, Dict] = {
         "coding": {
-            "gpt-4o": 0.95, "gpt-4-turbo": 0.90, "gpt-4o-mini": 0.75,
-            "claude-3-5-sonnet-20241022": 0.85, "claude-sonnet-4-20250514": 0.90,
+            "gpt-4o": 0.95, "gpt-5": 0.90, "gpt-4o-mini": 0.75,
+            "claude-sonnet-5-6": 0.90,
             "gemini-2.5-flash": 0.70, "gemini-flash-latest": 0.75,
             "gemini-4-helium": 0.88, "codestral-latest": 0.86, "ministral-14b-latest": 0.80,
             "openai/gpt-oss-120b": 0.80, "openai/gpt-oss-20b": 0.70,
         },
         "creative": {
-            "claude-3-5-sonnet-20241022": 0.95, "claude-sonnet-4-20250514": 0.98,
-            "gpt-4o": 0.90, "gpt-4-turbo": 0.85,
+            "claude-sonnet-5-6": 0.98,
+            "gpt-4o": 0.90, "gpt-5": 0.85,
             "gemini-2.5-flash": 0.65, "gemini-flash-latest": 0.70,
             "openai/gpt-oss-120b": 0.60, "openai/gpt-oss-20b": 0.50,
         },
@@ -517,28 +492,28 @@ class ScoringEngine:
             "gemini-4-helium": 0.88, "ministral-14b-latest": 0.84,
             "gemini-3.8-flash": 0.90, "gpt-4o": 0.90,
             "qwen/qwen4-35b-a3b": 0.72,
-            "claude-3-5-sonnet-20241022": 0.88, "claude-sonnet-4-20250514": 0.92,
+            "claude-sonnet-5-6": 0.92,
             "gemini-flash-latest": 0.85, "openai/gpt-oss-120b": 0.75,
         },
         "fast": {
             "gemini-flash-latest": 0.98, "gemini-2.5-flash": 0.95,
             "openai/gpt-oss-120b": 0.95, "openai/gpt-oss-20b": 0.90,
-            "gpt-4o-mini": 0.85, "claude-3-haiku-20240307": 0.85,
+            "gpt-4o-mini": 0.85, "claude-haiku-4-5": 0.85,
             "gemini-4-helium": 0.97, "ministral-14b-latest": 0.88,
             "codestral-latest": 0.82, "deepseek-chat": 0.80,
         },
         "long_context": {
             "gemini-3.8-flash": 0.95, "gemini-flash-latest": 0.90,
-            "claude-3-5-sonnet-20241022": 0.85, "claude-sonnet-4-20250514": 0.88,
+            "claude-sonnet-5-6": 0.88,
             "gpt-4o": 0.80, "openai/gpt-oss-120b": 0.60,
         },
         "vision": {
             "gpt-4o": 0.95, "gemini-3.8-flash": 0.90, "gemini-2.5-flash": 0.90,
-            "claude-3-5-sonnet-20241022": 0.85, "gemini-flash-latest": 0.88,
+            "claude-sonnet-5-6": 0.85, "gemini-flash-latest": 0.88,
         },
         "analysis": {
-            "claude-sonnet-4-20250514": 0.95, "gpt-4o": 0.92,
-            "gemini-3.8-flash": 0.88, "claude-3-5-sonnet-20241022": 0.88,
+            "claude-sonnet-5-6": 0.95, "gpt-4o": 0.92,
+            "gemini-3.8-flash": 0.88,
             "gemini-flash-latest": 0.80, "openai/gpt-oss-120b": 0.70,
         },
     }
