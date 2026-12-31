@@ -126,13 +126,23 @@ class WebSearchTool(Tool):
         return {"query": "Search query"}
     
     def execute(self, query: str, limit: int = 5) -> Dict[str, Any]:
+        """Real results from Tavily or the key-free providers.
+
+        This used to send "provide 5 concise results" to a model, which both
+        crashes (``ProviderChain`` has no ``generate``) and invents the
+        results. It now runs the shared search implementation, so a failure is
+        reported as one.
+        """
+        from genesis_protocol.ai.tool_system import search_web
+        from genesis_protocol.tools.skill_tools import _run_async
+
         try:
-            from genesis_protocol.ai.provider_chain import get_provider_chain
-            chain = get_provider_chain()
-            response = chain.generate(f"Search query: {query}\n\nProvide 5 concise results.")
-            return {"success": True, "query": query, "results": response[:500]}
+            result = _run_async(search_web(query, limit))
         except Exception as e:
             return {"success": False, "error": str(e)}
+        if not result.success:
+            return {"success": False, "query": query, "error": result.error}
+        return {"success": True, "query": query, **(result.data or {})}
 
 
 class NotesTool(Tool):

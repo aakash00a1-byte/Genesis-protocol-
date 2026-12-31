@@ -237,6 +237,96 @@ def test_choose_topic_rotates_when_every_focus_is_taken(monkeypatch) -> None:
     assert module.choose_topic(3, taken) in module.TOPICS
 
 
+def test_a_merged_topic_is_reported_as_taken(monkeypatch) -> None:
+    """A merged focus is done. Without this the next cycle redoes it."""
+    module = _load()
+
+    def fake_github(method, path, payload=None):
+        assert "state=closed" in path
+        return [
+            {"title": "chore(agent): tighten input validation", "merged_at": "2026-12-31T00:10:00Z"},
+            # Closed without merging: the work is not on main, so it stays free.
+            {"title": "chore(agent): never landed", "merged_at": None},
+            # Merged, but long past the lookback window.
+            {"title": "chore(agent): ancient work", "merged_at": "2020-01-01T00:00:00Z"},
+        ]
+
+    monkeypatch.setattr(module, "_github", fake_github)
+    slugs = module.merged_topic_slugs(days=14)
+    assert slugs == {module._slug("tighten input validation")}
+
+
+def test_a_merged_topic_is_skipped_by_choose_topic(monkeypatch, tmp_path) -> None:
+    module = _load()
+    backlog = tmp_path / "backlog.jsonl"
+    backlog.write_text(
+        json.dumps({"proposals": [{"title": "already done", "priority": 0.9}]}) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(module, "EVOLUTION_BACKLOG", str(backlog))
+    monkeypatch.setattr(
+        module, "_github", lambda *a, **k: [
+            {"title": "chore(agent): already done", "merged_at": "2026-12-31T00:10:00Z"}
+        ]
+    )
+    taken = module.merged_topic_slugs()
+    assert module.choose_topic(0, taken) != "already done"
+
+
+def test_an_unreadable_pr_list_does_not_block_the_cycle(monkeypatch) -> None:
+    module = _load()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("HTTP 500")
+
+    monkeypatch.setattr(module, "_github", boom)
+    assert module.merged_topic_slugs() == set()
+
+
+def test_the_patch_is_formatted_against_the_remote_base(monkeypatch) -> None:
+    """A stale sandbox `main` must not put merged commits back in the patch."""
+    module = _load()
+    commands: list[str] = []
+    monkeypatch.setattr(module, "_agent_server", lambda app_id: ("http://sandbox", "key"))
+
+    def fake_bash(base, key, command):
+        commands.append(command)
+        if "format-patch" in command:
+            return "From abc Mon Sep 17 00:00:00 2001\nSubject: [PATCH] one\n"
+        return ""
+
+    monkeypatch.setattr(module, "_sandbox_bash", fake_bash)
+    patch = module.get_patch("app-1")
+
+    assert patch and "Subject: [PATCH] one" in patch
+    assert any("git fetch --quiet origin main" in c for c in commands), commands
+    assert any("format-patch origin/main..HEAD" in c for c in commands), commands
+    assert not any(
+        "format-patch main..HEAD" in c for c in commands
+    ), "the stale local ref must not be used when the fetch worked"
+
+
+def test_a_failed_fetch_falls_back_to_the_local_ref(monkeypatch) -> None:
+    """No network in the sandbox is not a reason to lose the agent's work."""
+    module = _load()
+    commands: list[str] = []
+    monkeypatch.setattr(module, "_agent_server", lambda app_id: ("http://sandbox", "key"))
+
+    def fake_bash(base, key, command):
+        commands.append(command)
+        if "git fetch" in command:
+            raise RuntimeError("could not resolve host")
+        if "format-patch" in command:
+            return "From abc Mon Sep 17 00:00:00 2001\nSubject: [PATCH] one\n"
+        return ""
+
+    monkeypatch.setattr(module, "_sandbox_bash", fake_bash)
+    patch = module.get_patch("app-1")
+
+    assert patch is not None
+    assert any("format-patch main..HEAD" in c for c in commands), commands
+
+
 def test_land_pr_reuses_existing_pr_on_422(monkeypatch, tmp_path) -> None:
     module = _load()
     calls = []

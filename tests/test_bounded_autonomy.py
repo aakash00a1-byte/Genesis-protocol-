@@ -688,6 +688,35 @@ class TestBoundedAutonomyGate:
         denied = _autonomy(limiter=SilentLimiter()).authorize("a", "x")
         assert denied.allowed is False and "rate limit" in denied.reason
 
+    def test_a_refusal_at_the_record_gate_gives_back_the_budget(self):
+        # The budget is charged before the rate hit is recorded, so a refusal at
+        # that last gate must refund it: the documented invariant is that a
+        # refused action is free. Without the refund the work never ran yet the
+        # scope loses its allowance - the refusal costs the same as the work.
+        class UnrecordableLimiter:
+            def check(self, scope):
+                return RateDecision(True, 0.0, 1, "ok")
+
+            def allow(self, scope, consume=True):
+                raise OSError("rate state unwritable")
+
+        budgets = BudgetLedger(default_limits=BudgetLimits(
+            requests=2, cost_usd=1.0, tokens=100, tool_calls=10, wall_seconds=1000))
+        auto = _autonomy(limiter=UnrecordableLimiter(), budgets=budgets)
+
+        before = budgets.for_scope("a").usage()
+        denied = auto.authorize("a", "x", cost_usd=0.25, tokens=20, tool_calls=1)
+        assert denied.allowed is False and denied.gate == "record"
+        after = budgets.for_scope("a").usage()
+        assert after["requests"] == before["requests"]
+        assert after["cost_usd"] == before["cost_usd"]
+        assert after["tokens"] == before["tokens"]
+        assert after["tool_calls"] == before["tool_calls"]
+
+        # And the refunded allowance is really available again.
+        auto.limiter = RateLimiter(rate=1000)
+        assert auto.authorize("a", "x").allowed is True
+
     def test_gates_run_in_documented_order_and_stop_at_first_refusal(self):
         log = []
 

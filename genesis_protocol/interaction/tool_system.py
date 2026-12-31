@@ -304,22 +304,17 @@ class WebSearchTool(Tool):
         return "information"
     
     def execute(self, query: str, limit: int = 5) -> Dict[str, Any]:
-        """Perform web search."""
+        """Real web results from the shared search implementation."""
+        from genesis_protocol.ai.tool_system import search_web
+        from genesis_protocol.tools.skill_tools import _run_async
+
         try:
-            from genesis_protocol.ai.provider_chain import get_provider_chain
-            chain = get_provider_chain()
-            
-            # Use Groq for search-like functionality
-            prompt = f"Search query: {query}\n\nProvide 5 concise, relevant results."
-            response = chain.generate(prompt)
-            
-            return {
-                'success': True,
-                'query': query,
-                'results': response[:500]  # Limit response
-            }
+            result = _run_async(search_web(query, limit))
         except Exception as e:
             return {'success': False, 'error': str(e)}
+        if not result.success:
+            return {'success': False, 'query': query, 'error': result.error}
+        return {'success': True, 'query': query, **(result.data or {})}
 
 
 class ToolRegistry:
