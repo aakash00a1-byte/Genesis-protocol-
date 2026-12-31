@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pathlib
+
 import pytest
 
 from genesis_protocol.research.ledger import ResearchLedger
@@ -7,6 +9,7 @@ from genesis_protocol.research.quarantine import FindingQuarantine, FindingQuara
 
 HASH_A = "a" * 64
 HASH_B = "b" * 64
+SECRET = "sk-" + "a" * 32
 
 
 @pytest.fixture
@@ -31,6 +34,27 @@ def test_quarantine_is_idempotent_and_history_is_append_only(quarantine):
     assert first["hash"] == second["hash"]
     assert len(quarantine.history("f-1")) == 1
     assert quarantine.ledger.verify()["ok"] is True
+
+
+def test_history_redacts_free_text_without_touching_the_chain(tmp_path):
+    quarantine = FindingQuarantine(ResearchLedger(str(tmp_path / "ledger.jsonl")))
+    quarantine.quarantine("f-1", f"reason with {SECRET}", HASH_A, f"actor-{SECRET}")
+
+    served = quarantine.history("f-1")[0]
+    stored = quarantine.ledger.entries()[0]
+
+    assert SECRET not in str(served)
+    assert "<redacted>" in served["payload"]["reason"]
+    assert "<redacted>" in served["payload"]["actor"]
+    assert SECRET in stored["payload"]["reason"]
+    assert quarantine.status("f-1") == "quarantined"
+    assert quarantine.ledger.verify()["ok"] is True
+
+
+def test_the_quarantine_route_serves_the_redacted_history():
+    app_source = (pathlib.Path(__file__).resolve().parents[1] / "web" / "app.py").read_text()
+    assert "safe_history = quarantine.history(finding_id)" in app_source
+    assert "safe_history = [" not in app_source
 
 
 def test_release_fails_closed_without_trusted_authorizers(tmp_path):

@@ -47,13 +47,18 @@ class FindingQuarantine:
             raise ValueError("evidence_hash must be a lowercase SHA-256 hex digest")
 
     def history(self, finding_id: str) -> list[dict[str, Any]]:
-        """Return immutable audit events for one finding, in ledger order."""
+        """Return immutable audit events for one finding, in ledger order.
+
+        Free text is redacted before it leaves the ledger: ``reason`` and
+        ``actor`` are caller-supplied, so a secret pasted into one must not be
+        re-served by a history API. Only the served copy is redacted - the
+        stored record and its hash chain are untouched.
+        """
         if not finding_id or not finding_id.strip():
             raise ValueError("finding_id is required")
         return [
-            entry for entry in self.ledger.entries()
-            if entry.get("payload", {}).get("finding_id") == finding_id
-            and entry.get("kind") in {"finding.quarantined", "finding.released"}
+            entry for entry in self.ledger.export(cycle_id=f"finding:{finding_id}")
+            if entry.get("kind") in {"finding.quarantined", "finding.released"}
         ]
 
     def status(self, finding_id: str) -> str:

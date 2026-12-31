@@ -10,6 +10,7 @@ can be exact and still honest about its source and time.
   the response says so.
 """
 
+import time
 from typing import Any, Dict
 
 import httpx
@@ -20,6 +21,10 @@ logger = get_logger("integrations.live_facts")
 
 _TIMEOUT = 15.0
 _UA = {"User-Agent": "Mozilla/5.0 (compatible; GenesisProtocol/1.0)"}
+
+# Key-free FX provider with wider coverage than the ECB basket, used only when
+# Frankfurter cannot answer the pair. The base code is the path segment.
+_ER_API = "https://open.er-api.com/v6/latest"
 
 # Active ISO 4217 codes. A currency code is a fixed vocabulary, so it can be
 # checked before a request: without it any three-letter word ("the", "how")
@@ -83,6 +88,62 @@ async def get_weather(location: str) -> Dict[str, Any]:
         return {"error": f"weather lookup failed: {e}"}
 
 
+async def _frankfurter_rate(client: "httpx.AsyncClient", base: str, quote: str) -> dict[str, Any]:
+    """ECB reference rate. Serves ~30 currencies and 422s a base against itself."""
+    response = await client.get(
+        "https://api.frankfurter.app/latest",
+        params={"from": base, "to": quote},
+    )
+    if response.status_code != 200:
+        return {"error": f"frankfurter HTTP {response.status_code}"}
+
+    data = response.json()
+    rate = (data.get("rates") or {}).get(quote)
+    if rate is None:
+        return {"error": f"frankfurter has no rate for {base}->{quote}"}
+
+    return {
+        "base": base,
+        "quote": quote,
+        "rate": rate,
+        "rate_date": data.get("date"),
+        "source": "frankfurter.app (ECB reference rates, daily)",
+    }
+
+
+async def _er_api_rate(client: "httpx.AsyncClient", base: str, quote: str) -> dict[str, Any]:
+    """Wider-coverage key-free fallback for pairs the ECB does not publish.
+
+    Frankfurter answers HTTP 404 for a valid ISO code outside the ECB basket
+    (AED, PKR, ...), so an ordinary question like "USD to AED" failed with a
+    provider status instead of a rate. open.er-api.com covers 160+ currencies
+    and needs no key.
+    """
+    response = await client.get(f"{_ER_API}/{base}")
+    if response.status_code != 200:
+        return {"error": f"open.er-api HTTP {response.status_code}"}
+
+    data = response.json()
+    if data.get("result") != "success":
+        return {"error": f"open.er-api: {data.get('error-type') or 'no result'}"}
+    rate = (data.get("rates") or {}).get(quote)
+    if rate is None:
+        return {"error": f"open.er-api has no rate for {base}->{quote}"}
+
+    stamp = data.get("time_last_update_unix")
+    rate_date = None
+    if isinstance(stamp, (int, float)) and stamp:
+        rate_date = time.strftime("%Y-%m-%d", time.gmtime(stamp))
+
+    return {
+        "base": base,
+        "quote": quote,
+        "rate": rate,
+        "rate_date": rate_date,
+        "source": "open.er-api.com (daily reference rates)",
+    }
+
+
 async def get_exchange_rate(base: str, quote: str) -> Dict[str, Any]:
     """Exact reference exchange rate, or an error. Never a guess."""
     base = (base or "").strip().upper()
@@ -93,28 +154,27 @@ async def get_exchange_rate(base: str, quote: str) -> Dict[str, Any]:
         if code not in CURRENCY_CODES:
             return {"error": f"'{code}' is not a currency code (ISO 4217)"}
 
-    try:
-        async with httpx.AsyncClient(timeout=_TIMEOUT, headers=_UA,
-                                     follow_redirects=True) as client:
-            response = await client.get(
-                "https://api.frankfurter.app/latest",
-                params={"from": base, "to": quote},
-            )
-        if response.status_code != 200:
-            return {"error": f"fx provider HTTP {response.status_code}"}
-
-        data = response.json()
-        rate = (data.get("rates") or {}).get(quote)
-        if rate is None:
-            return {"error": f"no rate for {base}->{quote}"}
-
+    if base == quote:
+        # A currency against itself is 1.0 by definition. Frankfurter rejects
+        # that pair with HTTP 422, which read as a provider outage.
         return {
             "base": base,
             "quote": quote,
-            "rate": rate,
-            "rate_date": data.get("date"),
-            "source": "frankfurter.app (ECB reference rates, daily)",
+            "rate": 1.0,
+            "rate_date": None,
+            "source": "identity (same currency)",
         }
+
+    try:
+        async with httpx.AsyncClient(timeout=_TIMEOUT, headers=_UA,
+                                     follow_redirects=True) as client:
+            result = await _frankfurter_rate(client, base, quote)
+            if result.get("error"):
+                fallback = await _er_api_rate(client, base, quote)
+                if not fallback.get("error"):
+                    return fallback
+                result["error"] += f"; {fallback['error']}"
+            return result
     except Exception as e:
         logger.warning(f"fx lookup failed: {e}")
         return {"error": f"fx lookup failed: {e}"}
