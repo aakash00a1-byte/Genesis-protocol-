@@ -195,3 +195,52 @@ def test_the_verified_nvidia_model_is_routable():
     assert reasoning["qwen/qwen4-35b-a3b"] < min(
         reasoning["gemini-3.8-flash"], reasoning["gpt-4o"]
     )
+
+
+# --- 2026-12-31: the Groq entries, against Groq's own model table ------------
+#
+# Two defects, both found on that pass:
+#   * ``openai/gpt-oss-120b`` carried ``32768``/``4096``, which are the numbers
+#     in the *name* of the model it sat next to (``mixtral-8x7b-32768``), not
+#     Groq's. Groq publishes 131,072 context / 65,536 max completion for it, and
+#     OpenRouter lists the same id at 131,072.
+#   * ``mixtral-8x7b-32768`` was shut down on 03/20/25 (Groq's deprecations
+#     page). Groq's own recommended replacement, ``mistral-saba-24b``, is gone
+#     too, so the entry points at ``openai/gpt-oss-20b`` - the cheapest model
+#     Groq still lists for a developer key.
+#
+# Groq's ``/v1/models`` does not publish either limit and the key available to
+# this checkout is refused there (401 invalid_api_key), so the figures come from
+# console.groq.com/docs/models (CONTEXT WINDOW / MAX COMPLETION TOKENS).
+
+
+def test_groq_gpt_oss_120b_limits_come_from_groq():
+    entry = ScoringEngine.MODEL_CATALOG["openai/gpt-oss-120b"]
+    assert entry["context_window"] == 131072
+    assert entry["max_tokens"] == 65536
+    assert entry["pricing_usd_per_mtok"] == {"input": 0.33, "output": 0.71}
+
+
+@pytest.mark.parametrize("model", [
+    # shut down 03/20/25, and absent from Groq's current model table
+    "mixtral-8x7b-32768",
+    # the replacement Groq recommended for it, itself no longer served
+    "mistral-saba-24b",
+])
+def test_a_groq_model_that_was_shut_down_is_not_routable(model):
+    assert model not in ScoringEngine.MODEL_CATALOG
+
+
+def test_the_groq_replacement_carries_groqs_numbers():
+    entry = ScoringEngine.MODEL_CATALOG["openai/gpt-oss-20b"]
+    assert entry["provider"] == "groq"
+    assert entry["context_window"] == 131072
+    assert entry["max_tokens"] == 65536
+    assert entry["pricing_usd_per_mtok"] == {"input": 0.17, "output": 0.36}
+
+
+def test_the_groq_replacement_scores_for_the_intents_the_retired_one_did():
+    weights = ScoringEngine.INTENT_WEIGHTS
+    for intent, value in (("coding", 0.70), ("creative", 0.50), ("fast", 0.90)):
+        assert weights[intent]["openai/gpt-oss-20b"] == value, intent
+        assert "mixtral-8x7b-32768" not in weights[intent], intent

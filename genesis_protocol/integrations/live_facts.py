@@ -21,6 +21,21 @@ logger = get_logger("integrations.live_facts")
 _TIMEOUT = 15.0
 _UA = {"User-Agent": "Mozilla/5.0 (compatible; GenesisProtocol/1.0)"}
 
+# Active ISO 4217 codes. A currency code is a fixed vocabulary, so it can be
+# checked before a request: without it any three-letter word ("the", "how")
+# was sent as a currency and the provider answered HTTP 404.
+CURRENCY_CODES = frozenset("""
+AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB
+BRL BSD BTN BWP BYN BZD CAD CDF CHF CLP CNY COP CRC CUP CVE CZK DJF DKK DOP
+DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF
+IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK
+LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN
+NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF
+SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND
+TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XOF XPF YER
+ZAR ZMW ZWL
+""".split())
+
 # wttr.in "weather code" -> plain description. Only the codes we are likely to
 # see are mapped; anything else falls back to the raw code.
 _WMO = {
@@ -74,6 +89,9 @@ async def get_exchange_rate(base: str, quote: str) -> Dict[str, Any]:
     quote = (quote or "").strip().upper()
     if not base or not quote:
         return {"error": "need both a base and a quote currency"}
+    for code in (base, quote):
+        if code not in CURRENCY_CODES:
+            return {"error": f"'{code}' is not a currency code (ISO 4217)"}
 
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT, headers=_UA,
@@ -201,6 +219,25 @@ async def _coinbase_price(client: "httpx.AsyncClient", coin_id: str) -> Dict[str
     }
 
 
+def _resolve_coin(key: str) -> str:
+    """The provider's id for a coin name, so "shiba inu" reaches "shiba-inu".
+
+    A chat query names a coin the way a person does ("shiba inu"), while the
+    providers key on an id or a ticker. Without this the multi-word name was
+    passed through untouched, CoinGecko had no such id and Coinbase had no
+    ticker, so a real coin answered "no price".
+    """
+    for candidate in (key, key.replace(" ", "-"), key.replace(" ", "")):
+        if candidate in _CRYPTO_IDS:
+            return _CRYPTO_IDS[candidate]
+    first_word = key.split()[0] if key.split() else key
+    if first_word in _CRYPTO_IDS:
+        return _CRYPTO_IDS[first_word]
+    # CoinGecko ids are hyphenated slugs; an unknown coin is still asked for
+    # by its slug so a coin outside the map can resolve rather than fail early.
+    return key.replace(" ", "-")
+
+
 async def get_crypto_price(coin: str = "bitcoin") -> Dict[str, Any]:
     """Exact crypto price in INR and USD, or an error. Never a guess.
 
@@ -213,7 +250,7 @@ async def get_crypto_price(coin: str = "bitcoin") -> Dict[str, Any]:
     crypto question always ended in "price unavailable".
     """
     key = (coin or "").strip().lower()
-    coin_id = _CRYPTO_IDS.get(key, key)
+    coin_id = _resolve_coin(key) if key else ""
     if not coin_id:
         return {"error": "no coin given"}
 

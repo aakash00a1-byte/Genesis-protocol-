@@ -23,6 +23,13 @@ from genesis_protocol.utils.logger import get_logger
 
 logger = get_logger("ai.tools")
 
+# How long openhands_start_conversation waits for the first real assistant
+# message. Sandbox creation is not a reply: a live probe measured ~28s to
+# provision plus ~35s before the first message was readable, so a 30s window
+# returned "pending" on every first turn. The wait is bounded on purpose - the
+# tool reports "pending" rather than blocking a chat turn indefinitely.
+OPENHANDS_FIRST_REPLY_WAIT_S = 60.0
+
 
 class ToolResult:
     """Result from tool execution."""
@@ -631,10 +638,11 @@ class ToolSystem:
 
             # Sandbox creation is not an assistant reply. Wait for the first real
             # OpenHands message; later replies remain handled by the persistent
-            # collaboration worker. A live probe measured 28s to provision and
-            # another ~35s before the first message was readable, so a 30s window
-            # returned "pending" on every first turn.
-            deadline = asyncio.get_running_loop().time() + 60.0
+            # collaboration worker. The wait is bounded by a module constant so
+            # the ceiling can be exercised without a 60-second test.
+            deadline = (
+                asyncio.get_running_loop().time() + OPENHANDS_FIRST_REPLY_WAIT_S
+            )
             assistant_reply = None
             while asyncio.get_running_loop().time() < deadline:
                 try:
