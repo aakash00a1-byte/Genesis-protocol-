@@ -17,6 +17,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from .natural_language import OwnerIntent, interpret_owner_message
 from .work_orders import (
     WORK_HELP,
     WorkOrder,
@@ -29,11 +30,13 @@ from .work_orders import (
 
 __all__ = [
     "HELP_TEXT",
+    "OwnerIntent",
     "Update",
     "UpdateTransport",
     "WORK_HELP",
     "WorkOrder",
     "handle_command",
+    "interpret_owner_message",
     "is_tasks_command",
     "parse_command",
     "parse_work_order",
@@ -136,7 +139,7 @@ def render_list(items: list[Update]) -> str:
     for index, item in enumerate(items, start=1):
         lines.append(f"{index}. #{item.id}  [{item.priority:.2f}] {item.title}")
     lines.append("")
-    lines.append("Approve: /approve <id|number>   Reject: /reject <id|number>")
+    lines.append("Bolo '<number> merge kar do' ya '<number> reject kar do'.")
     return "\n".join(lines)
 
 

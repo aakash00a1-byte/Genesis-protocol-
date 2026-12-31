@@ -91,7 +91,7 @@ def work_orders_from_payload(items: Any) -> list[WorkOrder]:
 
 def render_work_orders(orders: list[WorkOrder]) -> str:
     if not orders:
-        return "Koi work order nahi hai. Naya order: /do <instruction>"
+        return "Koi work order nahi hai. Naya order seedha bata do."
     icon = {"queued": "🕓", "running": "⚙️", "done": "✅", "failed": "❌", "cancelled": "🚫"}
     lines = [f"{len(orders)} work order(s):"]
     for order in orders:
