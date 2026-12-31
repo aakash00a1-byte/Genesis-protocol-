@@ -95,6 +95,15 @@ def _fenced_body(query: str) -> str:
     return block.strip()
 
 
+def _price_text(value: float) -> str:
+    """A price formatted so a sub-unit amount is not collapsed to zero.
+
+    ``₹{v:,.0f}`` rendered SHIB (≈₹0.00028) as "₹0", which reads as a real
+    price of zero rather than a small one.
+    """
+    return f"{value:,.2f}" if value >= 1 else f"{value:.8f}".rstrip("0").rstrip(".")
+
+
 class GenesisAgent:
     """
     Autonomous AI Agent (v2) for Genesis Protocol.
@@ -1220,7 +1229,8 @@ class GenesisAgent:
             usd = data.get("price_usd")
             chg = data.get("change_24h_pct")
             coin = (data.get("coin") or "coin").replace("-", " ").title()
-            parts = [f"{coin}: ₹{inr:,.0f} / ${usd:,.2f}"] if inr is not None else [f"{coin}: price unavailable"]
+            usd_text = f"${_price_text(usd)}" if usd is not None else "USD unavailable"
+            parts = [f"{coin}: ₹{_price_text(inr)} / {usd_text}"] if inr is not None else [f"{coin}: price unavailable"]
             if chg is not None:
                 parts.append(f"24h change {chg:+.2f}%")
             parts.append(f"source: {data.get('source', 'coingecko')}")
