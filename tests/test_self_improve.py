@@ -1262,6 +1262,31 @@ def test_poll_until_ready_stops_at_its_wall_clock_ceiling(monkeypatch) -> None:
     assert slept and all(seconds == 3 for seconds in slept)
 
 
+def test_a_failed_start_reports_why_it_failed(monkeypatch) -> None:
+    """A bare "ERROR" hid a usage limit; the owner must see the API's reason."""
+    module = _load()
+    monkeypatch.setattr(module, "POLL_TIMEOUT_SECONDS", 10)
+    monkeypatch.setattr(module, "POLL_SECONDS", 3)
+    monkeypatch.setattr(module, "_safe_process_approvals", lambda: None)
+    monkeypatch.setattr(
+        module,
+        "_api",
+        lambda *a, **k: {
+            "status": "ERROR",
+            "detail": "Usage limit reached. Request a quota increase at /settings/quota",
+        },
+    )
+    logs: list[str] = []
+    notices: list[str] = []
+    monkeypatch.setattr(module, "_log", logs.append)
+    monkeypatch.setattr(module, "_notify", notices.append)
+    _fake_time(monkeypatch, module)
+
+    assert module.poll_until_ready({"id": "task-1"}) is None
+    assert any("Usage limit reached" in line for line in logs), logs
+    assert any("Usage limit reached" in notice for notice in notices), notices
+
+
 def test_wait_until_finished_stops_at_its_wall_clock_ceiling(monkeypatch) -> None:
     """A conversation that never finishes must not block past RUN_TIMEOUT_SECONDS."""
     module = _load()

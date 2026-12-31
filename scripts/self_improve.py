@@ -342,10 +342,15 @@ def poll_until_ready(start: dict) -> str | None:
             items = task.get("items") or [task]
             item = items[0] if items else {}
         status = str(item.get("status", "")).upper()
-        _log(f"start-task: {status or 'unknown'}")
+        detail = str(item.get("detail") or "").strip()
+        _log(f"start-task: {status or 'unknown'}{f' ({detail[:200]})' if detail else ''}")
         if item.get("app_conversation_id"):
             return item["app_conversation_id"]
         if status in {"ERROR", "FAILED", "CANCELLED"}:
+            # A bare "ERROR" sent the owner looking for a code bug when the
+            # account had simply hit its usage limit. Say what the API said.
+            if detail:
+                _notify(f"🧠 Genesis agent could not start a conversation: {detail[:300]}")
             return None
     _log("timed out waiting for the conversation to start")
     return None
