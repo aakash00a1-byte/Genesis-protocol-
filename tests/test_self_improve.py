@@ -601,6 +601,80 @@ def test_start_failure_is_transient_only_for_capacity_limits() -> None:
     assert not module.start_failure_is_transient("")
 
 
+def test_approve_with_no_pr_reports_the_work_order_queue(monkeypatch) -> None:
+    """The owner sent /do then /approve: "nothing pending" hid their own order."""
+    module = _load()
+
+    class _Transport:
+        def list_open(self):
+            return []
+
+        def approve(self, *a, **k):
+            return "should not be called"
+
+        reject = approve
+        status = approve
+
+    monkeypatch.setattr(module, "_incoming_commands", lambda: ["/approve"])
+    monkeypatch.setattr(module, "_transport", lambda: _Transport())
+    monkeypatch.setattr(module, "_clear_commands", lambda: None)
+    monkeypatch.setattr(
+        module,
+        "_space_tasks",
+        lambda: [{"id": "7", "instruction": "fix the loop", "state": "failed", "note": "Usage limit reached"}],
+    )
+    notices: list[str] = []
+    monkeypatch.setattr(module, "_notify", notices.append)
+
+    module.process_approvals()
+
+    assert notices, "the owner must get a reply"
+    reply = notices[0]
+    assert "Koi pending update nahi hai." in reply
+    assert "#7" in reply and "failed" in reply and "Usage limit reached" in reply, reply
+
+
+def test_approve_reply_is_untouched_when_a_pr_is_pending(monkeypatch) -> None:
+    """A real approval must not be padded with queue noise."""
+    module = _load()
+
+    class _Transport:
+        def list_open(self):
+            return [type("U", (), {"id": "5", "priority": 1.0, "title": "t"})()]
+
+        def approve(self, token, reason=""):
+            return "✅ merged #5"
+
+        reject = approve
+        status = approve
+
+    monkeypatch.setattr(module, "_incoming_commands", lambda: ["/approve 5"])
+    monkeypatch.setattr(module, "_transport", lambda: _Transport())
+    monkeypatch.setattr(module, "_clear_commands", lambda: None)
+    monkeypatch.setattr(module, "_space_tasks", lambda: [{"id": "7", "state": "failed"}])
+    notices: list[str] = []
+    monkeypatch.setattr(module, "_notify", notices.append)
+
+    module.process_approvals()
+
+    assert notices == ["✅ merged #5"], notices
+
+
+def test_work_orders_from_payload_normalises_the_queue(monkeypatch) -> None:
+    from genesis_protocol.updates import work_orders_from_payload
+
+    orders = work_orders_from_payload(
+        [
+            {"id": 12, "instruction": "do it", "state": ""},
+            {"id": "13", "instruction": "other"},
+            "junk",
+        ]
+    )
+    assert [o.id for o in orders] == ["12", "13"]
+    assert orders[0].state == "queued", "an empty state must not render as blank"
+    assert orders[1].state == "queued"
+
+
 def test_requeue_stuck_orders_requeues_only_running(monkeypatch) -> None:
     """Regression: an order left ``running`` by a dead run must be requeued.
 

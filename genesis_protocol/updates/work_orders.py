@@ -66,6 +66,29 @@ def is_tasks_command(text: str) -> bool:
     return isinstance(text, str) and bool(_TASKS_RE.match(text.strip()))
 
 
+def work_orders_from_payload(items: Any) -> list[WorkOrder]:
+    """Build orders from the queue's JSON so every channel renders the same.
+
+    The Space stores plain dicts and ids may be ints; rendering must not depend
+    on which side of the wire it happens.
+    """
+    orders: list[WorkOrder] = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        orders.append(
+            WorkOrder(
+                id=str(item.get("id", "")),
+                instruction=str(item.get("instruction", "")),
+                state=str(item.get("state") or "queued"),
+                pr=str(item.get("pr") or ""),
+                note=str(item.get("note") or ""),
+                created=str(item.get("created") or ""),
+            )
+        )
+    return orders
+
+
 def render_work_orders(orders: list[WorkOrder]) -> str:
     if not orders:
         return "Koi work order nahi hai. Naya order: /do <instruction>"
