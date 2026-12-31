@@ -67,6 +67,9 @@ class CouncilResult:
     consensus: float = 0.0
     total_latency_ms: int = 0
     error: str | None = None
+    #: True only when SYNTHESIS actually merged the members' answers. A
+    #: fallback to the chair's own answer is an answer, not a merge.
+    merged: bool = False
     #: How much the agreement is worth. ``is_evidence`` inside is always False:
     #: consensus is not truth. See ``ai/independence.py``.
     independence: dict | None = None
@@ -259,6 +262,7 @@ class LLMCouncil:
 
         winner: CouncilMember
         answer: str
+        merged_ok = False
         if strategy is CouncilStrategy.VOTE:
             winner = self._vote(ok)
             answer = winner.content
@@ -266,6 +270,7 @@ class LLMCouncil:
             await self._score_members(ok, query)
             chair = max(ok, key=lambda m: m.score)
             merged = await self._synthesize(chair, ok, messages, temperature, max_tokens)
+            merged_ok = merged is not None
             winner = merged or chair
             answer = winner.content
         else:  # BEST
@@ -280,7 +285,7 @@ class LLMCouncil:
         assessment = assess(members)
         logger.info(describe(assessment))
         return CouncilResult(True, strategy, answer=answer, winner=winner, members=members,
-                             consensus=consensus, total_latency_ms=total,
+                             consensus=consensus, total_latency_ms=total, merged=merged_ok,
                              independence=assessment.to_dict())
 
 
