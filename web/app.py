@@ -1105,16 +1105,40 @@ def _web_command_reply(message, user_id):
     """/do, /cancel and /tasks on the web channel, or None to reach the agent.
 
     Telegram parses these before the model. The web chat sent "/do Hello" to the
-    model, which refused it as a coding task instead of parking the order.
+    model, which refused it as a coding task instead of parking the order. The
+    same holds for plain language: "ye bug fix karo" is the same order, so both
+    channels read the same interpreter.
     """
     from genesis_protocol.agentic.policy import AgentPolicy
-    from genesis_protocol.updates import is_tasks_command, parse_work_order
+    from genesis_protocol.updates import (
+        interpret_owner_message,
+        is_tasks_command,
+        parse_work_order,
+    )
 
     text = (message or '').strip()
     work = parse_work_order(text)
     tasks = is_tasks_command(text)
     if work is None and not tasks:
-        return None
+        intent = interpret_owner_message(text) if not text.startswith('/') else None
+        if intent is None:
+            return None
+        if intent.verb == 'tasks':
+            tasks = True
+        elif intent.verb in {'do', 'cancel'}:
+            work = (intent.verb, intent.arg)
+        else:
+            # Approving is the merge gate. It stays an explicit act, and the
+            # web channel has no harness reply path, so say what to do instead
+            # of guessing.
+            if not AgentPolicy().is_owner(user_id):
+                return None
+            target = f" {intent.arg}" if intent.arg else ""
+            return (
+                f"Approve/reject ke liye PR number ke saath bhejo: "
+                f"approve {intent.arg or '<number>'} — ya Telegram par "
+                f"'{intent.verb}{target}' likh do."
+            )
     if not AgentPolicy().is_owner(user_id):
         return "🚫 Ye command sirf owner ke liye hai."
     if work is not None:
@@ -3553,7 +3577,7 @@ def _work_order_reply(verb, arg):
 
     if verb == 'do':
         if not arg:
-            return "Kya karwana hai? Bhejo: /do <instruction>", None
+            return "Kya karwana hai? Seedha bata do.", None
         order_id = f"{int(time.time() * 1000) % 100000000}"
         order = WorkOrder(
             id=order_id,
@@ -3576,7 +3600,7 @@ def _work_order_reply(verb, arg):
               for o in _read_task_queue() if isinstance(o, dict)]
     target = resolve_order(orders, arg)
     if target is None:
-        return f"Work order '{arg}' nahi mila. /tasks se dekho.", None
+        return f"Work order '{arg}' nahi mila. 'kitne kaam pending hain' puchh lo.", None
     _update_task(target.id, state='cancelled')
     return f"🚫 Work order #{target.id} cancel kar diya.", None
 
@@ -3843,6 +3867,38 @@ def telegram_webhook():
             return _handle_tasks_list(chat_id)
     except Exception as e:
         print(f"Work-order routing error: {e}")
+
+    # The owner talks; a slash is not required. "ye bug fix karo" is the same
+    # order as "/do ye bug fix karo". Only the owner is interpreted, and only
+    # when the message is not already a command: a stranger's "isko merge karo"
+    # is chat, and the merge gate stays an explicit act.
+    if is_admin and not text.startswith('/'):
+        intent = None
+        try:
+            from genesis_protocol.updates import interpret_owner_message
+
+            intent = interpret_owner_message(text)
+        except Exception as e:
+            print(f"Natural-language routing error: {e}")
+        if intent is not None:
+            if intent.verb == 'tasks':
+                return _handle_tasks_list(chat_id)
+            if intent.verb in {'do', 'cancel'}:
+                return _handle_work_order(chat_id, intent.verb, intent.arg)
+            if intent.verb in {'approve', 'reject'}:
+                # Parked for the harness, exactly as the slash command would be:
+                # this path reads an order, it never merges by itself.
+                try:
+                    _append_command(chat_id, intent.as_command())
+                except Exception as e:
+                    print(f"Command queue store error: {e}")
+                target = f" #{intent.arg}" if intent.arg else ""
+                _append_reply(
+                    chat_id,
+                    f"📨 Samajh gaya — {intent.verb}{target}. Harness ise apply karega "
+                    "aur result bhejega.",
+                )
+                return jsonify({'ok': True, 'queued': 'command', 'via': 'natural-language'})
 
     # Runtime, secret-free commands answered from the same source as
     # /api/identity and /api/capabilities, so Telegram and web agree. Placed
