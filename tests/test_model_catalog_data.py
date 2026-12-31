@@ -33,8 +33,8 @@ CATALOG = ScoringEngine.MODEL_CATALOG
     ("gpt-4.1-mini", "openai", 1047576, 32768),
     ("gpt-4.1", "openai", 1047576, 32768),
     ("gpt-5", "openai", 400000, 128000),
-    ("claude-sonnet-4-5", "claude", 1000000, 64000),
-    ("claude-opus-4-1", "claude", 200000, 32000),
+    ("claude-sonnet-5-6", "claude", 1000000, 128000),
+    ("claude-opus-5-6", "claude", 1000000, 128000),
     ("claude-haiku-4-5", "claude", 200000, 64000),
     ("gemini-3.5-flash", "gemini", 1048576, 65536),
     ("gemini-3.1-pro-preview", "gemini", 1048576, 65536),
@@ -61,8 +61,8 @@ def test_gemini_limits_match_googles_own_endpoint(model, context, max_tokens):
 @pytest.mark.parametrize("model,expected_input,expected_output", [
     ("gpt-4.1-mini", 0.40, 1.60),
     ("gpt-5", 1.25, 10.00),
-    ("claude-sonnet-4-5", 3.00, 15.00),
-    ("claude-opus-4-1", 15.00, 75.00),
+    ("claude-sonnet-5-6", 2.00, 10.00),
+    ("claude-opus-5-6", 4.00, 20.00),
     ("gemini-3.5-flash", 1.50, 9.00),
 ])
 def test_prices_are_recorded_per_million_tokens(model, expected_input, expected_output):
@@ -71,16 +71,16 @@ def test_prices_are_recorded_per_million_tokens(model, expected_input, expected_
 
 
 def test_every_new_entry_says_when_it_was_checked():
-    assert CATALOG_VERIFIED_ON == "2026-12-29"
+    assert CATALOG_VERIFIED_ON == "2026-12-31"
 
 
 @pytest.mark.parametrize("spelling,expected", [
     ("gpt-4.1-mini", "gpt-4.1-mini"),
     ("openai/gpt-4.1-mini", "gpt-4.1-mini"),
     ("gemini-2.5-flash", "gemini-2.5-flash"),
-    ("claude-sonnet-4.5", "claude-sonnet-4-5"),
-    ("claude-sonnet-4-5-20250929", "claude-sonnet-4-5"),
-    ("anthropic/claude-opus-4.1", "claude-opus-4-1"),
+    ("claude-sonnet-5.6", "claude-sonnet-5-6"),
+    ("claude-sonnet-5-6", "claude-sonnet-5-6"),
+    ("anthropic/claude-opus-5.6", "claude-opus-5-6"),
     ("gpt-4o-2024-11-20", "gpt-4o"),
 ])
 def test_lookup_understands_every_spelling_a_vendor_uses(spelling, expected):
@@ -100,7 +100,7 @@ def test_the_claude_provider_no_longer_defaults_to_a_retired_model():
     provider = ClaudeProvider()
     default = provider.get_default_model()
 
-    assert default == "claude-sonnet-4-5"
+    assert default == "claude-sonnet-5-6"
     assert catalog_lookup(default) is not None, "the default model has no catalog entry"
     for model in provider.get_models():
         assert catalog_lookup(model) is not None, f"{model} is not in the catalog"
@@ -116,7 +116,7 @@ def test_a_skipped_provider_still_shows_what_it_would_use():
             return False
 
         def get_default_model(self):
-            return "claude-sonnet-4-5"
+            return "claude-sonnet-5-6"
 
     from genesis_protocol.agentic.identity import describe_runtime
 
@@ -126,6 +126,6 @@ def test_a_skipped_provider_still_shows_what_it_would_use():
     entry = describe_runtime(_Chain())["providers"][0]
 
     assert entry["available"] is False
-    assert entry["would_use"] == "claude-sonnet-4-5"
+    assert entry["would_use"] == "claude-sonnet-5-6"
     assert entry["catalog"]["context_window"] == 1000000
-    assert entry["catalog"]["pricing_usd_per_mtok"] == {"input": 3.0, "output": 15.0}
+    assert entry["catalog"]["pricing_usd_per_mtok"] == {"input": 2.0, "output": 10.0}

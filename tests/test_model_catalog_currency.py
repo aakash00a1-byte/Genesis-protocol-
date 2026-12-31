@@ -286,3 +286,130 @@ def test_adding_inkling_2_mini_switches_no_default():
     assert NvidiaProvider.DEFAULT_MODEL != "thinkingmachines/inkling-2-mini"
     for intent, weights in ScoringEngine.INTENT_WEIGHTS.items():
         assert "thinkingmachines/inkling-2-mini" not in weights, intent
+
+
+# --- 2026-12-31: the Anthropic and OpenAI entries, against vendor status ------
+#
+# No Anthropic or OpenAI key exists in this checkout, so neither vendor's
+# ``/models`` endpoint could be asked (a request without one answers 401, which
+# says nothing about a model). Both vendors publish a model-status page instead,
+# and that is what was read on 2026-12-31:
+#
+#   * Anthropic's "Model deprecations" table lists every dated snapshot the
+#     catalog carried as Retired, with a retirement date, and only
+#     claude-haiku-4-5 / claude-sonnet-5-6 / claude-opus-5-6 as Active.
+#   * OpenAI's "Deprecations" page lists gpt-4-turbo as Shut down (2026-10-23,
+#     replacement gpt-5.6-sol) while gpt-4o, gpt-4o-mini, gpt-4.1, gpt-4.1-mini
+#     and gpt-5 still answer - the first four are Deprecated, shutdown
+#     2027-01-14, so they stay.
+#
+# A retired id answers 404, which reads exactly like a bad credential - the bug
+# this file already recorded once, when the provider default was
+# claude-3-5-sonnet-20241022. It had come back: the Claude provider's default was
+# claude-sonnet-4-5, retired a month earlier.
+
+RETIRED_2026_12_31 = [
+    # Anthropic's model-status table, with its retirement date.
+    ("claude-3-5-sonnet-20241022", "2025-10-28"),
+    ("claude-3-haiku-20240307", "2026-04-20"),
+    ("claude-sonnet-4-20250514", "2026-06-15"),
+    ("claude-opus-4-1", "2026-08-05"),        # claude-opus-4-1-20250805, retired
+    ("claude-sonnet-4-5", "2026-11-30"),      # claude-sonnet-4-5-20250929, retired
+    # OpenAI's deprecations page: shut down 2026-10-23.
+    ("gpt-4-turbo", "2026-10-23"),
+]
+
+ACTIVE_2026_12_31 = ["claude-haiku-4-5", "claude-sonnet-5-6", "claude-opus-5-6"]
+
+
+@pytest.mark.parametrize("model,retired_on", RETIRED_2026_12_31)
+def test_a_model_the_vendor_retired_is_not_routable(model, retired_on):
+    assert model not in ScoringEngine.MODEL_CATALOG, f"{model} retired {retired_on}"
+    assert catalog_lookup(model) is None
+
+
+@pytest.mark.parametrize("model", ACTIVE_2026_12_31)
+def test_the_active_claude_models_are_routable(model):
+    entry = ScoringEngine.MODEL_CATALOG[model]
+    assert entry["provider"] == "claude"
+
+
+@pytest.mark.parametrize("model,context,max_tokens,pricing", [
+    # Anthropic's own model table: 1M context, 128K output, $2/$10 and $4/$20.
+    # OpenRouter's list reports the same context, output and prices.
+    ("claude-sonnet-5-6", 1000000, 128000, {"input": 2.00, "output": 10.00}),
+    ("claude-opus-5-6", 1000000, 128000, {"input": 4.00, "output": 20.00}),
+    # Kept, and still Active on Anthropic's table (200K / 64K / $1/$5).
+    ("claude-haiku-4-5", 200000, 64000, {"input": 1.00, "output": 5.00}),
+])
+def test_the_active_claude_entries_carry_the_vendor_numbers(model, context, max_tokens, pricing):
+    entry = ScoringEngine.MODEL_CATALOG[model]
+    assert entry["context_window"] == context
+    assert entry["max_tokens"] == max_tokens
+    assert entry["pricing_usd_per_mtok"] == pricing
+
+
+@pytest.mark.parametrize("retired", [
+    "claude-sonnet-4-5",
+    "claude-sonnet-4-20250514",
+    "claude-3-5-sonnet-20241022",
+    "claude-3-haiku-20240307",
+    "gpt-4-turbo",
+])
+def test_a_retired_model_holds_no_intent_weight(retired):
+    """A weight on a retired id can only be spent on a 404."""
+    for intent, weights in ScoringEngine.INTENT_WEIGHTS.items():
+        assert retired not in weights, f"{intent} still weights {retired}"
+
+
+def test_the_retired_claude_weights_moved_to_the_successor():
+    """The strongest claude weights belonged to ids Anthropic had retired."""
+    weights = ScoringEngine.INTENT_WEIGHTS
+    assert weights["creative"]["claude-sonnet-5-6"] == 0.98
+    assert weights["reasoning"]["claude-sonnet-5-6"] == 0.92
+    assert weights["analysis"]["claude-sonnet-5-6"] == 0.95
+    assert weights["coding"]["claude-sonnet-5-6"] == 0.90
+    assert weights["long_context"]["claude-sonnet-5-6"] == 0.88
+    assert weights["vision"]["claude-sonnet-5-6"] == 0.85
+    # claude-3-haiku-20240307's fast weight belongs to the haiku still served.
+    assert weights["fast"]["claude-haiku-4-5"] == 0.85
+
+
+def test_the_retired_gpt_4_turbo_weights_moved_to_an_active_openai_model():
+    weights = ScoringEngine.INTENT_WEIGHTS
+    assert weights["coding"]["gpt-5"] == 0.90
+    assert weights["creative"]["gpt-5"] == 0.85
+
+
+def test_the_claude_provider_defaults_to_a_model_the_vendor_still_serves():
+    """The default is what a request without a model id is sent to."""
+    from genesis_protocol.ai.providers.claude_provider import ClaudeProvider
+
+    retired = {model for model, _ in RETIRED_2026_12_31}
+    provider = ClaudeProvider()
+    default = provider.get_default_model()
+
+    assert default not in retired
+    assert default == "claude-sonnet-5-6"
+    assert catalog_lookup(default) is not None
+    assert set(provider.get_models()) == set(ACTIVE_2026_12_31)
+
+
+def test_the_claude_config_names_only_models_the_vendor_still_serves():
+    """``ClaudeConfig`` carried three retired ids, including a dead default."""
+    from genesis_protocol.config import ClaudeConfig
+
+    retired = {model for model, _ in RETIRED_2026_12_31}
+    config = ClaudeConfig()
+    for field in ("default_model", "quality_model", "fast_model"):
+        model = getattr(config, field)
+        assert model not in retired, f"{field} names the retired {model}"
+        assert catalog_lookup(model) is not None, f"{field} has no catalog entry"
+
+
+def test_every_intent_weight_names_a_model_the_vendor_still_serves():
+    retired = {model for model, _ in RETIRED_2026_12_31}
+    offenders = {intent: sorted(set(weights) & retired)
+                 for intent, weights in ScoringEngine.INTENT_WEIGHTS.items()
+                 if set(weights) & retired}
+    assert offenders == {}
