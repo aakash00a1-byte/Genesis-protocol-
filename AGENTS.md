@@ -234,18 +234,38 @@ cycle with `workflow_dispatch` + `once: true`, or locally with
 `/approve` commands without starting a cycle. `--dry-run` prints the task prompt
 without touching the network.
 
-**A landed topic is not a free topic.** Verified 2026-12-31: five agent PRs
-arrived where the same change appeared up to four times (#345 subset #346
-subset #347 subset #349, file-for-file blob-identical). Two causes, both fixed
-in #351. `get_patch()` formatted the patch against the sandbox's *local* `main`,
-which is the clone made when the conversation started, so commits merged in the
-meantime came back inside the patch; it now fetches `origin/<base>` first and
-falls back to the local ref only when that fetch fails. And `choose_topic()`
-only skipped focuses with an *open* PR, so a merged focus was re-proposed on
-the next cycle; merged PR titles from the last 14 days are now part of the taken
-set (`merged_topic_slugs()`). When triaging a stack of agent PRs, compare blob
-SHAs (`git rev-parse <branch>:<path>`) before merging any of them: the cheaper
-answer is usually to merge the superset and close the rest.
+**A landed topic is not a free topic.** Verified 2026-12-31: two stacks of
+agent PRs arrived where each one was a superset of the last (#345 ⊂ #346 ⊂ #347
+⊂ #349, file-for-file blob-identical; then #357 ⊂ #358 ⊂ #359 ⊂ #360 ⊂ #361 ⊂
+#362, one file growing to ten). Three causes, all fixed:
+
+1. `get_patch()` formatted the patch against the sandbox's *local* `main`, which
+   is the clone made when the conversation started, so commits merged in the
+   meantime came back inside the patch (#351).
+2. `choose_topic()` only skipped focuses with an *open* PR, so a merged focus
+   was re-proposed on the next cycle; merged PR titles from the last 14 days are
+   now part of the taken set (`merged_topic_slugs()`, #351).
+3. The sandbox **workspace outlives the conversation**, so a cycle starts on
+   whatever the previous cycle committed and could not push. Those commits are
+   not in `origin/main`, so `format-patch origin/main..HEAD` legitimately
+   included them. `get_patch()` now drops every commit that some `origin/*` ref
+   already holds (`git rev-list --remotes` after a `fetch --prune`, plus the
+   open-PR branches for a ref that never reached the remote) and starts the
+   patch at the first commit that is actually new (#363, #365). This also covers
+   the squash merge: it rewrites the SHA, so the workspace copy stops being an
+   ancestor of `origin/main` and replaying it produced a patch that could not
+   apply at all.
+
+When triaging a stack of agent PRs, compare blob SHAs (`git rev-parse
+<branch>:<path>`) before merging any of them: the cheaper answer is usually to
+rebase the superset onto `main`, verify it, merge it, and close the rest as
+contained.
+
+**A bare `start-task: ERROR` is an account limit, not a bug.** The OpenHands
+start-task response carries a `detail`; when it says `Usage limit reached`, no
+conversation can start until the quota resets or is raised, and every cycle in
+the run will fail the same way. `poll_until_ready()` now logs and notifies the
+detail (#366). Read that line before hunting for a defect in the loop.
 
 ## Approval gate (owner approves, then it pushes and deploys)
 `genesis_protocol/updates/` is the only path to `main`. An agent PR is inert
