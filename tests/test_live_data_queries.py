@@ -118,3 +118,95 @@ def test_a_multi_word_coin_still_has_a_fallback_ticker():
 
 def test_an_empty_coin_is_still_refused():
     assert "error" in asyncio.run(live_facts.get_crypto_price(""))
+
+
+class _FxResponse:
+    def __init__(self, status_code, payload=None):
+        self.status_code = status_code
+        self._payload = payload or {}
+
+    def json(self):
+        return self._payload
+
+
+class _FxClient:
+    """Answers per host so the ECB provider and its fallback differ."""
+
+    def __init__(self, frankfurter, er_api):
+        self._frankfurter = frankfurter
+        self._er_api = er_api
+        self.urls = []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    async def get(self, url, **kwargs):
+        self.urls.append(url)
+        if "frankfurter" in url:
+            return self._frankfurter
+        if "er-api" in url:
+            return self._er_api
+        raise AssertionError(f"unexpected url {url}")
+
+
+def test_a_currency_against_itself_is_one_not_a_provider_error():
+    """Frankfurter answers 422 for USD->USD, which read as a provider outage."""
+
+    class _Exploding:
+        def __init__(self, *a, **k):
+            raise AssertionError("a same-currency rate needs no request")
+
+    with patch.object(live_facts.httpx, "AsyncClient", _Exploding):
+        result = asyncio.run(live_facts.get_exchange_rate("USD", "usd "))
+
+    assert result["rate"] == 1.0
+    assert "error" not in result
+
+
+def test_a_pair_the_ecb_does_not_publish_uses_the_wide_fallback():
+    """AED is a valid ISO code outside the ECB basket: 404, not a rate."""
+    client = _FxClient(
+        _FxResponse(404),
+        _FxResponse(200, {
+            "result": "success",
+            "rates": {"AED": 3.6725},
+            "time_last_update_unix": 1798675351,
+        }),
+    )
+    with patch.object(live_facts.httpx, "AsyncClient", return_value=client):
+        result = asyncio.run(live_facts.get_exchange_rate("USD", "AED"))
+
+    assert result["rate"] == 3.6725
+    assert result["rate_date"] == "2026-12-31"
+    assert "open.er-api" in result["source"]
+    assert any("frankfurter" in u for u in client.urls)
+
+
+def test_both_fx_providers_failing_is_an_error_never_a_number():
+    client = _FxClient(
+        _FxResponse(404),
+        _FxResponse(200, {"result": "error", "error-type": "unsupported-code"}),
+    )
+    with patch.object(live_facts.httpx, "AsyncClient", return_value=client):
+        result = asyncio.run(live_facts.get_exchange_rate("USD", "AED"))
+
+    assert "rate" not in result
+    assert "frankfurter HTTP 404" in result["error"]
+    assert "open.er-api" in result["error"]
+
+
+def test_the_ecb_rate_still_wins_when_it_can_answer():
+    """The fallback must not shadow the reference rate on a covered pair."""
+    client = _FxClient(
+        _FxResponse(200, {"rates": {"INR": 93.68}, "date": "2026-12-30"}),
+        _FxResponse(200, {"result": "success", "rates": {"INR": 93.77}}),
+    )
+    with patch.object(live_facts.httpx, "AsyncClient", return_value=client):
+        result = asyncio.run(live_facts.get_exchange_rate("USD", "INR"))
+
+    assert result["rate"] == 93.68
+    assert "frankfurter" in result["source"]
+    assert not any("er-api" in u for u in client.urls)
