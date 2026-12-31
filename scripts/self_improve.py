@@ -37,6 +37,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import UTC, datetime
 
 # The approval package (genesis_protocol) lives at the repository root. When
 # this file runs as `python3 scripts/self_improve.py`, Python puts scripts/ on
@@ -407,10 +408,20 @@ def get_patch(app_id: str) -> str | None:
         return None
     base, key = conn
     workdir = f"/workspace/project/{REPO.split('/')[-1]}"
+    # The sandbox clones the repository once per conversation, so its local
+    # `main` can be older than the branch this patch lands on. Formatting
+    # against that stale ref puts commits that are already merged back into the
+    # patch, which is how the same change reached main twice (#345-#349).
+    ref = f"origin/{BRANCH}"
     try:
-        patch = _sandbox_bash(base, key, f"cd {workdir} && git format-patch {BRANCH}..HEAD --stdout")
+        _sandbox_bash(base, key, f"cd {workdir} && git fetch --quiet origin {BRANCH}")
+    except Exception as exc:  # noqa: BLE001 - a stale ref is better than no patch
+        _log(f"could not refresh the sandbox base: {type(exc).__name__}")
+        ref = BRANCH
+    try:
+        patch = _sandbox_bash(base, key, f"cd {workdir} && git format-patch {ref}..HEAD --stdout")
         if not patch.strip():
-            patch = _sandbox_bash(base, key, f"cd {workdir} && git diff {BRANCH}...HEAD")
+            patch = _sandbox_bash(base, key, f"cd {workdir} && git diff {ref}...HEAD")
     except Exception as exc:  # noqa: BLE001
         _log(f"could not read the patch from the sandbox: {type(exc).__name__}")
         return None
@@ -465,6 +476,40 @@ def choose_topic(index: int, taken_slugs: set[str] | None = None) -> str:
         if topic and _slug(topic) not in taken:
             return topic
     return candidates[0] or TOPICS[index % len(TOPICS)]
+
+
+def merged_topic_slugs(days: int = 14) -> set[str]:
+    """Slugs of topics that already landed on the base branch.
+
+    ``choose_topic`` only knew about open pull requests, so a topic that had
+    been merged was free to be proposed again on the next cycle. The agent then
+    redid work that was already on ``main`` and the patch carried it a second
+    time; the duplicate stack #345-#349 was that, not five separate ideas.
+    """
+    try:
+        pulls = _github(
+            "GET",
+            f"/repos/{REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=60",
+        )
+    except RuntimeError as exc:
+        _log(f"could not read merged PRs; treating no topic as landed: {exc}")
+        return set()
+    cutoff = datetime.now(UTC).timestamp() - days * 86400
+    slugs: set[str] = set()
+    for pr in pulls if isinstance(pulls, list) else []:
+        merged_at = str(pr.get("merged_at") or "")
+        if not merged_at:
+            continue
+        try:
+            when = datetime.fromisoformat(merged_at.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            continue
+        if when < cutoff:
+            continue
+        title = str(pr.get("title", "")).removeprefix("chore(agent): ").strip()
+        if title:
+            slugs.add(_slug(title))
+    return slugs
 
 
 def _space_headers() -> dict[str, str]:
@@ -1151,6 +1196,8 @@ def run_cycle(index: int) -> None:
         str(p.get("head", {}).get("ref", "")).removeprefix("agent/self-improve-")
         for p in waiting
     }
+    # A merged topic is done, not free: proposing it again re-does landed work.
+    taken |= merged_topic_slugs()
     topic = choose_topic(index, taken)
     _log(f"cycle {index}: {topic}")
     try:
