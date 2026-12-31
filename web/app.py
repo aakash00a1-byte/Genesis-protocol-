@@ -3583,11 +3583,9 @@ def _work_order_reply(verb, arg):
 
 def _tasks_reply():
     """Read-only list of parked work orders, in the same words on every channel."""
-    from genesis_protocol.updates import WorkOrder, render_work_orders
+    from genesis_protocol.updates import render_work_orders, work_orders_from_payload
 
-    orders = [WorkOrder(**{k: o.get(k, '') for k in ('id', 'instruction', 'state', 'pr', 'note', 'created')})
-              for o in _read_task_queue() if isinstance(o, dict)]
-    return render_work_orders(orders)
+    return render_work_orders(work_orders_from_payload(_read_task_queue()))
 
 
 def _handle_work_order(chat_id, verb, arg):

@@ -922,6 +922,23 @@ def _clear_commands() -> None:
         pass
 
 
+NO_UPDATE_REPLY = "Koi pending update nahi hai."
+
+
+def _work_order_state() -> str:
+    """The owner's /do queue, rendered exactly as /tasks renders it.
+
+    ``/approve`` only looks at pull requests, so an owner who sent ``/do`` and
+    then ``/approve`` was told "nothing pending" and had no way to see that the
+    order existed, or that it had failed.
+    """
+    try:
+        from genesis_protocol.updates import render_work_orders, work_orders_from_payload
+    except Exception:  # noqa: BLE001 - a missing package must not break approvals
+        return ""
+    return render_work_orders(work_orders_from_payload(_space_tasks()))
+
+
 def process_approvals() -> None:
     """Apply any ``/approve`` or ``/reject`` the owner has sent.
 
@@ -952,6 +969,10 @@ def process_approvals() -> None:
             continue
         reply = handle_command(text, transport)
         if reply is not None:
+            if reply.strip() == NO_UPDATE_REPLY:
+                queue_state = _work_order_state()
+                if queue_state:
+                    reply = f"{reply}\n\n{queue_state}"
             _log(f"approval: {text[:40]} -> {reply.splitlines()[0]}")
             _notify(reply)
     _clear_commands()

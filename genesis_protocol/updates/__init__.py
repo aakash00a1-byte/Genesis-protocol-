@@ -24,6 +24,7 @@ from .work_orders import (
     parse_work_order,
     render_work_orders,
     resolve_order,
+    work_orders_from_payload,
 )
 
 __all__ = [
@@ -40,6 +41,7 @@ __all__ = [
     "render_work_orders",
     "resolve",
     "resolve_order",
+    "work_orders_from_payload",
 ]
 
 
