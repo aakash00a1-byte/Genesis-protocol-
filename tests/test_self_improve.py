@@ -361,6 +361,36 @@ def test_the_patch_drops_commits_an_open_pr_already_carries(monkeypatch) -> None
     assert not any("format-patch origin/main..HEAD" in c for c in commands), commands
 
 
+def test_a_commit_already_pushed_is_dropped_even_when_no_pr_lists_it(monkeypatch) -> None:
+    """A squash merge rewrites the SHA, so the branch is the only trace left.
+
+    Without this the workspace keeps replaying commits whose content is already
+    on main, and the patch cannot apply at all.
+    """
+    module = _load()
+    commands: list[str] = []
+    monkeypatch.setattr(module, "_agent_server", lambda app_id: ("http://sandbox", "key"))
+
+    def fake_bash(base, key, command):
+        commands.append(command)
+        if "rev-list --reverse" in command:
+            return "old11111\nnew22222\n"
+        if "rev-list --remotes" in command:
+            return "old11111\n"
+        if "rev-parse new22222^" in command:
+            return "old11111\n"
+        if "format-patch" in command:
+            return "From abc Mon Sep 17 00:00:00 2001\nSubject: [PATCH] new\n"
+        return ""
+
+    monkeypatch.setattr(module, "_sandbox_bash", fake_bash)
+    monkeypatch.setattr(module, "_github", lambda *a, **k: [])
+    patch = module.get_patch("app-1")
+
+    assert patch and "Subject: [PATCH] new" in patch
+    assert any("format-patch old11111..HEAD" in c for c in commands), commands
+
+
 def test_a_cycle_with_nothing_new_opens_no_pr(monkeypatch) -> None:
     """Every commit is already on an open PR: landing it again is the duplicate."""
     module = _load()
