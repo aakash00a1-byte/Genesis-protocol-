@@ -684,7 +684,106 @@ class TestCryptoProviderParsesFlatKeys:
             data = asyncio.run(live_facts.get_crypto_price("bitcoin"))
 
         assert data["price_usd"] == 67175.845
-        assert data["price_inr"] == round(67175.845 * 94.25)
+        assert data["price_inr"] == pytest.approx(67175.845 * 94.25, abs=0.01)
+
+
+class TestCryptoFallbackKeepsSubRupeePrecision:
+    """A whole-rupee round turned a sub-rupee coin into a price of ₹0.
+
+    Probed live on 2026-12-31: CoinGecko was answering HTTP 429, so the
+    Coinbase fallback was the path in use for every query. Its
+    ``round(usd * rate)`` reported ``price_inr: 0`` for SHIB while the USD
+    price was 3.04e-06 - an invented zero standing in for a real price.
+    """
+
+    def _fallback(self, coin: str, usd: str):
+        import asyncio
+        from unittest.mock import patch
+
+        from genesis_protocol.integrations import live_facts
+
+        class _Resp:
+            status_code = 200
+
+            def __init__(self, payload): self._p = payload
+
+            def json(self): return self._p
+
+        class _Client:
+            async def __aenter__(self): return self
+            async def __aexit__(self, *a): return False
+
+            async def get(self, url, **k):
+                if "coinbase" in url:
+                    return _Resp({"data": {"amount": usd}})
+                return _Resp({"rates": {"INR": 93.68}})
+
+        with patch.object(live_facts.httpx, "AsyncClient", return_value=_Client()):
+            return asyncio.run(live_facts.get_crypto_price(coin))
+
+    def test_sub_rupee_coin_is_not_rounded_to_zero(self):
+        data = self._fallback("shiba-inu", "0.00000304")
+        assert data["price_usd"] == pytest.approx(0.00000304)
+        assert data["price_inr"] == pytest.approx(0.00000304 * 93.68)
+
+    def test_rupee_price_keeps_its_paise(self):
+        data = self._fallback("dogecoin", "0.047")
+        assert data["price_inr"] == pytest.approx(0.047 * 93.68, abs=0.01)
+
+    def test_a_missing_fx_rate_is_not_invented(self):
+        import asyncio
+        from unittest.mock import patch
+
+        from genesis_protocol.integrations import live_facts
+
+        class _Resp:
+            def __init__(self, code, payload): self.status_code, self._p = code, payload
+
+            def json(self): return self._p
+
+        class _Client:
+            async def __aenter__(self): return self
+            async def __aexit__(self, *a): return False
+
+            async def get(self, url, **k):
+                if "coinbase" in url:
+                    return _Resp(200, {"data": {"amount": "0.00000304"}})
+                return _Resp(503, {})
+
+        with patch.object(live_facts.httpx, "AsyncClient", return_value=_Client()):
+            data = asyncio.run(live_facts.get_crypto_price("shiba-inu"))
+
+        assert data["price_inr"] is None
+        assert data["price_usd"] == pytest.approx(0.00000304)
+
+
+class TestCryptoPriceRenderingKeepsSubRupeePrecision:
+    """The chat renderer used ``₹{inr:,.0f}``, so every cheap coin read ₹0."""
+
+    def test_sub_rupee_price_is_rendered(self):
+        text = _agent()._format_tool_data(
+            "get_crypto_price",
+            {"coin": "shiba-inu", "price_inr": 0.00028478, "price_usd": 0.00000304,
+             "source": "coinbase.com spot (USD) + frankfurter.app FX"},
+        )
+        assert "₹0.00028478" in text
+        assert "$0.00000304" in text
+
+    def test_a_normal_price_still_renders_with_paise(self):
+        text = _agent()._format_tool_data(
+            "get_crypto_price",
+            {"coin": "bitcoin", "price_inr": 4684832.13, "price_usd": 50008.88,
+             "source": "coingecko.com (spot price, live)"},
+        )
+        assert "₹4,684,832.13" in text
+        assert "$50,008.88" in text
+
+    def test_missing_prices_are_reported_not_rendered(self):
+        text = _agent()._format_tool_data(
+            "get_crypto_price",
+            {"coin": "bitcoin", "price_inr": None, "price_usd": 50008.88},
+        )
+        assert "price unavailable" in text
 
 
 class TestCryptoQueriesReachAutonomousMode:

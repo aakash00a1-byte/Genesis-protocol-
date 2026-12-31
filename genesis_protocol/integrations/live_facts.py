@@ -183,9 +183,16 @@ async def _coinbase_price(client: "httpx.AsyncClient", coin_id: str) -> Dict[str
     )
     rate = ((fx.json().get("rates") or {}) if fx.status_code == 200 else {}).get("INR")
 
+    price_inr = None
+    if rate:
+        inr = usd * rate
+        # Rounding to whole rupees turned a sub-rupee coin into "₹0", which
+        # reads as a real price. Keep the precision such a coin needs.
+        price_inr = round(inr, 2) if inr >= 1 else inr
+
     return {
         "coin": coin_id,
-        "price_inr": round(usd * rate) if rate else None,
+        "price_inr": price_inr,
         "price_usd": usd,
         "change_24h_pct": None,
         "market_cap_inr": None,
