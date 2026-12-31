@@ -557,6 +557,50 @@ def test_process_approvals_no_commands_is_noop(monkeypatch) -> None:
     assert called["clear"] is False
 
 
+def test_a_usage_limit_requeues_the_order_instead_of_burning_it(monkeypatch) -> None:
+    """The owner's /do must survive an account limit; that is not their fault."""
+    module = _load()
+    monkeypatch.setattr(module, "API_KEY", "key")
+    monkeypatch.setattr(module, "_space_tasks", lambda: [{"id": "9", "state": "queued", "instruction": "fix it"}])
+    patched: list[dict] = []
+    monkeypatch.setattr(module, "_space_patch_task", lambda order_id, **kw: patched.append({"id": order_id, **kw}))
+    monkeypatch.setattr(module, "_notify", lambda *a, **k: None)
+    monkeypatch.setattr(module, "start_conversation_for_work", lambda instruction: {"id": "task-1"})
+
+    def no_start(start):
+        module.START_DETAIL = "Usage limit reached. Request a quota increase at /settings/quota"
+        return None
+
+    monkeypatch.setattr(module, "poll_until_ready", no_start)
+
+    assert module.process_work_orders() == 1
+    assert {"id": "9", "state": "queued", "note": "waiting for capacity"} in patched, patched
+    assert not any(p.get("state") == "failed" for p in patched), patched
+
+
+def test_a_real_start_failure_still_fails_the_order(monkeypatch) -> None:
+    """No detail and no limit marker means the order really cannot run."""
+    module = _load()
+    monkeypatch.setattr(module, "API_KEY", "key")
+    monkeypatch.setattr(module, "_space_tasks", lambda: [{"id": "9", "state": "queued", "instruction": "fix it"}])
+    patched: list[dict] = []
+    monkeypatch.setattr(module, "_space_patch_task", lambda order_id, **kw: patched.append({"id": order_id, **kw}))
+    monkeypatch.setattr(module, "_notify", lambda *a, **k: None)
+    monkeypatch.setattr(module, "start_conversation_for_work", lambda instruction: None)
+    monkeypatch.setattr(module, "START_DETAIL", "HTTP 401: invalid key", raising=False)
+
+    assert module.process_work_orders() == 1
+    assert {"id": "9", "state": "failed", "note": "could not start agent"} in patched, patched
+
+
+def test_start_failure_is_transient_only_for_capacity_limits() -> None:
+    module = _load()
+    assert module.start_failure_is_transient("Usage limit reached")
+    assert module.start_failure_is_transient("429 Too Many Requests")
+    assert not module.start_failure_is_transient("HTTP 401: invalid key")
+    assert not module.start_failure_is_transient("")
+
+
 def test_requeue_stuck_orders_requeues_only_running(monkeypatch) -> None:
     """Regression: an order left ``running`` by a dead run must be requeued.
 

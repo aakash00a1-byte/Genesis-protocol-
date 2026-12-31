@@ -311,6 +311,25 @@ def start_conversation(topic: str) -> dict:
     return _api("POST", "/api/v1/app-conversations", payload)  # type: ignore[return-value]
 
 
+START_DETAIL = ""
+TRANSIENT_START_MARKERS = (
+    "usage limit",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "temporarily",
+    "overloaded",
+    "429",
+    "503",
+)
+
+
+def start_failure_is_transient(detail: str) -> bool:
+    """An account limit is not the order's fault: retry it, do not burn it."""
+    text = (detail or "").lower()
+    return any(marker in text for marker in TRANSIENT_START_MARKERS)
+
+
 def _conversation(app_id: str) -> dict:
     resp = _api("GET", f"/api/v1/app-conversations?ids={app_id}")
     if isinstance(resp, list):
@@ -320,6 +339,8 @@ def _conversation(app_id: str) -> dict:
 
 
 def poll_until_ready(start: dict) -> str | None:
+    global START_DETAIL
+    START_DETAIL = ""
     app_id = start.get("app_conversation_id")
     if app_id:
         return app_id
@@ -343,6 +364,8 @@ def poll_until_ready(start: dict) -> str | None:
             item = items[0] if items else {}
         status = str(item.get("status", "")).upper()
         detail = str(item.get("detail") or "").strip()
+        if detail:
+            START_DETAIL = detail
         _log(f"start-task: {status or 'unknown'}{f' ({detail[:200]})' if detail else ''}")
         if item.get("app_conversation_id"):
             return item["app_conversation_id"]
@@ -652,6 +675,23 @@ def _space_patch_task(order_id: str, **changes) -> None:
     )
 
 
+def _fail_or_requeue(order_id: str, note: str) -> None:
+    """A transient start failure keeps the owner's order; a real one fails it.
+
+    Marking the order ``failed`` because the account was out of quota threw the
+    owner's ``/do`` away for a reason that fixes itself.
+    """
+    if start_failure_is_transient(START_DETAIL):
+        _space_patch_task(order_id, state="queued", note="waiting for capacity")
+        _notify(
+            f"⏳ Work order #{order_id} requeued: {START_DETAIL[:200]}\n"
+            "It will run on a later cycle."
+        )
+        return
+    _space_patch_task(order_id, state="failed", note=note)
+    _notify(f"⚠️ Work order #{order_id}: {note}.")
+
+
 def process_work_orders() -> int:
     """Run any queued owner order as an OpenHands conversation, then open a PR.
 
@@ -677,12 +717,15 @@ def process_work_orders() -> int:
         try:
             start = start_conversation_for_work(instruction)
             if start is None:
-                _space_patch_task(order_id, state="failed", note="could not start agent")
-                _notify(f"⚠️ Work order #{order_id}: agent start nahi ho paya.")
+                _fail_or_requeue(order_id, "could not start agent")
                 handled += 1
                 continue
             app_id = poll_until_ready(start)
-            if not app_id or not wait_until_finished(app_id):
+            if not app_id:
+                _fail_or_requeue(order_id, "agent did not start")
+                handled += 1
+                continue
+            if not wait_until_finished(app_id):
                 _space_patch_task(order_id, state="failed", note="agent did not finish")
                 _notify(f"⚠️ Work order #{order_id}: agent finish nahi hua.")
                 handled += 1
@@ -750,6 +793,8 @@ def start_conversation_for_work(instruction: str) -> dict | None:
         return _api("POST", "/api/v1/app-conversations", payload)  # type: ignore[return-value]
     except RuntimeError as exc:
         _log(f"could not start work conversation: {exc}")
+        global START_DETAIL
+        START_DETAIL = str(exc)
         return None
 
 
