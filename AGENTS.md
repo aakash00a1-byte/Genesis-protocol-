@@ -670,6 +670,17 @@ stays on old code, which is how the "hello" fix appeared not to work.
   queued -> running -> done/failed via `PATCH /api/telegram/tasks`; a `running`
   order left by a dead run is requeued at loop start (`_requeue_stuck_orders`).
   An order still only opens a PR — nothing merges without `/approve`.
+  - **A slash is not required.** `genesis_protocol/updates/natural_language.py`
+    (`interpret_owner_message`) reads one owner sentence into the same intent,
+    and both channels call it: the Telegram webhook and `_web_command_reply`.
+    "ye bug fix karo" is `/do`, "kitne pr pending hain" is `/tasks`,
+    "369 merge kar do" is `/approve 369`. What it refuses to do is the point:
+    a message becomes an order only with a work verb and no negation ("aisa mat
+    karo" is a complaint), status wording beats work wording ("check karo kitne
+    pr hain" is a question), chat returns `None` and reaches the agent, and a
+    non-owner is never interpreted. `merge kar do` is *parked* for the harness,
+    never applied by the router — the merge gate keeps its verification.
+    Contract: `tests/test_natural_language_commands.py`.
   Debug with `python3 scripts/self_improve.py --tasks-only`.
 - **The Telegram webhook is registered from GitHub Actions.** HF free tier
   blocks egress to `api.telegram.org`, so the Space's `setWebhook` times out.
