@@ -104,6 +104,52 @@ def _price_text(value: float) -> str:
     return f"{value:,.2f}" if value >= 1 else f"{value:.8f}".rstrip("0").rstrip(".")
 
 
+# ISO codes that are also ordinary English words. A question says "the", "how"
+# or "top" far more often than it asks for the Tongan paʻanga, so such a token
+# only counts as a currency when the user wrote it in capitals.
+_ENGLISH_WORD_CODES = frozenset({
+    "all", "bam", "bob", "cup", "dop", "gel", "mad", "mop", "pen", "sos",
+    "top", "try",
+})
+
+# Currency words -> ISO code, for a query that names the money, not the code.
+_CURRENCY_NAMES = {
+    "dollar": "USD", "rupee": "INR", "euro": "EUR", "pound": "GBP",
+    "yen": "JPY",
+}
+
+
+def _currency_candidates(query: str) -> List[str]:
+    """Currencies named by a query, in the order they appear.
+
+    Order matters: "euro to rupee" asks for EUR->INR, and the old version read
+    the pair from a dict's order, so it answered the reciprocal. A three-letter
+    word was also taken as a code, so "what is the exchange rate of euro to
+    rupee" asked the provider for THE->INR and got HTTP 404.
+    """
+    from genesis_protocol.integrations.live_facts import CURRENCY_CODES
+
+    found: List[tuple] = []
+    for match in re.finditer(r"\b[A-Z]{3}\b", query, re.I):
+        code = match.group(0).upper()
+        if code not in CURRENCY_CODES:
+            continue
+        if code.lower() in _ENGLISH_WORD_CODES and match.group(0) != code:
+            continue
+        found.append((match.start(), code))
+    lower = query.lower()
+    for word, code in _CURRENCY_NAMES.items():
+        position = lower.find(word)
+        if position != -1:
+            found.append((position, code))
+
+    ordered: List[str] = []
+    for _, code in sorted(found):
+        if code not in ordered:
+            ordered.append(code)
+    return ordered
+
+
 class GenesisAgent:
     """
     Autonomous AI Agent (v2) for Genesis Protocol.
@@ -1164,13 +1210,7 @@ class GenesisAgent:
 
 
         if tool_name == "get_exchange_rate":
-            codes = re.findall(r"\b[A-Z]{3}\b", query.upper())
-            # Fall back to well-known currency words when no ISO code is present.
-            names = {"dollar": "USD", "rupee": "INR", "euro": "EUR",
-                     "pound": "GBP", "yen": "JPY"}
-            for word, code in names.items():
-                if word in query.lower() and code not in codes:
-                    codes.append(code)
+            codes = _currency_candidates(query)
             base = codes[0] if codes else "USD"
             quote = next((c for c in codes[1:] if c != base), "INR")
             return {"base": base, "quote": quote}
