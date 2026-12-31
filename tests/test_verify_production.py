@@ -6,6 +6,7 @@ file-parity check that calls a missing copy a match.
 """
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -134,6 +135,56 @@ def test_a_missing_copy_is_unverified_not_a_match(monkeypatch):
     checks = vp.check_file_parity("a" * 40, "token")
 
     assert checks[0].status == vp.UNVERIFIED
+
+
+# ------------------------------------------------- capabilities honesty
+
+
+def _payload_responder(caps):
+    def responder(url, **_kwargs):
+        if url.endswith("/api/health"):
+            return 200, json.dumps({"status": "healthy", "entrypoint": "web/app.py",
+                                    "rate_limiter": "flask-limiter"})
+        if url.endswith("/api/identity"):
+            return 200, json.dumps({"entity": "GLUTEN", "default_provider": "openai",
+                                    "default_model": "gpt-4.1-mini",
+                                    "owner_configured": True,
+                                    "providers": [{"name": "openai", "available": True}]})
+        if url.endswith("/api/capabilities"):
+            return 200, json.dumps(caps)
+        if url.endswith("/api/research/datasets"):
+            return 200, json.dumps({"ok": True, "datasets": {"co2": {"ok": True}},
+                                    "studies": ["mauna_loa_co2_growth"]})
+        raise AssertionError(f"unexpected url {url}")
+
+    return responder
+
+
+def _capabilities_check(caps, monkeypatch):
+    _patch_fetch(monkeypatch, _payload_responder(caps))
+    checks = {check.name: check for check in vp.check_payload_substance()}
+    return checks["content.capabilities"]
+
+
+def test_a_running_work_loop_passes_capabilities(monkeypatch):
+    # The loop ships on by design, so a live runner must not fail the gate.
+    check = _capabilities_check(
+        {"background_autonomy": True, "background": {"running": True}}, monkeypatch)
+
+    assert check.status == vp.PASS
+
+
+def test_an_autonomy_flag_that_disagrees_with_the_runner_fails(monkeypatch):
+    check = _capabilities_check(
+        {"background_autonomy": True, "background": {"running": False}}, monkeypatch)
+
+    assert check.status == vp.FAIL
+
+
+def test_a_body_omitting_background_autonomy_fails(monkeypatch):
+    check = _capabilities_check({"background": {"running": False}}, monkeypatch)
+
+    assert check.status == vp.FAIL
 
 
 # ---------------------------------------------------------------- summary
