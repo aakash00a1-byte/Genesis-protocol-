@@ -401,6 +401,35 @@ def _sandbox_bash(base: str, key: str, command: str) -> str:
         return json.loads(resp.read() or b"{}").get("stdout", "")
 
 
+def _open_pr_commits(base: str, key: str, workdir: str) -> set[str]:
+    """Commit SHAs that an open agent PR already carries.
+
+    The sandbox workspace outlives one conversation, so a cycle starts from
+    whatever the previous cycle committed and could not push to the base. Those
+    commits are not in ``origin/<base>``, so ``format-patch origin/<base>..HEAD``
+    keeps them and every PR re-lands the ones before it -- #357-#362 was that,
+    each one a superset of the last. Asking the open branches what they already
+    hold lets the patch start at the first commit that is actually new.
+    """
+    try:
+        pulls = _github("GET", f"/repos/{REPO}/pulls?state=open&per_page=100")
+    except RuntimeError as exc:
+        _log(f"could not list open PRs; the patch may repeat them: {exc}")
+        return set()
+    shas: set[str] = set()
+    for pr in pulls if isinstance(pulls, list) else []:
+        ref = str(pr.get("head", {}).get("ref", ""))
+        if not ref.startswith("agent/"):
+            continue
+        try:
+            _sandbox_bash(base, key, f"cd {workdir} && git fetch --quiet origin {ref}")
+            out = _sandbox_bash(base, key, f"cd {workdir} && git rev-list origin/{ref}")
+        except Exception:  # noqa: BLE001 - one unreadable branch must not cost the patch
+            continue
+        shas.update(out.split())
+    return shas
+
+
 def get_patch(app_id: str) -> str | None:
     conn = _agent_server(app_id)
     if not conn:
@@ -419,6 +448,20 @@ def get_patch(app_id: str) -> str | None:
         _log(f"could not refresh the sandbox base: {type(exc).__name__}")
         ref = BRANCH
     try:
+        commits = _sandbox_bash(
+            base, key, f"cd {workdir} && git rev-list --reverse {ref}..HEAD"
+        ).split()
+        carried = _open_pr_commits(base, key, workdir) if commits else set()
+        fresh = [c for c in commits if c not in carried]
+        if commits and not fresh:
+            _log("every commit this cycle made is already carried by an open PR")
+            return None
+        if fresh and fresh[0] != commits[0]:
+            parent = _sandbox_bash(
+                base, key, f"cd {workdir} && git rev-parse {fresh[0]}^"
+            ).strip()
+            if parent:
+                ref = parent
         patch = _sandbox_bash(base, key, f"cd {workdir} && git format-patch {ref}..HEAD --stdout")
         if not patch.strip():
             patch = _sandbox_bash(base, key, f"cd {workdir} && git diff {ref}...HEAD")

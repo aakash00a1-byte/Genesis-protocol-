@@ -327,6 +327,79 @@ def test_a_failed_fetch_falls_back_to_the_local_ref(monkeypatch) -> None:
     assert any("format-patch main..HEAD" in c for c in commands), commands
 
 
+def test_the_patch_drops_commits_an_open_pr_already_carries(monkeypatch) -> None:
+    """A cycle inherits the last cycle's commits; only its own may be landed.
+
+    #357-#362 each re-landed everything before it because the workspace keeps
+    the unmerged commits and they are all inside origin/main..HEAD.
+    """
+    module = _load()
+    commands: list[str] = []
+    monkeypatch.setattr(module, "_agent_server", lambda app_id: ("http://sandbox", "key"))
+
+    def fake_bash(base, key, command):
+        commands.append(command)
+        if "rev-list --reverse" in command:
+            return "aaaa1111\nbbbb2222\n"
+        if "rev-list origin/agent/self-improve-old" in command:
+            return "aaaa1111\n"
+        if "rev-parse bbbb2222^" in command:
+            return "aaaa1111\n"
+        if "format-patch" in command:
+            return "From abc Mon Sep 17 00:00:00 2001\nSubject: [PATCH] new\n"
+        return ""
+
+    def fake_github(method, path, payload=None):
+        return [{"head": {"ref": "agent/self-improve-old"}}]
+
+    monkeypatch.setattr(module, "_sandbox_bash", fake_bash)
+    monkeypatch.setattr(module, "_github", fake_github)
+    patch = module.get_patch("app-1")
+
+    assert patch and "Subject: [PATCH] new" in patch
+    assert any("format-patch aaaa1111..HEAD" in c for c in commands), commands
+    assert not any("format-patch origin/main..HEAD" in c for c in commands), commands
+
+
+def test_a_cycle_with_nothing_new_opens_no_pr(monkeypatch) -> None:
+    """Every commit is already on an open PR: landing it again is the duplicate."""
+    module = _load()
+    monkeypatch.setattr(module, "_agent_server", lambda app_id: ("http://sandbox", "key"))
+
+    def fake_bash(base, key, command):
+        if "rev-list --reverse" in command:
+            return "aaaa1111\n"
+        if "rev-list origin/agent/self-improve-old" in command:
+            return "aaaa1111\n"
+        return ""
+
+    monkeypatch.setattr(module, "_sandbox_bash", fake_bash)
+    monkeypatch.setattr(module, "_github", lambda *a, **k: [{"head": {"ref": "agent/self-improve-old"}}])
+
+    assert module.get_patch("app-1") is None
+
+
+def test_a_branch_that_is_not_an_agent_pr_is_ignored(monkeypatch) -> None:
+    """Only agent branches can hold this workspace's commits."""
+    module = _load()
+    commands: list[str] = []
+    monkeypatch.setattr(module, "_agent_server", lambda app_id: ("http://sandbox", "key"))
+
+    def fake_bash(base, key, command):
+        commands.append(command)
+        if "rev-list --reverse" in command:
+            return "aaaa1111\n"
+        if "format-patch" in command:
+            return "From abc Mon Sep 17 00:00:00 2001\nSubject: [PATCH] one\n"
+        return ""
+
+    monkeypatch.setattr(module, "_sandbox_bash", fake_bash)
+    monkeypatch.setattr(module, "_github", lambda *a, **k: [{"head": {"ref": "feature/human"}}])
+
+    assert module.get_patch("app-1") is not None
+    assert not any("git fetch --quiet origin feature/human" in c for c in commands), commands
+
+
 def test_land_pr_reuses_existing_pr_on_422(monkeypatch, tmp_path) -> None:
     module = _load()
     calls = []
