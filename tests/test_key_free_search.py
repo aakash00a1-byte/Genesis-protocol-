@@ -188,3 +188,97 @@ class TestWebSearchTool:
 
         assert result.success is False
         assert "No query" in result.error
+
+
+class TestRegistryWebSearchTool:
+    """The registered ``web_search`` tool must run a real search.
+
+    It used to send "provide 5 concise results" to a model through
+    ``ProviderChain.generate``, a method that does not exist: the call crashed,
+    and had it worked it would have invented the results instead of searching.
+    """
+
+    def _tool(self):
+        from genesis_protocol.tools.tool_registry import get_tool_registry
+        return get_tool_registry().get_tool("web_search")
+
+    def test_returns_provider_results_not_model_text(self):
+        tool = self._tool()
+        with patch(
+            "genesis_protocol.integrations.tavily_integration.TavilyClient.is_configured",
+            return_value=False,
+        ), patch(
+            "genesis_protocol.integrations.key_free_search.get_key_free_search"
+        ) as mock_get:
+            mock_get.return_value.search = AsyncMock(return_value={
+                "results": [{"title": "T", "url": "https://e.example/1", "content": "c"}],
+                "source": "bing",
+            })
+            result = tool.execute(query="hello", limit=3)
+
+        assert result["success"] is True
+        assert result["source"] == "bing"
+        assert result["results"][0]["url"] == "https://e.example/1"
+        assert mock_get.return_value.search.call_args.kwargs["max_results"] == 3
+
+    def test_reports_failure_instead_of_inventing_results(self):
+        tool = self._tool()
+        with patch(
+            "genesis_protocol.integrations.tavily_integration.TavilyClient.is_configured",
+            return_value=False,
+        ), patch(
+            "genesis_protocol.integrations.key_free_search.get_key_free_search"
+        ) as mock_get:
+            mock_get.return_value.search = AsyncMock(
+                return_value={"results": [], "error": "all providers down"}
+            )
+            result = tool.execute(query="hello")
+
+        assert result["success"] is False
+        assert "all providers down" in result["error"]
+        assert not result.get("results")
+
+    def test_empty_query_is_rejected_without_a_search(self):
+        tool = self._tool()
+        with patch(
+            "genesis_protocol.integrations.key_free_search.get_key_free_search"
+        ) as mock_get:
+            result = tool.execute(query="   ")
+
+        assert result["success"] is False
+        assert "No query" in result["error"]
+        mock_get.assert_not_called()
+
+
+class TestClientSurvivesEventLoops:
+    def test_client_is_rebound_when_the_event_loop_changes(self):
+        """The search singleton outlives loops, so its client must be rebound.
+
+        ``_run_async`` and the Telegram webhook each build a short-lived loop;
+        an AsyncClient is bound to the loop that first used it, so reusing one
+        raised "Event loop is closed" and every provider fell through.
+        """
+        import genesis_protocol.integrations.key_free_search as kfs
+
+        created = []
+
+        class _FakeClient:
+            def __init__(self, *args, **kwargs):
+                created.append(self)
+                self.is_closed = False
+                self.get = AsyncMock(
+                    return_value=_FakeResponse(payload={"query": {"search": []}})
+                )
+                self.post = AsyncMock(return_value=_FakeResponse(text=""))
+
+            async def aclose(self):
+                self.is_closed = True
+
+        with patch.object(kfs.httpx, "AsyncClient", _FakeClient):
+            search = kfs.KeyFreeSearch()
+            _run(search._search_wikipedia("q", 5))
+            assert len(created) == 1  # same client inside one loop
+            _run(search._search_wikipedia("q", 5))
+            assert len(created) == 2  # a new loop gets a new client
+
+        assert search._client is created[-1]

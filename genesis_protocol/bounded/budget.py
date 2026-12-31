@@ -142,6 +142,21 @@ class Budget:
             self.tool_calls += max(0, int(tool_calls))
             return BudgetCheck(True, "consumed", [], self.remaining())
 
+    def release(self, cost_usd: float = 0.0, tokens: int = 0, requests: int = 0,
+                tool_calls: int = 0) -> None:
+        """Give back an allowance taken by ``consume`` for work that did not run.
+
+        Only ever lowers the counters (never below zero), so it can free a
+        refusal but cannot widen a limit. Used by the gate when a later check
+        refuses an action the budget had already charged.
+        """
+        with self._lock:
+            self._roll()
+            self.cost_usd = max(0.0, self.cost_usd - max(0.0, float(cost_usd)))
+            self.tokens = max(0, self.tokens - max(0, int(tokens)))
+            self.requests = max(0, self.requests - max(0, int(requests)))
+            self.tool_calls = max(0, self.tool_calls - max(0, int(tool_calls)))
+
     def status(self) -> Dict[str, object]:
         return {"limits": self.limits.to_dict(), "usage": self.usage(), "remaining": self.remaining()}
 

@@ -46,9 +46,9 @@ class ConversationCheckpoint:
     checkpoint_id: str
     snapshot_id: str
     step_number: int
-    created_at: datetime = field(default_factory=datetime.utcnow)
     messages: List[Dict[str, str]]
     variables: Dict[str, Any]
+    created_at: datetime = field(default_factory=datetime.utcnow)
     description: str = ""
 
 

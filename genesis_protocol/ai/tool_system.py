@@ -35,6 +35,59 @@ class ToolResult:
         return {"success": self.success, "data": self.data, "error": self.error}
 
 
+async def search_web(query: str, limit: int = 5) -> ToolResult:
+    """Web search: Tavily when configured, else a key-free fallback.
+
+    The one implementation every ``web_search`` entry point uses. The previous
+    version of the registry tool asked a language model to "provide 5 concise
+    results" (and crashed passing it ``generate``), so callers either got
+    invented results or nothing. Never invent a result: if every provider fails
+    this returns an error naming each one.
+    """
+    if not (query or "").strip():
+        return ToolResult(False, error="No query provided")
+
+    errors = []
+
+    # Preferred: Tavily, when an API key is configured.
+    try:
+        from genesis_protocol.integrations.tavily_integration import TavilyClient
+        tavily = TavilyClient()
+        if tavily.is_configured():
+            result = await tavily.search(query)
+            if result.get("results"):
+                from genesis_protocol.integrations.source_credibility import assess
+                labelled = assess(result.get("results", []))
+                return ToolResult(True, data={
+                    "results": labelled,
+                    "answer": result.get("answer", ""),
+                    "source": "tavily",
+                })
+            errors.append(f"tavily: {result.get('error') or 'no results'}")
+        else:
+            errors.append("tavily: not configured")
+    except Exception as e:
+        errors.append(f"tavily: {e}")
+
+    # Fallback: key-free providers, so live data still works without a key.
+    try:
+        from genesis_protocol.integrations.key_free_search import get_key_free_search
+        fallback = await get_key_free_search().search(query, max_results=limit)
+        if fallback.get("results"):
+            from genesis_protocol.integrations.source_credibility import assess
+            labelled = assess(fallback["results"])
+            return ToolResult(True, data={
+                "results": labelled,
+                "answer": "",
+                "source": fallback.get("source", "key_free"),
+            })
+        errors.append(f"key_free: {fallback.get('error')}")
+    except Exception as e:
+        errors.append(f"key_free: {e}")
+
+    return ToolResult(False, error="Web search failed: " + "; ".join(errors))
+
+
 @dataclass
 class Tool:
     """Tool definition."""
@@ -310,54 +363,8 @@ class ToolSystem:
     # Tool Implementations
     
     async def _tool_web_search(self, params: Dict) -> ToolResult:
-        """Web search: Tavily when configured, else a key-free fallback.
-
-        The previous version imported ``TavilyIntegration``, a name that does
-        not exist, so every call raised ImportError and no search ever ran.
-        """
-        query = params.get("query", "")
-        if not query:
-            return ToolResult(False, error="No query provided")
-
-        errors = []
-
-        # Preferred: Tavily, when an API key is configured.
-        try:
-            from genesis_protocol.integrations.tavily_integration import TavilyClient
-            tavily = TavilyClient()
-            if tavily.is_configured():
-                result = await tavily.search(query)
-                if result.get("results"):
-                    from genesis_protocol.integrations.source_credibility import assess
-                    labelled = assess(result.get("results", []))
-                    return ToolResult(True, data={
-                        "results": labelled,
-                        "answer": result.get("answer", ""),
-                        "source": "tavily",
-                    })
-                errors.append(f"tavily: {result.get('error') or 'no results'}")
-            else:
-                errors.append("tavily: not configured")
-        except Exception as e:
-            errors.append(f"tavily: {e}")
-
-        # Fallback: key-free providers, so live data still works without a key.
-        try:
-            from genesis_protocol.integrations.key_free_search import get_key_free_search
-            fallback = await get_key_free_search().search(query)
-            if fallback.get("results"):
-                from genesis_protocol.integrations.source_credibility import assess
-                labelled = assess(fallback["results"])
-                return ToolResult(True, data={
-                    "results": labelled,
-                    "answer": "",
-                    "source": fallback.get("source", "key_free"),
-                })
-            errors.append(f"key_free: {fallback.get('error')}")
-        except Exception as e:
-            errors.append(f"key_free: {e}")
-
-        return ToolResult(False, error="Web search failed: " + "; ".join(errors))
+        """Web search via the shared implementation (Tavily, else key-free)."""
+        return await search_web(params.get("query", ""))
     
     async def _tool_get_weather(self, params: Dict) -> ToolResult:
         """Exact current weather via a key-free provider."""

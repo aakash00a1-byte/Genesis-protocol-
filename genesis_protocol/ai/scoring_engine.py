@@ -423,10 +423,13 @@ class ScoringEngine:
             "max_tokens": 4096,
         },
 
-        # Reached through aggregators, which do not speak for the model: their
-        # max_completion_tokens changes with the route that answers, so no output
-        # limit is recorded. Context and price are stable and are compared by
-        # scripts/verify_model_catalog.py.
+        # Reached through an aggregator route, which does not speak for the
+        # model: its max_completion_tokens changes with the route that answers,
+        # so no output limit is recorded. Context and price are that route's own
+        # figures (OpenRouter's ~deepseek/deepseek-flash-latest: 1048576 and
+        # 0.30/1.20 per Mtok, re-read 2026-12-30). The entry used to carry
+        # 0.01/0.06, which no source published. verify_model_catalog.py compares
+        # only claude/openai/gemini, so this one is held by a test instead.
         "deepseek-flash": {
             "provider": "deepseek",
             "capabilities": ["fast", "coding", "long_context", "cost_effective"],
@@ -436,7 +439,7 @@ class ScoringEngine:
             "cost_tier": 1,
             "speed_tier": 1,
             "data_source": "openrouter",
-            "pricing_usd_per_mtok": {"input": 0.01, "output": 0.06},
+            "pricing_usd_per_mtok": {"input": 0.30, "output": 1.20},
         },
         # The id NVIDIA serves carries the nvidia/ prefix; the bare name answered
         # 404 on 2026-12-29 while this one answered with content.
