@@ -203,6 +203,8 @@ def test_synthesis_survives_a_failing_member():
     assert result.answer in {"answer from b", "answer from c"}
     assert len(result.members) == 3
     assert not [m for m in result.members if m.provider == "a"][0].ok
+    # Two survivors were merged, so the merge did happen despite the failure.
+    assert result.merged is True
 
 
 def test_synthesis_with_a_single_survivor_falls_back_to_that_member():
@@ -215,6 +217,8 @@ def test_synthesis_with_a_single_survivor_falls_back_to_that_member():
     assert result.success
     assert result.answer == "the only answer"
     assert result.winner.provider == "b"
+    # There was nobody to merge with, so this is not a merged answer.
+    assert result.merged is False
 
 
 def test_vote_ignores_a_member_that_returns_nothing():
@@ -392,6 +396,8 @@ def test_synthesis_falls_back_to_the_chair_when_the_merge_call_fails():
     assert result.success
     assert result.answer == "the chair answer"
     assert result.winner.provider == "a"
+    # The chair's own answer is not a merge, and the result says so.
+    assert result.merged is False
 
 
 def test_vote_counts_a_failed_member_as_non_agreement():
