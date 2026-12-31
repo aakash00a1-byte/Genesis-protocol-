@@ -133,7 +133,9 @@ class BoundedAutonomy:
         except Exception:
             return AutonomyDecision(False, "resource mode unavailable", scope, action,
                                     gate="governor")
-        if not permitted:
+        # Like the emergency stop, only an explicit True permits work: a
+        # non-boolean answer is not evidence of a healthy mode.
+        if permitted is not True:
             return AutonomyDecision(False, f"resource mode '{state.mode}' blocks '{work}' work",
                                     scope, action, mode=state.mode, gate="governor")
 
@@ -141,7 +143,7 @@ class BoundedAutonomy:
         #    Like the gates above, an unreadable limiter denies work.
         try:
             rate = self.limiter.check(scope)
-            rate_allowed, rate_reason = rate.allowed, rate.reason
+            rate_allowed, rate_reason = rate.allowed is True, rate.reason
         except Exception:
             return AutonomyDecision(False, "rate limiter unavailable", scope, action,
                                     mode=state.mode, gate="rate_limit")
