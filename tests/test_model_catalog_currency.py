@@ -244,3 +244,45 @@ def test_the_groq_replacement_scores_for_the_intents_the_retired_one_did():
     for intent, value in (("coding", 0.70), ("creative", 0.50), ("fast", 0.90)):
         assert weights[intent]["openai/gpt-oss-20b"] == value, intent
         assert "mixtral-8x7b-32768" not in weights[intent], intent
+
+
+# --- 2026-12-31: Thinking Machines Inkling 2 Mini on NVIDIA NIM --------------
+#
+# Read from the launch coverage of that day (Google News RSS): Thinking Machines
+# released Inkling 2 Mini on 2026-12-11 - open weights, apache-2.0, 26.4B MoE.
+# The two gates for a catalog entry are "free-tier usable" and "verified with a
+# real call", and the launch feed's own newest model (Kimi K3.2 Flash) failed
+# the first one here: OpenRouter answers 401 for the key in this checkout,
+# NVIDIA does not list it, OrcaRouter does not serve it, and Cerebras answers
+# 402 payment_required. Gemini could not be verified at all that day - every
+# model on the key, including the catalogued ``gemini-3.8-flash``, returned 429
+# quota exceeded. Inkling 2 Mini passed both: listed by
+# integrate.api.nvidia.com/v1/models and answering a real call through
+# NvidiaProvider (17*23 -> 391, finish_reason stop, 78 tokens, 1.6s).
+#
+# NVIDIA publishes no limits for it, so the context window is the model's own
+# ``model_max_length`` from its HF config and no output limit is recorded.
+
+
+def test_inkling_2_mini_is_routable_on_the_free_nvidia_tier():
+    entry = ScoringEngine.MODEL_CATALOG["thinkingmachines/inkling-2-mini"]
+    assert entry["provider"] == "nvidia"
+    assert entry["context_window"] == 1048576
+    assert entry["cost_tier"] == 1
+    assert "max_tokens" not in entry
+
+
+def test_inkling_2_mini_is_keyed_by_the_id_nvidia_serves():
+    """NVIDIA serves the ``thinkingmachines/`` prefix, so the bare name is wrong."""
+    catalog = ScoringEngine.MODEL_CATALOG
+    assert "inkling-2-mini" not in catalog
+    assert catalog_lookup("thinkingmachines/inkling-2-mini") is not None
+
+
+def test_adding_inkling_2_mini_switches_no_default():
+    """The order was to add a model, not to reroute production to it."""
+    from genesis_protocol.ai.providers.openai_compatible import NvidiaProvider
+
+    assert NvidiaProvider.DEFAULT_MODEL != "thinkingmachines/inkling-2-mini"
+    for intent, weights in ScoringEngine.INTENT_WEIGHTS.items():
+        assert "thinkingmachines/inkling-2-mini" not in weights, intent

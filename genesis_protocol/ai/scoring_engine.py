@@ -422,6 +422,23 @@ class ScoringEngine:
             "max_tokens": 8192,
         },
 
+        # Verified live 2026-12-31: listed by integrate.api.nvidia.com/v1/models
+        # and answered a real call through NvidiaProvider (17*23 -> 391,
+        # finish_reason stop, 78 tokens, 1.6s). Thinking Machines' Inkling 2 Mini
+        # is an open-weight (apache-2.0) 26.4B MoE released 2026-12-11. NVIDIA
+        # publishes no limits for it, so the context window is the model's own
+        # model_max_length and no output limit is recorded. Like the other NIM
+        # thinking models it puts the text in reasoning_content with content
+        # null, which the base provider reads.
+        "thinkingmachines/inkling-2-mini": {
+            "provider": "nvidia",
+            "capabilities": ["reasoning", "vision", "long_context"],
+            "strengths": ["reasoning", "long_context", "vision"],
+            "context_window": 1048576,
+            "cost_tier": 1,
+            "speed_tier": 1,
+        },
+
         # Free.ai
         "qwen7b": {
             "provider": "freeai",

@@ -333,6 +333,34 @@ async def test_all_providers_failed_message_is_bounded():
     assert len(result.error) < 1200, result.error
 
 
+async def test_all_providers_failed_return_is_recorded_in_the_request_log():
+    # The bounded text is for the user; the request log is the operator's record.
+    # The failure branch must log one "failed" entry carrying every provider
+    # error unsampled, so shortening the user-facing message can never also
+    # shorten the evidence used to diagnose an outage.
+    providers = [
+        FakeProvider(f"p{i}", window=200000, error=RuntimeError(f"down {i}"))
+        for i in range(8)
+    ]
+    chain = make_chain(*providers)
+
+    result = await chain.call(
+        messages=[{"role": "user", "content": "hi"}], user_input="hi", bypass_scoring=True
+    )
+
+    assert result.success is False
+    assert result.provider_used is None and result.model_used is None
+    assert result.total_cost == 0.0, "a failed call must not be billed"
+    assert "+3 more provider(s) failed" in result.error
+
+    entries = chain.get_request_log()
+    assert len(entries) == 1, "one call, one entry"
+    entry = entries[0]
+    assert entry["status"] == "failed"
+    assert entry["provider"] == "p0" and entry["model"] == "fake-model"
+    assert entry["errors"] == [f"p{i}: down {i}" for i in range(8)], entry["errors"]
+
+
 async def test_all_providers_failed_with_no_recorded_error_names_a_cause():
     # A provider can report configured for the availability snapshot and then
     # turn unconfigured before the loop runs (a credential reload). The loop

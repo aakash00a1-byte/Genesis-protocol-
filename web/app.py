@@ -459,6 +459,23 @@ def _rate_limit_exempt() -> bool:
 
 AUTH_RATE_LIMIT = "10 per minute"
 
+# One definition for the table: init_db() and the startup self-check both need
+# it, and a second copy drifts the moment either is edited.
+CHAT_HISTORY_DDL = '''
+    CREATE TABLE IF NOT EXISTS chat_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        message TEXT NOT NULL,
+        response TEXT,
+        model_used TEXT,
+        provider TEXT,
+        quality_score REAL,
+        mode TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users (id)
+    )
+'''
+
 
 def init_db():
     """Initialize database tables."""
@@ -481,20 +498,7 @@ def init_db():
     ''')
     
     # Chat history table
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS chat_history (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            message TEXT NOT NULL,
-            response TEXT,
-            model_used TEXT,
-            provider TEXT,
-            quality_score REAL,
-            mode TEXT,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (user_id) REFERENCES users (id)
-        )
-    ''')
+    cursor.execute(CHAT_HISTORY_DDL)
     
     # Request logs table
     cursor.execute('''
@@ -4255,20 +4259,7 @@ def run_startup_checks():
     try:
         conn = get_db()
         cursor = conn.cursor()
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS chat_history (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                message TEXT NOT NULL,
-                response TEXT,
-                model_used TEXT,
-                provider TEXT,
-                quality_score REAL,
-                mode TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (user_id) REFERENCES users (id)
-            )
-        ''')
+        cursor.execute(CHAT_HISTORY_DDL)
         conn.commit()
         conn.close()
         print("   ✅ History System OK")
@@ -5900,13 +5891,9 @@ def api_research_quarantine_status(finding_id):
         ledger = ResearchLedger(ledger_path) if ledger_path else ResearchLedger()
         quarantine = FindingQuarantine(ledger)
         # Never serve raw ledger payloads: quarantine reasons and actor fields
-        # are free text and may contain credentials. export() applies the
-        # ledger's secret redaction without changing the stored hash chain.
-        safe_history = [
-            entry for entry in ledger.export()
-            if entry.get('payload', {}).get('finding_id') == finding_id
-            and entry.get('kind') in {'finding.quarantined', 'finding.released'}
-        ]
+        # are free text and may contain credentials. history() serves the
+        # ledger's redacted export without changing the stored hash chain.
+        safe_history = quarantine.history(finding_id)
         return jsonify({
             'finding_id': finding_id,
             'status': quarantine.status(finding_id),

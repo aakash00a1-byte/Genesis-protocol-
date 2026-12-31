@@ -393,12 +393,20 @@ def check_payload_substance() -> list[Check]:
         caps = json.loads(body)
     except json.JSONDecodeError:
         caps = {}
-    ok = status == 200 and caps.get("background_autonomy") is False
+    # The work loop ships on by design (GLUTEN_WORK_LOOP), so requiring False
+    # here failed on every healthy run. The fact worth checking is that the
+    # body states the flag AND that it agrees with the runner block published
+    # beside it - "True" beside a dead thread, or no field at all, is the lie.
+    autonomy = caps.get("background_autonomy")
+    running = (caps.get("background") or {}).get("running")
+    ok = (status == 200 and isinstance(autonomy, bool)
+          and isinstance(running, bool) and autonomy is running)
     checks.append(Check(
         "content.capabilities", PASS if ok else FAIL,
-        ("reports no background autonomy (no scheduler drives tasks)"
-         if ok else "capabilities body does not state background_autonomy"),
-        {"background_autonomy": caps.get("background_autonomy"),
+        (f"background_autonomy={str(autonomy).lower()} matches the runner thread"
+         if ok else
+         "capabilities body does not state background_autonomy consistently"),
+        {"background_autonomy": autonomy, "background_running": running,
          "providers_available": caps.get("providers_available")},
     ))
 
