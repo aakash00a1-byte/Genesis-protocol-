@@ -234,6 +234,19 @@ cycle with `workflow_dispatch` + `once: true`, or locally with
 `/approve` commands without starting a cycle. `--dry-run` prints the task prompt
 without touching the network.
 
+**A landed topic is not a free topic.** Verified 2026-12-31: five agent PRs
+arrived where the same change appeared up to four times (#345 subset #346
+subset #347 subset #349, file-for-file blob-identical). Two causes, both fixed
+in #351. `get_patch()` formatted the patch against the sandbox's *local* `main`,
+which is the clone made when the conversation started, so commits merged in the
+meantime came back inside the patch; it now fetches `origin/<base>` first and
+falls back to the local ref only when that fetch fails. And `choose_topic()`
+only skipped focuses with an *open* PR, so a merged focus was re-proposed on
+the next cycle; merged PR titles from the last 14 days are now part of the taken
+set (`merged_topic_slugs()`). When triaging a stack of agent PRs, compare blob
+SHAs (`git rev-parse <branch>:<path>`) before merging any of them: the cheaper
+answer is usually to merge the superset and close the rest.
+
 ## Approval gate (owner approves, then it pushes and deploys)
 `genesis_protocol/updates/` is the only path to `main`. An agent PR is inert
 until the owner approves it: the owner replies `/approve <id|number>` (or
@@ -1089,6 +1102,17 @@ found / 2 of 2 required status checks are expected` **while every check on the
 head is green**. That means the branch is behind `main` (strict required
 checks): merge `origin/main` into the branch, push, let CI run on the new head,
 then merge.
+
+**A run held in `action_required` produces that same message.** Verified
+2026-12-31 on #345-#349: `GET /commits/{sha}/check-runs` listed `lint` and
+`test` as `success`, yet the merge refused. The catch is *which* run produced
+them — the `pull_request` run had concluded `action_required` (maintainer
+approval pending) and the green pair came from a `workflow_dispatch` run of the
+same workflow on the same sha. Required contexts are matched per event, so a
+dispatch run does not satisfy them. `POST /repos/{owner}/{repo}/actions/runs/{id}/approve`
+releases the held run; #348 merged as soon as it finished. A branch pushed by
+the token itself is not held, so pushing the fix and letting CI run on that
+head is the cheaper route.
 
 ## The acceptance gate rejects any patch touching a token-shaped file
 
