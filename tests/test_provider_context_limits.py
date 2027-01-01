@@ -534,3 +534,36 @@ async def test_gemini_call_is_capped_at_15_seconds():
     assert response.content == "hi"
     assert client.calls[0]["timeout"] == 15.0
 
+
+# --- 9. fallback ordering and the bounded request log ---------------------
+
+
+def test_groq_is_demoted_below_a_provider_ordered_after_it():
+    # Groq is the final safety net, so a provider that sorts after it in the
+    # base order has to be tried first. Without the demotion groq sits in the
+    # middle of the chain and the "last resort" is not last.
+    chain = make_chain(
+        FakeProvider("openai", window=200000),
+        FakeProvider("groq", window=200000),
+        FakeProvider("openrouter", window=200000),
+    )
+
+    order = chain._get_fallback_chain("openai", ["openai", "groq", "openrouter"])
+
+    assert order == ["openai", "openrouter", "groq"], order
+    assert order[-1] == "groq", "groq must remain the final safety net"
+
+
+def test_the_request_log_stays_bounded():
+    # The Space runs for weeks; an unbounded log is a slow memory leak.
+    chain = make_chain()
+
+    for i in range(1005):
+        chain._log_request(f"q{i}", "p", "m", "success", 1)
+
+    entries = chain.get_request_log()
+
+    assert len(entries) == 1000, "the log is capped at 1000 entries"
+    assert entries[0]["query_preview"] == "q5", "the oldest entries are the ones dropped"
+    assert entries[-1]["query_preview"] == "q1004", "the newest entry is kept"
+
