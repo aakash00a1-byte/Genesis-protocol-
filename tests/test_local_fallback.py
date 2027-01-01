@@ -313,3 +313,27 @@ def test_a_symlink_out_of_the_repo_is_not_read(tmp_path):
     (tmp_path / "repo" / "inside.py").symlink_to(outside)
 
     assert context_files("inside.py ko padho", tmp_path / "repo") == {}
+
+
+def test_the_refusal_does_not_echo_the_exception(monkeypatch):
+    """An unsafe-patch answer must explain the rule, not leak the internals."""
+    import web.app as appmod
+    import genesis_protocol.local_agent as local_agent
+
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", _SECRET)
+
+    def _refuse(instruction, repo_root="."):
+        raise ValueError("path escapes the repo: /etc/passwd")
+
+    monkeypatch.setattr(local_agent, "propose_patch", _refuse)
+    client = appmod.app.test_client()
+    resp = client.post(
+        "/api/agent/propose-patch",
+        json={"instruction": "fix karo"},
+        headers={"X-Telegram-Bot-Api-Secret-Token": _SECRET},
+    )
+
+    assert resp.status_code == 422
+    body = resp.get_json()
+    assert body["error"] == "unsafe patch"
+    assert "/etc/passwd" not in resp.get_data(as_text=True), "no internal detail may leave"

@@ -4097,9 +4097,21 @@ def agent_propose_patch():
 
         draft = propose_patch(instruction, repo_root=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     except LocalAgentUnavailable as exc:
-        return jsonify({'ok': False, 'error': f'no provider: {exc}'}), 503
-    except ValueError as exc:
-        return jsonify({'ok': False, 'error': f'unsafe patch: {exc}'}), 422
+        # Reason names a fixed condition, never the exception text: the response
+        # leaves the building and provider errors carry payloads and paths.
+        app.logger.warning('propose-patch unavailable: %s', str(exc)[:300])
+        return jsonify({'ok': False, 'error': 'no provider configured'}), 503
+    except ValueError:
+        app.logger.warning('propose-patch refused an unsafe patch')
+        return jsonify({
+            'ok': False,
+            'error': 'unsafe patch',
+            'reason': (
+                'a fallback patch may not modify .github/workflows, .git, or a '
+                'credential file, escape the repo, name more than 6 files, or '
+                'exceed 60 KB'
+            ),
+        }), 422
     except Exception as exc:  # noqa: BLE001 - report, never crash the Space
         # The type is enough for the harness log; the message can carry provider
         # payloads and internal paths, and this response leaves the building.
