@@ -36,9 +36,6 @@ _FORBIDDEN_NAMES = re.compile(
     r"(^|/)(\.env(\..*)?|id_rsa|id_ed25519|.*\.pem|.*\.key|secrets\.json)$",
     re.IGNORECASE,
 )
-_PATH_IN_INSTRUCTION = re.compile(
-    r"[\w./-]+\.(?:py|md|yml|yaml|json|toml|txt|cfg|ini)"
-)
 _DIFF_BLOCK = re.compile(r"```(?:diff|patch)?\s*\n(.*?)```", re.DOTALL)
 
 
@@ -106,23 +103,39 @@ def patch_problems(patch: str) -> list[str]:
 
 
 def context_files(instruction: str, repo_root: str | Path) -> dict[str, str]:
-    """Contents of the files the instruction names, if they exist."""
+    """Contents of the repo files the instruction names.
+
+    The list of candidates comes from a walk of the repository, never from the
+    instruction itself: the instruction only *selects* among real paths. A path
+    read straight out of user text is a path-injection sink, and an owner order
+    is user text however much we trust the owner.
+    """
     root = Path(repo_root)
+    text = str(instruction or "")
     found: dict[str, str] = {}
-    for match in _PATH_IN_INSTRUCTION.findall(str(instruction or "")):
-        candidate = match.strip("./")
-        path = root / candidate
-        if not path.is_file() or candidate in found:
+    for rel in _repo_index(root):
+        if rel not in text and Path(rel).name not in text:
             continue
-        if any(part in (".git", "node_modules", ".venv") for part in Path(candidate).parts):
+        path = root / rel
+        if not _inside(root, path):
             continue
         try:
-            found[candidate] = path.read_text(encoding="utf-8", errors="replace")[:MAX_CONTEXT_CHARS]
+            found[rel] = path.read_text(encoding="utf-8", errors="replace")[:MAX_CONTEXT_CHARS]
         except OSError:
             continue
         if len(found) >= MAX_CONTEXT_FILES:
             break
     return found
+
+
+def _inside(root: Path, path: Path) -> bool:
+    """True when ``path`` really resolves inside ``root`` (symlinks included)."""
+    try:
+        real_root = os.path.realpath(root)
+        real_path = os.path.realpath(path)
+    except OSError:
+        return False
+    return real_path == real_root or real_path.startswith(real_root + os.sep)
 
 
 def _repo_index(repo_root: str | Path, limit: int = 400) -> list[str]:

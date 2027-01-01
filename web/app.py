@@ -4101,7 +4101,10 @@ def agent_propose_patch():
     except ValueError as exc:
         return jsonify({'ok': False, 'error': f'unsafe patch: {exc}'}), 422
     except Exception as exc:  # noqa: BLE001 - report, never crash the Space
-        return jsonify({'ok': False, 'error': f'{type(exc).__name__}: {str(exc)[:300]}'}), 500
+        # The type is enough for the harness log; the message can carry provider
+        # payloads and internal paths, and this response leaves the building.
+        app.logger.warning('propose-patch failed: %s: %s', type(exc).__name__, str(exc)[:300])
+        return jsonify({'ok': False, 'error': type(exc).__name__}), 500
     if draft is None:
         return jsonify({'ok': False, 'error': 'model declined'}), 404
     return jsonify({'ok': True, 'patch': draft.patch, 'provider': draft.provider, 'notes': draft.notes})

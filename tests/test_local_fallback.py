@@ -303,3 +303,13 @@ def test_the_space_endpoint_requires_an_instruction(monkeypatch):
         headers={"X-Telegram-Bot-Api-Secret-Token": _SECRET},
     )
     assert resp.status_code == 400, resp.data[:200]
+
+
+def test_a_symlink_out_of_the_repo_is_not_read(tmp_path):
+    """The walk sees a real path; a symlink can still point outside."""
+    (tmp_path / "repo").mkdir()
+    outside = tmp_path / "outside.py"
+    outside.write_text("SECRET = 1\n", encoding="utf-8")
+    (tmp_path / "repo" / "inside.py").symlink_to(outside)
+
+    assert context_files("inside.py ko padho", tmp_path / "repo") == {}
