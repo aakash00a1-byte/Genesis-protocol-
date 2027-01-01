@@ -1251,11 +1251,20 @@ def land_pr(patch: str, topic: str, app_id: str, verification=None) -> str | Non
     applied = _apply_patch_file(patch_file)
     if applied.returncode != 0:
         _log(f"patch did not apply cleanly: {applied.stderr.strip()[:300]}")
-        _notify(
-            "🛑 patch did not apply to current main.\n"
-            f"{(applied.stderr or '').strip()[:300]}\n"
-            "The work order was cut from an older main; re-send /do to retry on the current tree."
-        )
+        if str(app_id).startswith("local-"):
+            # A fallback model guesses line numbers; a cloud agent edits the
+            # checkout. Telling the owner to "re-send /do" would be a lie here.
+            _notify(
+                "🛑 Local patch current main par apply nahi hua — kuch change nahi hua.\n"
+                "Free-tier model ne line numbers galat diye. Order wapas queue mein hai; "
+                "quota aane par OpenHands try karega."
+            )
+        else:
+            _notify(
+                "🛑 patch did not apply to current main.\n"
+                f"{(applied.stderr or '').strip()[:300]}\n"
+                "The work order was cut from an older main; re-send /do to retry on the current tree."
+            )
         return None
     landed = _land_signed(branch, topic, app_id)
     if landed is None:

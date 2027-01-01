@@ -337,3 +337,21 @@ def test_the_refusal_does_not_echo_the_exception(monkeypatch):
     body = resp.get_json()
     assert body["error"] == "unsafe patch"
     assert "/etc/passwd" not in resp.get_data(as_text=True), "no internal detail may leave"
+
+
+def test_a_fallback_patch_that_does_not_apply_does_not_blame_main(monkeypatch):
+    """A free-tier model guesses line numbers; the owner must hear the truth."""
+    module = _load_loop()
+    notes: list[str] = []
+    monkeypatch.setattr(module, "_notify", lambda text, reply_markup=None: notes.append(text))
+    monkeypatch.setattr(module, "_git", lambda *a: None)
+    failed = type("R", (), {"returncode": 1, "stderr": "hunk FAILED"})
+    monkeypatch.setattr(module, "_apply_patch_file", lambda path: failed())
+
+    assert module.land_pr("diff\n", "order", "local-7") is None
+    assert notes and "Local patch" in notes[0]
+    assert "/do" not in notes[0], "a fallback patch is not an old-main problem"
+
+    notes.clear()
+    assert module.land_pr("diff\n", "order", "cloud-app-id") is None
+    assert notes and "older main" in notes[0], "the cloud wording must not change"
