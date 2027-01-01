@@ -157,6 +157,10 @@ def test_a_declined_answer_returns_none():
 # The loop: fallback instead of burning the order
 # --------------------------------------------------------------------------
 def _queued_order(module, monkeypatch, order):
+    # process_work_orders returns early without a key, so a test that does not
+    # set one asserts nothing: it passed locally (the dev shell exports the key)
+    # and returned 0 in CI.
+    monkeypatch.setattr(module, "API_KEY", "test-key")
     monkeypatch.setattr(module, "_space_tasks", lambda: [order])
     patched: list[dict] = []
     monkeypatch.setattr(module, "_space_patch_task", lambda oid, **kw: patched.append({"id": oid, **kw}))
