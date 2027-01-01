@@ -4073,6 +4073,55 @@ def telegram_commands_clear():
         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
+@app.route('/api/agent/propose-patch', methods=['POST'])
+def agent_propose_patch():
+    """Ask the Space's own providers for a patch (called by the harness).
+
+    The loop runs in GitHub Actions with no LLM keys: its only provider is
+    OpenHands Cloud, whose quota is per account. The Space already holds the
+    provider keys, so when that quota is gone the harness asks here instead.
+    The answer is a diff and nothing else — the harness verifies it, opens the
+    PR, and the owner still approves. This endpoint writes no file.
+    """
+    if not _telegram_secret_ok():
+        return jsonify({'ok': False, 'error': 'unauthorized'}), 401
+    body = request.get_json(force=True, silent=True) or {}
+    instruction = str(body.get('instruction') or '').strip()
+    if not instruction:
+        return jsonify({'ok': False, 'error': 'instruction required'}), 400
+    try:
+        from genesis_protocol.local_agent import (
+            LocalAgentUnavailable,
+            propose_patch,
+        )
+
+        draft = propose_patch(instruction, repo_root=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    except LocalAgentUnavailable as exc:
+        # Reason names a fixed condition, never the exception text: the response
+        # leaves the building and provider errors carry payloads and paths.
+        app.logger.warning('propose-patch unavailable: %s', str(exc)[:300])
+        return jsonify({'ok': False, 'error': 'no provider configured'}), 503
+    except ValueError:
+        app.logger.warning('propose-patch refused an unsafe patch')
+        return jsonify({
+            'ok': False,
+            'error': 'unsafe patch',
+            'reason': (
+                'a fallback patch may not modify .github/workflows, .git, or a '
+                'credential file, escape the repo, name more than 6 files, or '
+                'exceed 60 KB'
+            ),
+        }), 422
+    except Exception as exc:  # noqa: BLE001 - report, never crash the Space
+        # The type is enough for the harness log; the message can carry provider
+        # payloads and internal paths, and this response leaves the building.
+        app.logger.warning('propose-patch failed: %s: %s', type(exc).__name__, str(exc)[:300])
+        return jsonify({'ok': False, 'error': type(exc).__name__}), 500
+    if draft is None:
+        return jsonify({'ok': False, 'error': 'model declined'}), 404
+    return jsonify({'ok': True, 'patch': draft.patch, 'provider': draft.provider, 'notes': draft.notes})
+
+
 @app.route('/api/telegram/tasks', methods=['GET'])
 def telegram_tasks_get():
     """Return parked work orders (called by the self-improvement harness)."""

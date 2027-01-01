@@ -697,9 +697,33 @@ def _fail_or_requeue(order_id: str, note: str) -> None:
 
 
 def _propose_local_patch(instruction: str):
-    """Ask the repo's own provider chain for a patch. Injected in tests."""
-    from genesis_protocol.local_agent import propose_patch
+    """Ask for a patch without OpenHands Cloud. Injected in tests.
 
+    The loop runs in Actions with no LLM keys, so the Space -- which holds them --
+    is asked first. A local provider chain is the fallback for a checkout that
+    does have keys (the dev container, a self-hosted runner).
+    """
+    from genesis_protocol.local_agent import LocalAgentUnavailable, PatchDraft, propose_patch
+
+    bridged = _space_send(
+        "POST", "/api/agent/propose-patch", {"instruction": instruction}, timeout=180
+    )
+    if bridged is not None:
+        try:
+            body = json.loads(bridged)
+        except Exception:  # noqa: BLE001 - a bad bridge answer is not a crash
+            body = {}
+        if body.get("ok") and body.get("patch"):
+            _log(f"patch from the Space ({body.get('provider') or '?'})")
+            return PatchDraft(
+                body["patch"], str(body.get("provider") or ""), str(body.get("notes") or "")
+            )
+        _log(f"Space had no patch: {str(body.get('error'))[:200]}")
+        # The Space answered, so there is nothing else to ask: the loop has no
+        # keys of its own and must not pretend it can try again.
+        return None
+    # The bridge itself is unreachable. A checkout that holds provider keys
+    # (the dev container, a self-hosted runner) can still try locally.
     return propose_patch(instruction, repo_root=_ROOT)
 
 
