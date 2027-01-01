@@ -18,6 +18,7 @@ What these tests pin down:
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -36,6 +37,8 @@ from genesis_protocol.local_agent import (  # noqa: E402
     propose_patch,
     touched_paths,
 )
+
+_SECRET = "test-webhook-secret"
 
 CLEAN_PATCH = """diff --git a/genesis_protocol/updates/work_orders.py b/genesis_protocol/updates/work_orders.py
 --- a/genesis_protocol/updates/work_orders.py
@@ -241,3 +244,62 @@ def test_a_non_capacity_failure_does_not_use_the_fallback(monkeypatch):
 
     module.process_work_orders()
     assert called == []
+
+
+# --------------------------------------------------------------------------
+# The bridge: Actions has no keys, the Space does
+# --------------------------------------------------------------------------
+def test_the_space_proposes_the_patch_when_it_has_the_keys(monkeypatch):
+    """The loop's only provider is a quota-bound cloud, so ask the Space."""
+    module = _load_loop()
+    calls: list[tuple[str, dict]] = []
+
+    def _send(method, path, payload=None, timeout=20):
+        calls.append((path, payload or {}))
+        return json.dumps({"ok": True, "patch": CLEAN_PATCH, "provider": "gemini"}).encode()
+
+    monkeypatch.setattr(module, "_space_send", _send)
+
+    draft = module._propose_local_patch("fix karo")
+
+    assert calls and calls[0][0] == "/api/agent/propose-patch"
+    assert calls[0][1]["instruction"] == "fix karo"
+    assert draft.patch == CLEAN_PATCH and draft.provider == "gemini"
+
+
+def test_a_declining_space_does_not_fall_through_to_a_live_provider(monkeypatch):
+    module = _load_loop()
+    monkeypatch.setattr(
+        module, "_space_send",
+        lambda *a, **k: json.dumps({"ok": False, "error": "model declined"}).encode(),
+    )
+    reached: list[str] = []
+    monkeypatch.setattr(
+        "genesis_protocol.local_agent.propose_patch",
+        lambda instruction, repo_root=".": reached.append(instruction),
+    )
+
+    assert module._propose_local_patch("fix karo") is None
+    assert reached == [], "the Space answered; there is nothing else to ask"
+
+
+def test_the_space_endpoint_is_owner_only_and_writes_nothing(monkeypatch):
+    """The endpoint returns a diff. It must refuse an unauthenticated caller."""
+    import web.app as appmod
+
+    monkeypatch.delenv("TELEGRAM_WEBHOOK_SECRET", raising=False)
+    client = appmod.app.test_client()
+    resp = client.post("/api/agent/propose-patch", json={"instruction": "fix karo"})
+    assert resp.status_code == 401, resp.data[:200]
+
+
+def test_the_space_endpoint_requires_an_instruction(monkeypatch):
+    import web.app as appmod
+
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", _SECRET)
+    client = appmod.app.test_client()
+    resp = client.post(
+        "/api/agent/propose-patch", json={},
+        headers={"X-Telegram-Bot-Api-Secret-Token": _SECRET},
+    )
+    assert resp.status_code == 400, resp.data[:200]

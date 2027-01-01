@@ -4073,6 +4073,40 @@ def telegram_commands_clear():
         return jsonify({'ok': False, 'error': str(e)}), 500
 
 
+@app.route('/api/agent/propose-patch', methods=['POST'])
+def agent_propose_patch():
+    """Ask the Space's own providers for a patch (called by the harness).
+
+    The loop runs in GitHub Actions with no LLM keys: its only provider is
+    OpenHands Cloud, whose quota is per account. The Space already holds the
+    provider keys, so when that quota is gone the harness asks here instead.
+    The answer is a diff and nothing else — the harness verifies it, opens the
+    PR, and the owner still approves. This endpoint writes no file.
+    """
+    if not _telegram_secret_ok():
+        return jsonify({'ok': False, 'error': 'unauthorized'}), 401
+    body = request.get_json(force=True, silent=True) or {}
+    instruction = str(body.get('instruction') or '').strip()
+    if not instruction:
+        return jsonify({'ok': False, 'error': 'instruction required'}), 400
+    try:
+        from genesis_protocol.local_agent import (
+            LocalAgentUnavailable,
+            propose_patch,
+        )
+
+        draft = propose_patch(instruction, repo_root=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    except LocalAgentUnavailable as exc:
+        return jsonify({'ok': False, 'error': f'no provider: {exc}'}), 503
+    except ValueError as exc:
+        return jsonify({'ok': False, 'error': f'unsafe patch: {exc}'}), 422
+    except Exception as exc:  # noqa: BLE001 - report, never crash the Space
+        return jsonify({'ok': False, 'error': f'{type(exc).__name__}: {str(exc)[:300]}'}), 500
+    if draft is None:
+        return jsonify({'ok': False, 'error': 'model declined'}), 404
+    return jsonify({'ok': True, 'patch': draft.patch, 'provider': draft.provider, 'notes': draft.notes})
+
+
 @app.route('/api/telegram/tasks', methods=['GET'])
 def telegram_tasks_get():
     """Return parked work orders (called by the self-improvement harness)."""
