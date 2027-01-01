@@ -328,6 +328,9 @@ class GenesisAgent:
                 self.mode_manager.disable_autonomous()
             else:
                 auto_mode_switch(query)
+                if (self.mode_manager.current_mode != OperationMode.AUTONOMOUS
+                        and self._live_tool_path_required(query)):
+                    self.mode_manager.enable_autonomous()
             
             mode = self.mode_manager.current_mode
             is_autonomous = mode == OperationMode.AUTONOMOUS
@@ -752,6 +755,23 @@ class GenesisAgent:
         # rather than silently dropping a task that cannot be parsed safely.
         return text
 
+    # Exact, key-free providers. A question that needs one of these has to run
+    # on the tool path, because the only other thing available is the model's
+    # memory - which is how a wrong exchange rate or coin price got invented.
+    _EXACT_LIVE_TOOLS = frozenset(
+        {"get_weather", "get_exchange_rate", "get_crypto_price"}
+    )
+
+    def _live_tool_path_required(self, query: str) -> bool:
+        """Whether the query needs an exact live provider, not a memory answer.
+
+        These tools only execute on the autonomous (tool) path, and the trigger
+        list in ``autonomous_mode`` is a separate vocabulary that had drifted
+        behind the detector, so "EUR to INR" or "shiba inu price" detected the
+        right tool and then answered from NORMAL mode, where no tool runs.
+        """
+        return bool(self._EXACT_LIVE_TOOLS & set(self._detect_tool_needs(query)))
+
     def _detect_tool_needs(self, query: str) -> List[str]:
         """Detect which tools are needed for the query."""
         tools = []
@@ -788,10 +808,13 @@ class GenesisAgent:
                        "dollar", "euro", "pound", "currency", "conversion rate"]
 
         is_weather = any(kw in query_lower for kw in weather_keywords)
-        is_fx = any(kw in query_lower for kw in fx_keywords) and (
+        # Two named currencies are a conversion request on their own: "EUR to
+        # INR" carries no "rate"/"convert"/"usd" word, so it was not detected
+        # and the rate was answered from memory.
+        is_fx = (any(kw in query_lower for kw in fx_keywords) and (
             "rate" in query_lower or "convert" in query_lower
             or "currency" in query_lower or "usd" in query_lower
-        )
+        )) or len(_currency_candidates(query)) >= 2
 
         if is_weather:
             tools.append("get_weather")
