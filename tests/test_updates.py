@@ -507,7 +507,10 @@ def test_is_tasks_command() -> None:
 
 
 def test_render_work_orders_states() -> None:
-    assert "/do" in render_work_orders([])
+    # The empty state must still say how to order. A slash is no longer
+    # required, so the check is on the guidance rather than on "/do".
+    empty = render_work_orders([])
+    assert "order" in empty.lower() and "bata" in empty.lower(), empty
     orders = [
         WorkOrder(id="1", instruction="fix bug", state="queued"),
         WorkOrder(id="2", instruction="add tests", state="done", pr="http://x/2"),

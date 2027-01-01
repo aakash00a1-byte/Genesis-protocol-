@@ -1105,16 +1105,40 @@ def _web_command_reply(message, user_id):
     """/do, /cancel and /tasks on the web channel, or None to reach the agent.
 
     Telegram parses these before the model. The web chat sent "/do Hello" to the
-    model, which refused it as a coding task instead of parking the order.
+    model, which refused it as a coding task instead of parking the order. The
+    same holds for plain language: "ye bug fix karo" is the same order, so both
+    channels read the same interpreter.
     """
     from genesis_protocol.agentic.policy import AgentPolicy
-    from genesis_protocol.updates import is_tasks_command, parse_work_order
+    from genesis_protocol.updates import (
+        interpret_owner_message,
+        is_tasks_command,
+        parse_work_order,
+    )
 
     text = (message or '').strip()
     work = parse_work_order(text)
     tasks = is_tasks_command(text)
     if work is None and not tasks:
-        return None
+        intent = interpret_owner_message(text) if not text.startswith('/') else None
+        if intent is None:
+            return None
+        if intent.verb == 'tasks':
+            tasks = True
+        elif intent.verb in {'do', 'cancel'}:
+            work = (intent.verb, intent.arg)
+        else:
+            # Approving is the merge gate. It stays an explicit act, and the
+            # web channel has no harness reply path, so say what to do instead
+            # of guessing.
+            if not AgentPolicy().is_owner(user_id):
+                return None
+            target = f" {intent.arg}" if intent.arg else ""
+            return (
+                f"Approve/reject ke liye PR number ke saath bhejo: "
+                f"approve {intent.arg or '<number>'} — ya Telegram par "
+                f"'{intent.verb}{target}' likh do."
+            )
     if not AgentPolicy().is_owner(user_id):
         return "🚫 Ye command sirf owner ke liye hai."
     if work is not None:
@@ -3553,7 +3577,7 @@ def _work_order_reply(verb, arg):
 
     if verb == 'do':
         if not arg:
-            return "Kya karwana hai? Bhejo: /do <instruction>", None
+            return "Kya karwana hai? Seedha bata do.", None
         order_id = f"{int(time.time() * 1000) % 100000000}"
         order = WorkOrder(
             id=order_id,
@@ -3576,18 +3600,16 @@ def _work_order_reply(verb, arg):
               for o in _read_task_queue() if isinstance(o, dict)]
     target = resolve_order(orders, arg)
     if target is None:
-        return f"Work order '{arg}' nahi mila. /tasks se dekho.", None
+        return f"Work order '{arg}' nahi mila. 'kitne kaam pending hain' puchh lo.", None
     _update_task(target.id, state='cancelled')
     return f"🚫 Work order #{target.id} cancel kar diya.", None
 
 
 def _tasks_reply():
     """Read-only list of parked work orders, in the same words on every channel."""
-    from genesis_protocol.updates import WorkOrder, render_work_orders
+    from genesis_protocol.updates import render_work_orders, work_orders_from_payload
 
-    orders = [WorkOrder(**{k: o.get(k, '') for k in ('id', 'instruction', 'state', 'pr', 'note', 'created')})
-              for o in _read_task_queue() if isinstance(o, dict)]
-    return render_work_orders(orders)
+    return render_work_orders(work_orders_from_payload(_read_task_queue()))
 
 
 def _handle_work_order(chat_id, verb, arg):
@@ -3846,6 +3868,38 @@ def telegram_webhook():
     except Exception as e:
         print(f"Work-order routing error: {e}")
 
+    # The owner talks; a slash is not required. "ye bug fix karo" is the same
+    # order as "/do ye bug fix karo". Only the owner is interpreted, and only
+    # when the message is not already a command: a stranger's "isko merge karo"
+    # is chat, and the merge gate stays an explicit act.
+    if is_admin and not text.startswith('/'):
+        intent = None
+        try:
+            from genesis_protocol.updates import interpret_owner_message
+
+            intent = interpret_owner_message(text)
+        except Exception as e:
+            print(f"Natural-language routing error: {e}")
+        if intent is not None:
+            if intent.verb == 'tasks':
+                return _handle_tasks_list(chat_id)
+            if intent.verb in {'do', 'cancel'}:
+                return _handle_work_order(chat_id, intent.verb, intent.arg)
+            if intent.verb in {'approve', 'reject'}:
+                # Parked for the harness, exactly as the slash command would be:
+                # this path reads an order, it never merges by itself.
+                try:
+                    _append_command(chat_id, intent.as_command())
+                except Exception as e:
+                    print(f"Command queue store error: {e}")
+                target = f" #{intent.arg}" if intent.arg else ""
+                _append_reply(
+                    chat_id,
+                    f"📨 Samajh gaya — {intent.verb}{target}. Harness ise apply karega "
+                    "aur result bhejega.",
+                )
+                return jsonify({'ok': True, 'queued': 'command', 'via': 'natural-language'})
+
     # Runtime, secret-free commands answered from the same source as
     # /api/identity and /api/capabilities, so Telegram and web agree. Placed
     # before the update-command parking below: a bare "/status" is GLUTEN's
@@ -4017,6 +4071,55 @@ def telegram_commands_clear():
         return jsonify({'ok': True, 'cleared': True})
     except Exception as e:
         return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/agent/propose-patch', methods=['POST'])
+def agent_propose_patch():
+    """Ask the Space's own providers for a patch (called by the harness).
+
+    The loop runs in GitHub Actions with no LLM keys: its only provider is
+    OpenHands Cloud, whose quota is per account. The Space already holds the
+    provider keys, so when that quota is gone the harness asks here instead.
+    The answer is a diff and nothing else — the harness verifies it, opens the
+    PR, and the owner still approves. This endpoint writes no file.
+    """
+    if not _telegram_secret_ok():
+        return jsonify({'ok': False, 'error': 'unauthorized'}), 401
+    body = request.get_json(force=True, silent=True) or {}
+    instruction = str(body.get('instruction') or '').strip()
+    if not instruction:
+        return jsonify({'ok': False, 'error': 'instruction required'}), 400
+    try:
+        from genesis_protocol.local_agent import (
+            LocalAgentUnavailable,
+            propose_patch,
+        )
+
+        draft = propose_patch(instruction, repo_root=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    except LocalAgentUnavailable as exc:
+        # Reason names a fixed condition, never the exception text: the response
+        # leaves the building and provider errors carry payloads and paths.
+        app.logger.warning('propose-patch unavailable: %s', str(exc)[:300])
+        return jsonify({'ok': False, 'error': 'no provider configured'}), 503
+    except ValueError:
+        app.logger.warning('propose-patch refused an unsafe patch')
+        return jsonify({
+            'ok': False,
+            'error': 'unsafe patch',
+            'reason': (
+                'a fallback patch may not modify .github/workflows, .git, or a '
+                'credential file, escape the repo, name more than 6 files, or '
+                'exceed 60 KB'
+            ),
+        }), 422
+    except Exception as exc:  # noqa: BLE001 - report, never crash the Space
+        # The type is enough for the harness log; the message can carry provider
+        # payloads and internal paths, and this response leaves the building.
+        app.logger.warning('propose-patch failed: %s: %s', type(exc).__name__, str(exc)[:300])
+        return jsonify({'ok': False, 'error': type(exc).__name__}), 500
+    if draft is None:
+        return jsonify({'ok': False, 'error': 'model declined'}), 404
+    return jsonify({'ok': True, 'patch': draft.patch, 'provider': draft.provider, 'notes': draft.notes})
 
 
 @app.route('/api/telegram/tasks', methods=['GET'])

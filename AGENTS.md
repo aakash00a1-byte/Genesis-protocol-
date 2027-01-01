@@ -670,6 +670,17 @@ stays on old code, which is how the "hello" fix appeared not to work.
   queued -> running -> done/failed via `PATCH /api/telegram/tasks`; a `running`
   order left by a dead run is requeued at loop start (`_requeue_stuck_orders`).
   An order still only opens a PR — nothing merges without `/approve`.
+  - **A slash is not required.** `genesis_protocol/updates/natural_language.py`
+    (`interpret_owner_message`) reads one owner sentence into the same intent,
+    and both channels call it: the Telegram webhook and `_web_command_reply`.
+    "ye bug fix karo" is `/do`, "kitne pr pending hain" is `/tasks`,
+    "369 merge kar do" is `/approve 369`. What it refuses to do is the point:
+    a message becomes an order only with a work verb and no negation ("aisa mat
+    karo" is a complaint), status wording beats work wording ("check karo kitne
+    pr hain" is a question), chat returns `None` and reaches the agent, and a
+    non-owner is never interpreted. `merge kar do` is *parked* for the harness,
+    never applied by the router — the merge gate keeps its verification.
+    Contract: `tests/test_natural_language_commands.py`.
   Debug with `python3 scripts/self_improve.py --tasks-only`.
 - **The Telegram webhook is registered from GitHub Actions.** HF free tier
   blocks egress to `api.telegram.org`, so the Space's `setWebhook` times out.
@@ -4079,3 +4090,46 @@ and drifts. Tests: `tests/test_diagnostics_provider_parity.py`.
 from a missing key unless something asks the component that actually uses it.
 When "provider X is not configured" appears, compare `/api/diagnostics` with
 `/api/identity` before re-issuing a key.
+
+## The cloud quota is per account; the Space holds the keys (2027-01-01)
+
+The loop's only agent runtime was OpenHands Cloud, and that cloud's quota belongs
+to the **account** that owns `OPENHANDS_API_KEY` — not to a sandbox, a bridge, or a
+workflow. Every conversation, every shell in the dev container and every Actions
+run draw from the same pool, so "Usage limit reached" stopped the loop at `start`
+and no amount of extra integration added capacity.
+
+- `OPENHANDS_API_KEY` in the dev container answers `GET /api/v1/users/me` as the
+  owner's account. That is the pool the loop spends.
+- `self-improve.yml` passes **no LLM provider key**. The loop's own provider chain
+  is therefore always empty in CI; a fallback that assumed otherwise was inert.
+- The Space *does* hold the keys (`gemini`, `mistral`, `cerebras`, `nvidia`,
+  `openrouter`, `freeai` all report configured).
+
+So the fallback is a bridge, not a local chain:
+
+```
+order → cloud start fails for capacity
+      → POST /api/agent/propose-patch (Space, shared secret) → unified diff
+      → _verify_patch → land_pr → owner /approve → merge → deploy
+```
+
+- `genesis_protocol/local_agent/` asks a provider for a diff and returns text. It
+  writes nothing, runs no git, and opens no PR.
+- The diff meets the **same** gate as a cloud patch (`_land_verified_patch` is
+  shared). A fallback patch is not easier to land.
+- Refusals, each tested: `.github/workflows/`, `.git/`, credential files, paths
+  outside the repo (including symlinks), >6 files, >60 KB. A fallback model must
+  not rewrite the pipeline that judges it.
+- `context_files` selects among paths from a repo walk; it never reads a path
+  taken from the instruction. An owner order is user text.
+- The endpoint answers with a fixed reason string, never `str(exc)`: that response
+  leaves the building. CodeQL blocked three alerts for exactly that.
+- Enabled by `GENESIS_LOCAL_FALLBACK=1` in the workflow, off by default so no test
+  reaches a live provider.
+
+**Honest limits.** A free-tier model guesses line numbers, so a large share of
+fallback patches fail `git apply` or the gate; both are reported to the owner as
+what they are, not as "old main" or "agent broken". The bridge buys availability,
+not quality. Evidence from a live probe: `gemini-2.5-flash` returned a parseable,
+safe 263-byte diff for a one-line change, and declined (`NONE`) for a vague one.

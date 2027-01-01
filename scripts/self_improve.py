@@ -91,6 +91,10 @@ _CREDENTIAL_ALERTED = False
 # re-runs on the patch; empty means the gate has no runner and cannot accept a
 # patch while VERIFY_REQUIRE_TESTS is on (fail-closed).
 VERIFY_ENABLED = os.environ.get("SELF_IMPROVE_VERIFY", "1").strip() not in ("0", "false", "no")
+# When OpenHands Cloud is out of quota, try the repo's own provider chain
+# instead of stalling the owner's order. Off unless the workflow asks for it, so
+# a test never reaches a live provider.
+LOCAL_FALLBACK = os.environ.get("GENESIS_LOCAL_FALLBACK", "0").strip() == "1"
 VERIFY_TEST_COMMAND = os.environ.get(
     "SELF_IMPROVE_VERIFY_TESTS", "bash scripts/verify_all.sh"
 ).strip()
@@ -692,6 +696,108 @@ def _fail_or_requeue(order_id: str, note: str) -> None:
     _notify(f"⚠️ Work order #{order_id}: {note}.")
 
 
+def _propose_local_patch(instruction: str):
+    """Ask for a patch without OpenHands Cloud. Injected in tests.
+
+    The loop runs in Actions with no LLM keys, so the Space -- which holds them --
+    is asked first. A local provider chain is the fallback for a checkout that
+    does have keys (the dev container, a self-hosted runner).
+    """
+    from genesis_protocol.local_agent import LocalAgentUnavailable, PatchDraft, propose_patch
+
+    bridged = _space_send(
+        "POST", "/api/agent/propose-patch", {"instruction": instruction}, timeout=180
+    )
+    if bridged is not None:
+        try:
+            body = json.loads(bridged)
+        except Exception:  # noqa: BLE001 - a bad bridge answer is not a crash
+            body = {}
+        if body.get("ok") and body.get("patch"):
+            _log(f"patch from the Space ({body.get('provider') or '?'})")
+            return PatchDraft(
+                body["patch"], str(body.get("provider") or ""), str(body.get("notes") or "")
+            )
+        _log(f"Space had no patch: {str(body.get('error'))[:200]}")
+        # The Space answered, so there is nothing else to ask: the loop has no
+        # keys of its own and must not pretend it can try again.
+        return None
+    # The bridge itself is unreachable. A checkout that holds provider keys
+    # (the dev container, a self-hosted runner) can still try locally.
+    return propose_patch(instruction, repo_root=_ROOT)
+
+
+def _local_fallback(order_id: str, instruction: str) -> bool:
+    """Produce the patch without OpenHands Cloud, for when its quota is gone.
+
+    Returns True only when a PR was opened, so the caller can requeue otherwise.
+    The patch is a proposal from a free-tier provider: it goes through the same
+    verification gate as a cloud patch, and it is never merged without the owner.
+    """
+    if not LOCAL_FALLBACK:
+        _log("local fallback disabled (GENESIS_LOCAL_FALLBACK is not 1)")
+        return False
+    from genesis_protocol.local_agent import LocalAgentUnavailable
+
+    _notify(
+        f"ℹ️ Work order #{order_id}: OpenHands quota par hai — repo ke apne "
+        "provider se patch try kar raha hoon."
+    )
+    try:
+        draft = _propose_local_patch(instruction)
+    except LocalAgentUnavailable as exc:
+        _log(f"local fallback has no provider: {str(exc)[:200]}")
+        return False
+    except ValueError as exc:
+        _log(f"local fallback patch refused: {str(exc)[:300]}")
+        _notify(f"🛑 Work order #{order_id}: local patch unsafe, attempt nahi kiya.\n{str(exc)[:300]}")
+        return False
+    except Exception as exc:  # noqa: BLE001 - a fallback must not kill the loop
+        _log(f"local fallback failed: {type(exc).__name__}: {str(exc)[:200]}")
+        return False
+    if draft is None or not getattr(draft, "patch", ""):
+        _log("local fallback produced no patch")
+        return False
+    _log(
+        f"local fallback patch: provider={getattr(draft, 'provider', '?')} "
+        f"bytes={len(draft.patch)} notes={getattr(draft, 'notes', '')}"
+    )
+    return _land_verified_patch(order_id, instruction, draft.patch, f"local-{order_id}")
+
+
+def _land_verified_patch(order_id: str, instruction: str, patch: str, app_id: str) -> bool:
+    """Verify a patch, then land it as a PR. Returns True when a PR exists.
+
+    Shared by the cloud path and the local fallback so a fallback patch meets
+    exactly the same gate, with the same words to the owner.
+    """
+    verdict = _verify_patch(patch)
+    if verdict is not None and not verdict.accepted:
+        _space_patch_task(
+            order_id, state="failed", note="verification rejected the patch"
+        )
+        _notify(
+            f"🛑 Work order #{order_id}: patch verification FAILED, "
+            "no PR opened.\n" + "; ".join(verdict.reasons)[:900]
+        )
+        return False
+    pr_url = land_pr(patch, f"owner order: {instruction}", app_id, verification=verdict)
+    if not pr_url:
+        _space_patch_task(order_id, state="failed", note="could not open PR")
+        _notify(f"⚠️ Work order #{order_id}: PR open nahi ho paya.")
+        return False
+    number = _pr_number(pr_url)
+    _space_patch_task(order_id, state="done", pr=pr_url)
+    _notify(
+        f"🛠️ Work order #{order_id} ready — PR #{number}\n{instruction[:120]}\n\n"
+        f"{pr_url}\n\n"
+        f"Approve + deploy: /approve {number}\n"
+        f"Reject: /reject {number}",
+        reply_markup=_approve_keyboard(number),
+    )
+    return True
+
+
 def process_work_orders() -> int:
     """Run any queued owner order as an OpenHands conversation, then open a PR.
 
@@ -717,6 +823,14 @@ def process_work_orders() -> int:
         try:
             start = start_conversation_for_work(instruction)
             if start is None:
+                # Capacity failures are not the order's fault. Rather than burn
+                # it, try the repo's own providers, and requeue if that cannot
+                # produce a verified PR either.
+                if start_failure_is_transient(START_DETAIL) and _local_fallback(
+                    order_id, instruction
+                ):
+                    handled += 1
+                    continue
                 _fail_or_requeue(order_id, "could not start agent")
                 handled += 1
                 continue
@@ -736,34 +850,7 @@ def process_work_orders() -> int:
                 _notify(f"🛠️ Work order #{order_id}: koi change nahi bana.")
                 handled += 1
                 continue
-            verdict = _verify_patch(patch)
-            if verdict is not None and not verdict.accepted:
-                _space_patch_task(
-                    order_id, state="failed", note="verification rejected the patch"
-                )
-                _notify(
-                    f"🛑 Work order #{order_id}: patch verification FAILED, "
-                    "no PR opened.\n" + "; ".join(verdict.reasons)[:900]
-                )
-                handled += 1
-                continue
-            pr_url = land_pr(
-                patch, f"owner order: {instruction}", app_id, verification=verdict
-            )
-            if not pr_url:
-                _space_patch_task(order_id, state="failed", note="could not open PR")
-                _notify(f"⚠️ Work order #{order_id}: PR open nahi ho paya.")
-                handled += 1
-                continue
-            number = _pr_number(pr_url)
-            _space_patch_task(order_id, state="done", pr=pr_url)
-            _notify(
-                f"🛠️ Work order #{order_id} ready — PR #{number}\n{instruction[:120]}\n\n"
-                f"{pr_url}\n\n"
-                f"Approve + deploy: /approve {number}\n"
-                f"Reject: /reject {number}",
-                reply_markup=_approve_keyboard(number),
-            )
+            _land_verified_patch(order_id, instruction, patch, app_id)
             handled += 1
         except Exception as exc:  # noqa: BLE001 - one bad order must not kill the loop
             _log(f"work order #{order_id} failed: {type(exc).__name__}: {str(exc)[:200]}")
@@ -922,6 +1009,23 @@ def _clear_commands() -> None:
         pass
 
 
+NO_UPDATE_REPLY = "Koi pending update nahi hai."
+
+
+def _work_order_state() -> str:
+    """The owner's /do queue, rendered exactly as /tasks renders it.
+
+    ``/approve`` only looks at pull requests, so an owner who sent ``/do`` and
+    then ``/approve`` was told "nothing pending" and had no way to see that the
+    order existed, or that it had failed.
+    """
+    try:
+        from genesis_protocol.updates import render_work_orders, work_orders_from_payload
+    except Exception:  # noqa: BLE001 - a missing package must not break approvals
+        return ""
+    return render_work_orders(work_orders_from_payload(_space_tasks()))
+
+
 def process_approvals() -> None:
     """Apply any ``/approve`` or ``/reject`` the owner has sent.
 
@@ -952,6 +1056,10 @@ def process_approvals() -> None:
             continue
         reply = handle_command(text, transport)
         if reply is not None:
+            if reply.strip() == NO_UPDATE_REPLY:
+                queue_state = _work_order_state()
+                if queue_state:
+                    reply = f"{reply}\n\n{queue_state}"
             _log(f"approval: {text[:40]} -> {reply.splitlines()[0]}")
             _notify(reply)
     _clear_commands()
@@ -1143,11 +1251,20 @@ def land_pr(patch: str, topic: str, app_id: str, verification=None) -> str | Non
     applied = _apply_patch_file(patch_file)
     if applied.returncode != 0:
         _log(f"patch did not apply cleanly: {applied.stderr.strip()[:300]}")
-        _notify(
-            "🛑 patch did not apply to current main.\n"
-            f"{(applied.stderr or '').strip()[:300]}\n"
-            "The work order was cut from an older main; re-send /do to retry on the current tree."
-        )
+        if str(app_id).startswith("local-"):
+            # A fallback model guesses line numbers; a cloud agent edits the
+            # checkout. Telling the owner to "re-send /do" would be a lie here.
+            _notify(
+                "🛑 Local patch current main par apply nahi hua — kuch change nahi hua.\n"
+                "Free-tier model ne line numbers galat diye. Order wapas queue mein hai; "
+                "quota aane par OpenHands try karega."
+            )
+        else:
+            _notify(
+                "🛑 patch did not apply to current main.\n"
+                f"{(applied.stderr or '').strip()[:300]}\n"
+                "The work order was cut from an older main; re-send /do to retry on the current tree."
+            )
         return None
     landed = _land_signed(branch, topic, app_id)
     if landed is None:

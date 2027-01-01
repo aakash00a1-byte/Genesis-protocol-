@@ -27,6 +27,11 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("GLUTEN_TURN_DB", str(tmp_path / "turns.json"))
     monkeypatch.setenv("GLUTEN_OWNER_IDS", "1")
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", WEBHOOK_SECRET)
+    # /api/chat rate-limits at 100 rows per user per day in ``DATABASE``. Left
+    # on the working-directory file, the suite stops passing after ~100 chat
+    # turns in one day -- a green run that depends on how often it ran.
+    monkeypatch.setattr(appmod, "DATABASE", str(tmp_path / "genesis.db"))
+    appmod.init_db()
     monkeypatch.setattr(appmod, "TELEGRAM_REPLY_QUEUE", str(tmp_path / "replies.json"))
     monkeypatch.setattr(appmod, "TELEGRAM_TASK_QUEUE", str(tmp_path / "orders.json"))
     monkeypatch.setattr(appmod, "TELEGRAM_COMMAND_QUEUE", str(tmp_path / "commands.json"))
