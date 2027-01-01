@@ -91,6 +91,10 @@ _CREDENTIAL_ALERTED = False
 # re-runs on the patch; empty means the gate has no runner and cannot accept a
 # patch while VERIFY_REQUIRE_TESTS is on (fail-closed).
 VERIFY_ENABLED = os.environ.get("SELF_IMPROVE_VERIFY", "1").strip() not in ("0", "false", "no")
+# When OpenHands Cloud is out of quota, try the repo's own provider chain
+# instead of stalling the owner's order. Off unless the workflow asks for it, so
+# a test never reaches a live provider.
+LOCAL_FALLBACK = os.environ.get("GENESIS_LOCAL_FALLBACK", "0").strip() == "1"
 VERIFY_TEST_COMMAND = os.environ.get(
     "SELF_IMPROVE_VERIFY_TESTS", "bash scripts/verify_all.sh"
 ).strip()
@@ -692,6 +696,84 @@ def _fail_or_requeue(order_id: str, note: str) -> None:
     _notify(f"⚠️ Work order #{order_id}: {note}.")
 
 
+def _propose_local_patch(instruction: str):
+    """Ask the repo's own provider chain for a patch. Injected in tests."""
+    from genesis_protocol.local_agent import propose_patch
+
+    return propose_patch(instruction, repo_root=_ROOT)
+
+
+def _local_fallback(order_id: str, instruction: str) -> bool:
+    """Produce the patch without OpenHands Cloud, for when its quota is gone.
+
+    Returns True only when a PR was opened, so the caller can requeue otherwise.
+    The patch is a proposal from a free-tier provider: it goes through the same
+    verification gate as a cloud patch, and it is never merged without the owner.
+    """
+    if not LOCAL_FALLBACK:
+        _log("local fallback disabled (GENESIS_LOCAL_FALLBACK is not 1)")
+        return False
+    from genesis_protocol.local_agent import LocalAgentUnavailable
+
+    _notify(
+        f"ℹ️ Work order #{order_id}: OpenHands quota par hai — repo ke apne "
+        "provider se patch try kar raha hoon."
+    )
+    try:
+        draft = _propose_local_patch(instruction)
+    except LocalAgentUnavailable as exc:
+        _log(f"local fallback has no provider: {str(exc)[:200]}")
+        return False
+    except ValueError as exc:
+        _log(f"local fallback patch refused: {str(exc)[:300]}")
+        _notify(f"🛑 Work order #{order_id}: local patch unsafe, attempt nahi kiya.\n{str(exc)[:300]}")
+        return False
+    except Exception as exc:  # noqa: BLE001 - a fallback must not kill the loop
+        _log(f"local fallback failed: {type(exc).__name__}: {str(exc)[:200]}")
+        return False
+    if draft is None or not getattr(draft, "patch", ""):
+        _log("local fallback produced no patch")
+        return False
+    _log(
+        f"local fallback patch: provider={getattr(draft, 'provider', '?')} "
+        f"bytes={len(draft.patch)} notes={getattr(draft, 'notes', '')}"
+    )
+    return _land_verified_patch(order_id, instruction, draft.patch, f"local-{order_id}")
+
+
+def _land_verified_patch(order_id: str, instruction: str, patch: str, app_id: str) -> bool:
+    """Verify a patch, then land it as a PR. Returns True when a PR exists.
+
+    Shared by the cloud path and the local fallback so a fallback patch meets
+    exactly the same gate, with the same words to the owner.
+    """
+    verdict = _verify_patch(patch)
+    if verdict is not None and not verdict.accepted:
+        _space_patch_task(
+            order_id, state="failed", note="verification rejected the patch"
+        )
+        _notify(
+            f"🛑 Work order #{order_id}: patch verification FAILED, "
+            "no PR opened.\n" + "; ".join(verdict.reasons)[:900]
+        )
+        return False
+    pr_url = land_pr(patch, f"owner order: {instruction}", app_id, verification=verdict)
+    if not pr_url:
+        _space_patch_task(order_id, state="failed", note="could not open PR")
+        _notify(f"⚠️ Work order #{order_id}: PR open nahi ho paya.")
+        return False
+    number = _pr_number(pr_url)
+    _space_patch_task(order_id, state="done", pr=pr_url)
+    _notify(
+        f"🛠️ Work order #{order_id} ready — PR #{number}\n{instruction[:120]}\n\n"
+        f"{pr_url}\n\n"
+        f"Approve + deploy: /approve {number}\n"
+        f"Reject: /reject {number}",
+        reply_markup=_approve_keyboard(number),
+    )
+    return True
+
+
 def process_work_orders() -> int:
     """Run any queued owner order as an OpenHands conversation, then open a PR.
 
@@ -717,6 +799,14 @@ def process_work_orders() -> int:
         try:
             start = start_conversation_for_work(instruction)
             if start is None:
+                # Capacity failures are not the order's fault. Rather than burn
+                # it, try the repo's own providers, and requeue if that cannot
+                # produce a verified PR either.
+                if start_failure_is_transient(START_DETAIL) and _local_fallback(
+                    order_id, instruction
+                ):
+                    handled += 1
+                    continue
                 _fail_or_requeue(order_id, "could not start agent")
                 handled += 1
                 continue
@@ -736,34 +826,7 @@ def process_work_orders() -> int:
                 _notify(f"🛠️ Work order #{order_id}: koi change nahi bana.")
                 handled += 1
                 continue
-            verdict = _verify_patch(patch)
-            if verdict is not None and not verdict.accepted:
-                _space_patch_task(
-                    order_id, state="failed", note="verification rejected the patch"
-                )
-                _notify(
-                    f"🛑 Work order #{order_id}: patch verification FAILED, "
-                    "no PR opened.\n" + "; ".join(verdict.reasons)[:900]
-                )
-                handled += 1
-                continue
-            pr_url = land_pr(
-                patch, f"owner order: {instruction}", app_id, verification=verdict
-            )
-            if not pr_url:
-                _space_patch_task(order_id, state="failed", note="could not open PR")
-                _notify(f"⚠️ Work order #{order_id}: PR open nahi ho paya.")
-                handled += 1
-                continue
-            number = _pr_number(pr_url)
-            _space_patch_task(order_id, state="done", pr=pr_url)
-            _notify(
-                f"🛠️ Work order #{order_id} ready — PR #{number}\n{instruction[:120]}\n\n"
-                f"{pr_url}\n\n"
-                f"Approve + deploy: /approve {number}\n"
-                f"Reject: /reject {number}",
-                reply_markup=_approve_keyboard(number),
-            )
+            _land_verified_patch(order_id, instruction, patch, app_id)
             handled += 1
         except Exception as exc:  # noqa: BLE001 - one bad order must not kill the loop
             _log(f"work order #{order_id} failed: {type(exc).__name__}: {str(exc)[:200]}")

@@ -123,6 +123,11 @@ jobs:
           # /workspace/project and runs BOTH suites — not just tests/.
           SELF_IMPROVE_VERIFY_TESTS: "bash scripts/verify_all.sh"
           SELF_IMPROVE_VERIFY_REQUIRE_TESTS: "1"
+          # OpenHands Cloud has an account-level quota. When it is exhausted the
+          # loop falls back to the repo's own provider chain, which produces a
+          # patch that goes through the same verification gate and the same
+          # owner approval. Nothing merges without the owner either way.
+          GENESIS_LOCAL_FALLBACK: "1"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_ADMIN_ID: ${{ secrets.TELEGRAM_ADMIN_ID }}
         run: |
